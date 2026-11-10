@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { createCommentSchema, type CommentDTO, type PublicUser } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
+import { optionalViewerId, canAccessQuestion } from "../lib/questionAccess.js";
 
 // referralCode is deliberately never looked up here — this builds a PublicUser
 // for someone else's comment author, and a referral code is only ever shown
@@ -10,8 +11,17 @@ function authorToPublic(author: { id: string; displayName: string; role: "USER" 
 }
 
 export async function commentRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/questions/:id/comments", async (request) => {
+  app.get("/questions/:id/comments", async (request, reply) => {
     const { id } = request.params as { id: string };
+
+    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true } });
+    if (!question) return reply.code(404).send({ error: "Question not found" });
+
+    const viewerId = await optionalViewerId(request);
+    if (!(await canAccessQuestion(question, viewerId))) {
+      return reply.code(404).send({ error: "Question not found" });
+    }
+
     const comments = await prisma.comment.findMany({
       where: { questionId: id, deletedAt: null },
       include: { user: true },
@@ -34,8 +44,11 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
     const body = createCommentSchema.parse(request.body);
     const userId = request.authUser!.sub;
 
-    const question = await prisma.question.findUnique({ where: { id } });
+    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
+    if (!(await canAccessQuestion(question, userId))) {
+      return reply.code(404).send({ error: "Question not found" });
+    }
 
     const comment = await prisma.comment.create({
       data: { questionId: id, userId, body: body.body },

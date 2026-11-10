@@ -9,6 +9,7 @@ import type {
 } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
 import { notifyUser } from "../lib/notify.js";
+import { isStaleParticipant } from "../lib/challengeExpiry.js";
 
 function generateInviteCode(): string {
   return crypto.randomBytes(5).toString("hex");
@@ -27,7 +28,7 @@ async function optionalViewerId(request: FastifyRequest): Promise<string | undef
  * decline anymore — flip them to EXPIRED lazily on read, same pattern as
  * closeExpiredQuestions for questions themselves. */
 async function expireStaleParticipant(participant: { id: string; status: string }, questionClosesAt: Date): Promise<void> {
-  if (participant.status === "OPENED" && questionClosesAt <= new Date()) {
+  if (isStaleParticipant(participant.status, questionClosesAt)) {
     await prisma.challengeParticipant.update({ where: { id: participant.id }, data: { status: "EXPIRED" } });
   }
 }
@@ -122,7 +123,7 @@ export async function challengeRoutes(app: FastifyInstance): Promise<void> {
         update: {},
       });
       await expireStaleParticipant(participant, challenge.question.closesAt);
-      myStatus = participant.status === "OPENED" && challenge.question.closesAt <= new Date() ? "EXPIRED" : participant.status;
+      myStatus = isStaleParticipant(participant.status, challenge.question.closesAt) ? "EXPIRED" : participant.status;
 
       const vote = await prisma.vote.findUnique({
         where: { questionId_userId: { questionId: challenge.questionId, userId: viewerId } },
@@ -181,6 +182,14 @@ export async function challengeRoutes(app: FastifyInstance): Promise<void> {
     });
     const wasAlreadyAccepted = existing?.status === "ACCEPTED";
 
+    // Having voted earlier doesn't keep the window open forever — once the
+    // question has closed, an un-accepted invite is stale (same rule the
+    // preview endpoint already applies lazily on read). Re-confirming an
+    // already-accepted challenge after the fact is still harmless, though.
+    if (!wasAlreadyAccepted && isStaleParticipant(existing?.status ?? "OPENED", challenge.question.closesAt)) {
+      return reply.code(400).send({ error: "This challenge has expired" });
+    }
+
     const participant = await prisma.challengeParticipant.upsert({
       where: { challengeId_userId: { challengeId: challenge.id, userId } },
       create: { challengeId: challenge.id, userId, status: "ACCEPTED", acceptedAt: new Date() },
@@ -213,7 +222,10 @@ export async function challengeRoutes(app: FastifyInstance): Promise<void> {
     const { code } = request.params as { code: string };
     const userId = request.authUser!.sub;
 
-    const challenge = await prisma.challenge.findUnique({ where: { inviteCode: code } });
+    const challenge = await prisma.challenge.findUnique({
+      where: { inviteCode: code },
+      include: { question: { select: { closesAt: true } } },
+    });
     if (!challenge) return reply.code(404).send({ error: "Challenge not found" });
     if (userId === challenge.challengerId) return reply.code(400).send({ error: "You can't decline your own challenge" });
 
@@ -222,6 +234,9 @@ export async function challengeRoutes(app: FastifyInstance): Promise<void> {
     });
     if (existing?.status === "ACCEPTED") {
       return reply.code(400).send({ error: "You've already accepted this challenge" });
+    }
+    if (isStaleParticipant(existing?.status ?? "OPENED", challenge.question.closesAt)) {
+      return reply.code(400).send({ error: "This challenge has expired" });
     }
 
     const participant = await prisma.challengeParticipant.upsert({

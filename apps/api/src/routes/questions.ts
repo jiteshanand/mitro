@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import {
   createQuestionSchema,
   updateQuestionSchema,
@@ -21,6 +21,8 @@ import { notifyQuestionFollowers, notifyAdmins } from "../lib/notify.js";
 import { emitQuestionUpdate, emitQuestionResolved } from "../ws/socket.js";
 import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
+import { optionalViewerId, canAccessQuestion } from "../lib/questionAccess.js";
+import { lockFinalPredictions } from "../lib/finalPrediction.js";
 
 const DISPUTE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PENDING_QUESTIONS_PER_DAY = 5;
@@ -49,15 +51,6 @@ async function isTrustedAsker(authorId: string): Promise<boolean> {
   return (_avg.rating ?? 0) >= TRUSTED_ASKER_MIN_AVG_RATING;
 }
 
-async function optionalViewerId(request: FastifyRequest): Promise<string | undefined> {
-  try {
-    const payload = await request.jwtVerify<{ sub: string }>();
-    return payload.sub;
-  } catch {
-    return undefined;
-  }
-}
-
 type QuestionWithAuthor = {
   id: string;
   authorId: string;
@@ -78,22 +71,6 @@ type QuestionWithAuthor = {
   author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null };
   group: { name: string } | null;
 };
-
-/** A question tied to a group is only visible/actionable by that group's
- * members — admins excepted, since moderation stays platform-wide. Returns
- * false (not an error) for a non-member so read endpoints can 404 instead of
- * leaking that a private question exists. */
-async function canAccessQuestion(
-  question: { groupId: string | null },
-  viewerId: string | undefined,
-): Promise<boolean> {
-  if (!question.groupId) return true;
-  if (!viewerId) return false;
-  const member = await prisma.groupMember.findUnique({
-    where: { groupId_userId: { groupId: question.groupId, userId: viewerId } },
-  });
-  return Boolean(member);
-}
 
 // referralCode intentionally omitted — see comments.ts' authorToPublic.
 function authorToPublic(author: QuestionWithAuthor["author"]): PublicUser {
@@ -176,6 +153,13 @@ export async function closeExpiredQuestions(): Promise<void> {
     select: { id: true },
   });
   if (expired.length === 0) return;
+
+  // Freeze every voter's final prediction right as the deadline passes —
+  // the canonical "locked at close" snapshot scoring will read later,
+  // independent of whether/when this question is ever actually resolved.
+  for (const q of expired) {
+    await lockFinalPredictions(prisma, q.id);
+  }
 
   await prisma.question.updateMany({
     where: { id: { in: expired.map((q) => q.id) } },

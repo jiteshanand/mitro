@@ -6,9 +6,16 @@ import type {
   ForecastBadge,
   CategoryBreakdownEntryDTO,
   CalibrationBucketDTO,
+  PredictionScoreReason,
 } from "@predictor/shared";
 import { prisma } from "./prisma.js";
 import { computeAggregate } from "./aggregate.js";
+import { getLockedPredictions } from "./finalPrediction.js";
+
+// Bump this whenever the brier->score formula itself changes (not when
+// thresholds/badges change) — every PredictionScore row records the version
+// that produced it, so past scores stay interpretable even after a change.
+const SCORE_FORMULA_VERSION = 1;
 
 /** A direction+confidence vote, read as "probability this resolves YES." */
 export function probabilityOfYes(direction: VoteDirection, confidence: number): number {
@@ -20,6 +27,49 @@ export function brierScore(direction: VoteDirection, confidence: number, resolut
   const predicted = probabilityOfYes(direction, confidence);
   const actual = resolution === "YES" ? 1 : 0;
   return (predicted - actual) ** 2;
+}
+
+/**
+ * The source-of-truth, append-only score record for every voter on one
+ * resolved question — direction/confidence come from FinalPrediction, the
+ * frozen snapshot taken when the question closed, never from the (by then
+ * already-frozen, but not structurally guaranteed) Vote table. Never updates
+ * an existing row: a dispute correction adds the next version instead, so
+ * the prior scoring decision stays on the record.
+ */
+async function recordPredictionScoresForQuestion(
+  tx: Prisma.TransactionClient,
+  questionId: string,
+  reason: PredictionScoreReason,
+): Promise<void> {
+  const question = await tx.question.findUnique({ where: { id: questionId }, select: { resolution: true } });
+  if (!question?.resolution) return;
+  const resolution = question.resolution;
+
+  const votes = await getLockedPredictions(tx, questionId);
+
+  for (const v of votes) {
+    const brier = brierScore(v.direction, v.confidence, resolution);
+    const latest = await tx.predictionScore.findFirst({
+      where: { questionId, userId: v.userId },
+      orderBy: { version: "desc" },
+      select: { version: true },
+    });
+    await tx.predictionScore.create({
+      data: {
+        questionId,
+        userId: v.userId,
+        direction: v.direction,
+        confidence: v.confidence,
+        resolution,
+        brierScore: brier,
+        score: 100 * (1 - brier),
+        formulaVersion: SCORE_FORMULA_VERSION,
+        version: (latest?.version ?? 0) + 1,
+        reason,
+      },
+    });
+  }
 }
 
 /**
@@ -67,7 +117,9 @@ export async function recomputeUserForecastStats(tx: Prisma.TransactionClient, u
 export async function recomputeForecastStatsForQuestion(
   tx: Prisma.TransactionClient,
   questionId: string,
+  reason: PredictionScoreReason = "RESOLVED",
 ): Promise<void> {
+  await recordPredictionScoresForQuestion(tx, questionId, reason);
   const voters = await tx.vote.findMany({ where: { questionId }, select: { userId: true } });
   for (const { userId } of voters) {
     await recomputeUserForecastStats(tx, userId);

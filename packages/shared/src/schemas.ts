@@ -15,7 +15,7 @@ export const loginSchema = z.object({
 });
 export type LoginInput = z.infer<typeof loginSchema>;
 
-export const createQuestionSchema = z.object({
+const questionFieldsSchema = z.object({
   title: z.string().min(10).max(200),
   description: z.string().min(10).max(2000),
   resolutionCriteria: z.string().min(10).max(1000),
@@ -23,9 +23,25 @@ export const createQuestionSchema = z.object({
   closesAt: z.string().datetime(),
   groupId: z.string().uuid().optional(),
 });
+
+// A valid ISO datetime isn't enough on its own — a closesAt in the past (or
+// right now) would create a question that's effectively already closed, just
+// not yet caught by the lazy-close sweep. Only checked when closesAt is
+// actually present, so the partial update schema below can still omit it.
+const closesAtMustBeFuture = (data: { closesAt?: string }, ctx: z.RefinementCtx) => {
+  if (data.closesAt !== undefined && new Date(data.closesAt).getTime() <= Date.now()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "closesAt must be in the future",
+      path: ["closesAt"],
+    });
+  }
+};
+
+export const createQuestionSchema = questionFieldsSchema.superRefine(closesAtMustBeFuture);
 export type CreateQuestionInput = z.infer<typeof createQuestionSchema>;
 
-export const updateQuestionSchema = createQuestionSchema.partial();
+export const updateQuestionSchema = questionFieldsSchema.partial().superRefine(closesAtMustBeFuture);
 export type UpdateQuestionInput = z.infer<typeof updateQuestionSchema>;
 
 export const castVoteSchema = z.object({

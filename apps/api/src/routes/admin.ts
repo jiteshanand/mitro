@@ -168,7 +168,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
           resolvedById: adminId,
         },
       });
-      await recomputeForecastStatsForQuestion(tx, dispute.questionId);
+      await recomputeForecastStatsForQuestion(tx, dispute.questionId, "DISPUTE_CORRECTION");
       await tx.dispute.update({
         where: { id },
         data: { status: "UPHELD", resolvedAt, resolvedById: adminId },

@@ -64,3 +64,12 @@ export const ReportStatus = {
   ACTIONED: "ACTIONED",
 } as const;
 export type ReportStatus = (typeof ReportStatus)[keyof typeof ReportStatus];
+
+// RESOLVED: the initial resolution's score. DISPUTE_CORRECTION: a later
+// version appended after a dispute changed the resolution — the prior
+// version's row is never edited or deleted, so it stays as the audit trail.
+export const PredictionScoreReason = {
+  RESOLVED: "RESOLVED",
+  DISPUTE_CORRECTION: "DISPUTE_CORRECTION",
+} as const;
+export type PredictionScoreReason = (typeof PredictionScoreReason)[keyof typeof PredictionScoreReason];

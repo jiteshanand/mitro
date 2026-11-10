@@ -87,6 +87,11 @@ enum VoteEventType {
   UPDATED
 }
 
+enum PredictionScoreReason {
+  RESOLVED
+  DISPUTE_CORRECTION
+}
+
 model User {
   id                String     @id @default(uuid())
   email             String     @unique
@@ -135,6 +140,8 @@ model User {
   challengesCreated      Challenge[]            @relation("ChallengesCreated")
   challengeParticipations ChallengeParticipant[]
   oauthAccounts     OAuthAccount[]
+  predictionScores  PredictionScore[]
+  finalPredictions  FinalPrediction[]
 }
 
 // One row per linked provider identity — a user could in principle link both
@@ -206,6 +213,8 @@ model Question {
   disputes      Dispute[]
   events        QuestionEvent[]
   challenges    Challenge[]
+  predictionScores PredictionScore[]
+  finalPredictions FinalPrediction[]
 
   @@index([status, category])
   @@index([createdAt])
@@ -232,10 +241,12 @@ model QuestionEvent {
   @@index([questionId, createdAt])
 }
 
-// The CURRENT snapshot only — this is what scoring, aggregates, and "my vote"
-// reads use, and it's deliberately mutable (upserted in place) for fast
-// lookup. The full history of how it got here lives in VoteEvent below; this
-// table must never be treated as that history.
+// The CURRENT snapshot only — this is what "my vote" reads use while a
+// question is still OPEN, and it's deliberately mutable (upserted in place)
+// for fast lookup. The full history of how it got here lives in VoteEvent
+// below; this table must never be treated as that history. Once a question
+// leaves OPEN, scoring reads FinalPrediction below instead — never this
+// table directly — even though in practice Vote can no longer change by then.
 model Vote {
   id          String        @id @default(uuid())
   questionId  String
@@ -246,6 +257,27 @@ model Vote {
   confidence  Int
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
+
+  @@unique([questionId, userId])
+  @@index([questionId])
+}
+
+// A one-time, immutable freeze of each voter's direction/confidence, written
+// the moment a question leaves OPEN (lazy auto-close or an admin resolving
+// it directly) — never created twice for the same (questionId, userId), and
+// never updated after. This, not the mutable Vote row, is the source scoring
+// reads from: resolution and every later dispute correction score against
+// the same frozen snapshot, so a hypothetical future change to Vote (e.g. an
+// admin edit tool) could never retroactively alter a prediction's score.
+model FinalPrediction {
+  id         String        @id @default(uuid())
+  questionId String
+  question   Question      @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  direction  VoteDirection
+  confidence Int
+  lockedAt   DateTime      @default(now())
 
   @@unique([questionId, userId])
   @@index([questionId])
@@ -271,6 +303,35 @@ model VoteEvent {
 
   @@index([questionId, userId, version])
   @@index([userId, createdAt])
+}
+
+// The source-of-truth record for one resolved prediction's score — unlike
+// User.accuracyScore (a live, overwritten aggregate across all of a user's
+// resolved votes), this is append-only per (questionId, userId): resolving a
+// question writes version 1, and a later dispute correction writes version 2
+// rather than editing version 1, so every past scoring decision stays on the
+// record. direction/confidence are a snapshot of the vote at scoring time —
+// the "final locked prediction" — since Vote itself is only ever mutable
+// while the question is still OPEN.
+model PredictionScore {
+  id             String                @id @default(uuid())
+  questionId     String
+  question       Question              @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  direction      VoteDirection
+  confidence     Int
+  resolution     Resolution
+  brierScore     Float
+  score          Float
+  formulaVersion Int                   @default(1)
+  version        Int
+  reason         PredictionScoreReason
+  createdAt      DateTime              @default(now())
+
+  @@unique([questionId, userId, version])
+  @@index([questionId])
+  @@index([userId])
 }
 
 model AggregateSnapshot {
