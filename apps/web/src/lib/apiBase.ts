@@ -24,9 +24,9 @@ export function getShareUrl(questionId: string, ref?: string | null): string {
 
 /** The URL for a user's own "I predicted X" card on one question — a
  * distinct, separately-rendered card from the aggregate question card above. */
-export function getPredictionShareUrl(questionId: string, userId: string, ref?: string | null): string {
-  const base = `${resolveApiBase()}/share/questions/${questionId}/vote/${userId}`;
-  return ref ? `${base}?ref=${encodeURIComponent(ref)}` : base;
+export function getPredictionShareUrl(questionId: string, userId: string, signature: string, ref?: string | null): string {
+  const base = `${resolveApiBase()}/share/questions/${questionId}/vote/${userId}?s=${encodeURIComponent(signature)}`;
+  return ref ? `${base}&ref=${encodeURIComponent(ref)}` : base;
 }
 
 /** The URL for a challenge invite — the server-rendered redirector again, so

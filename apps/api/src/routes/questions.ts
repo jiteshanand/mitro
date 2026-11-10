@@ -17,11 +17,11 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { computeAggregate, getCachedAggregate, maybeRecordSnapshot } from "../lib/aggregate.js";
 import { computeQualityRating, getCachedQualityRating } from "../lib/rating.js";
-import { notifyQuestionFollowers, notifyAdmins } from "../lib/notify.js";
+import { notifyQuestionFollowers, notifyAdmins, notifyUser } from "../lib/notify.js";
 import { emitQuestionUpdate, emitQuestionResolved } from "../ws/socket.js";
 import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
-import { optionalViewerId, canAccessQuestion } from "../lib/questionAccess.js";
+import { optionalViewer, optionalViewerId, canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
 import { lockFinalPredictions } from "../lib/finalPrediction.js";
 import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
 
@@ -36,8 +36,10 @@ const TRUSTED_ASKER_MIN_AVG_RATING = 4.0;
 // base. Deliberately narrow: this only affects the pre-publish queue, never
 // anything with trust & safety stakes (reports, disputes stay admin-only).
 async function isTrustedAsker(authorId: string): Promise<boolean> {
+  // Public questions only — group questions skip moderation and are rated by
+  // the author's own friends, so they say nothing about public-feed quality.
   const approvedQuestions = await prisma.question.findMany({
-    where: { authorId, status: { in: ["OPEN", "CLOSED", "RESOLVED"] } },
+    where: { authorId, groupId: null, status: { in: ["OPEN", "CLOSED", "RESOLVED"] } },
     select: { id: true },
   });
   if (approvedQuestions.length < TRUSTED_ASKER_MIN_QUESTIONS) return false;
@@ -46,7 +48,7 @@ async function isTrustedAsker(authorId: string): Promise<boolean> {
   if (everRejected > 0) return false;
 
   const { _avg } = await prisma.questionRating.aggregate({
-    where: { questionId: { in: approvedQuestions.map((q) => q.id) } },
+    where: { questionId: { in: approvedQuestions.map((q) => q.id) }, userId: { not: authorId } },
     _avg: { rating: true },
   });
   return (_avg.rating ?? 0) >= TRUSTED_ASKER_MIN_AVG_RATING;
@@ -94,6 +96,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
   let myVote: QuestionDetailDTO["myVote"] = null;
   let myRating: number | null = null;
   let isFollowing = false;
+  const viewerIsGroupOwner = await isGroupOwnerOf(question.groupId, authUserId);
   if (authUserId) {
     const [vote, rating, follow] = await Promise.all([
       prisma.vote.findUnique({ where: { questionId_userId: { questionId: question.id, userId: authUserId } } }),
@@ -133,6 +136,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     isFollowing,
     groupId: question.groupId,
     groupName: question.group?.name ?? null,
+    viewerIsGroupOwner,
   };
 }
 
@@ -153,28 +157,29 @@ export async function closeExpiredQuestions(): Promise<void> {
     where: { status: "OPEN", closesAt: { lte: new Date() } },
     select: { id: true },
   });
-  if (expired.length === 0) return;
-
-  // One transaction per question, behind the same row lock a concurrent
-  // vote takes — whichever gets there first wins, so a vote can never land
-  // after this closes the question and freezes its FinalPrediction
-  // snapshot, and this can never freeze a snapshot mid-vote-write either.
-  for (const q of expired) {
-    await prisma.$transaction(async (tx) => {
-      await lockQuestionForUpdate(tx, q.id);
-      const current = await tx.question.findUnique({ where: { id: q.id }, select: { status: true, closesAt: true } });
-      // Already closed/resolved by a concurrent sweep or an admin resolve
-      // that ran first and won the lock — nothing left to do here.
-      if (!current || current.status !== "OPEN" || current.closesAt > new Date()) return;
-
-      await lockFinalPredictions(tx, q.id);
-      await tx.question.update({ where: { id: q.id }, data: { status: "CLOSED" } });
-      await tx.questionEvent.create({
-        data: { questionId: q.id, type: "AUTO_CLOSED", fromStatus: "OPEN", toStatus: "CLOSED" },
-      });
-    });
-  }
+  for (const q of expired) await closeQuestionIfExpired(q.id);
 }
+
+/** One transaction behind the same row lock a concurrent vote takes —
+ * whichever gets there first wins, so a vote can never land after this
+ * closes the question and freezes its FinalPrediction snapshot, and this can
+ * never freeze a snapshot mid-vote-write either. No-op if the question was
+ * already closed/resolved by whoever won the lock first. */
+async function closeQuestionIfExpired(questionId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockQuestionForUpdate(tx, questionId);
+    const current = await tx.question.findUnique({ where: { id: questionId }, select: { status: true, closesAt: true } });
+    if (!current || current.status !== "OPEN" || current.closesAt > new Date()) return;
+
+    await lockFinalPredictions(tx, questionId);
+    await tx.question.update({ where: { id: questionId }, data: { status: "CLOSED" } });
+    await tx.questionEvent.create({
+      data: { questionId, type: "AUTO_CLOSED", fromStatus: "OPEN", toStatus: "CLOSED" },
+    });
+  });
+}
+
+const PUBLIC_LIST_STATUSES = ["OPEN", "CLOSED", "RESOLVED", "DISPUTED", "WITHDRAWN"] as const;
 
 interface QuestionListFilter {
   groupId: string | null;
@@ -291,8 +296,14 @@ export async function listQuestionSummaries(
 export async function questionRoutes(app: FastifyInstance): Promise<void> {
   app.get("/questions", async (request) => {
     const query = listQuestionsQuerySchema.parse(request.query);
-    const viewerId = await optionalViewerId(request);
+    const viewer = await optionalViewer(request);
+    const viewerId = viewer?.sub;
     await closeExpiredQuestions();
+
+    // PENDING/REJECTED are pre-moderation content — only their author (via
+    // /questions/mine) and admins (via the admin queue) may list them.
+    const isPublicStatus = !query.status || (PUBLIC_LIST_STATUSES as readonly string[]).includes(query.status);
+    if (!isPublicStatus && viewer?.role !== "ADMIN") return [];
 
     return listQuestionSummaries(
       {
@@ -376,12 +387,11 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     }
 
     if (question.status === "OPEN" && question.closesAt <= new Date()) {
-      question = (await prisma.question.update({
+      await closeQuestionIfExpired(id);
+      question = (await prisma.question.findUniqueOrThrow({
         where: { id },
-        data: { status: "CLOSED" },
         include: { author: true, group: { select: { name: true } } },
       })) as QuestionWithAuthor;
-      await logQuestionEvent(prisma, { questionId: id, type: "AUTO_CLOSED", fromStatus: "OPEN", toStatus: "CLOSED" });
     }
 
     return buildDetailDto(question, authUserId);
@@ -391,7 +401,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const { range } = historyQuerySchema.parse(request.query);
 
-    const question = await prisma.question.findUnique({ where: { id }, select: { id: true, groupId: true } });
+    const question = await prisma.question.findUnique({ where: { id }, select: { id: true, groupId: true, status: true, authorId: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
     const authUserId = await optionalViewerId(request);
@@ -427,9 +437,12 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       if (!member) return reply.code(403).send({ error: "You're not a member of that group" });
     }
 
-    const recentCount = await prisma.question.count({
+    // The daily cap protects the public moderation queue, so group questions
+    // (which never enter it) neither count toward it nor are limited by it.
+    const recentCount = body.groupId ? 0 : await prisma.question.count({
       where: {
         authorId,
+        groupId: null,
         status: { in: ["PENDING", "OPEN"] },
         createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
       },
@@ -522,6 +535,15 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         .code(400)
         .send({ error: "Resolution criteria and close date are locked once a question has votes" });
     }
+    // Rewording a question people already voted on changes what they voted
+    // on, and would let an approved question be swapped for unreviewed
+    // content. Admins can still fix typos.
+    const changesWording =
+      (body.title !== undefined && body.title !== question.title) ||
+      (body.description !== undefined && body.description !== question.description);
+    if (totalVotes > 0 && changesWording && role !== "ADMIN") {
+      return reply.code(400).send({ error: "Title and description are locked once a question has votes" });
+    }
 
     const updated = (await prisma.question.update({
       where: { id },
@@ -546,21 +568,40 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
     const isOwner = question.authorId === userId;
-    if (!isOwner && role !== "ADMIN") return reply.code(403).send({ error: "Forbidden" });
+    // A group owner moderating someone else's question in their group acts
+    // like an admin would on a public one.
+    const isModerator = role === "ADMIN" || (!isOwner && (await isGroupOwnerOf(question.groupId, userId)));
+    if (!isOwner && !isModerator) return reply.code(403).send({ error: "Forbidden" });
 
-    if (!["PENDING", "OPEN", "CLOSED"].includes(question.status)) {
-      return reply.code(400).send({ error: "This question can no longer be withdrawn" });
+    try {
+      await prisma.$transaction(async (tx) => {
+        await lockQuestionForUpdate(tx, id);
+        const current = await tx.question.findUniqueOrThrow({ where: { id } });
+        if (!["PENDING", "OPEN", "CLOSED"].includes(current.status)) {
+          throw new QuestionStateError("This question can no longer be withdrawn");
+        }
+        // Withdrawing voids every prediction on it, so once anyone else has
+        // voted an author could use it to erase a call that's going badly.
+        if (!isModerator) {
+          const otherVotes = await tx.vote.count({ where: { questionId: id, userId: { not: userId } } });
+          if (otherVotes > 0) throw new QuestionStateError("Questions can't be withdrawn once others have voted");
+        }
+
+        await tx.question.update({ where: { id }, data: { status: "WITHDRAWN" } });
+        await logQuestionEvent(tx, {
+          questionId: id,
+          type: "WITHDRAWN",
+          actorId: userId,
+          fromStatus: current.status,
+          toStatus: "WITHDRAWN",
+        });
+      });
+    } catch (err) {
+      if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
+      throw err;
     }
-
-    await prisma.question.update({ where: { id }, data: { status: "WITHDRAWN" } });
-    await logQuestionEvent(prisma, {
-      questionId: id,
-      type: "WITHDRAWN",
-      actorId: userId,
-      fromStatus: question.status,
-      toStatus: "WITHDRAWN",
-    });
-    await notifyQuestionFollowers(id, "QUESTION_WITHDRAWN", `"${question.title}" was withdrawn by its author.`);
+    const byWhom = isOwner ? "its author" : question.groupId ? "the group owner" : "a moderator";
+    await notifyQuestionFollowers(id, "QUESTION_WITHDRAWN", `"${question.title}" was withdrawn by ${byWhom}.`);
 
     return reply.send({ id, status: "WITHDRAWN" });
   });
@@ -582,6 +623,8 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
     const existing = await prisma.dispute.findFirst({ where: { questionId: id, status: "OPEN" } });
     if (existing) return reply.code(400).send({ error: "This question already has an open dispute" });
+    const mine = await prisma.dispute.findFirst({ where: { questionId: id, raisedById: userId } });
+    if (mine) return reply.code(400).send({ error: "You've already disputed this question's resolution" });
 
     await prisma.$transaction(async (tx) => {
       await tx.dispute.create({ data: { questionId: id, raisedById: userId, reason: body.reason } });
@@ -596,7 +639,14 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       });
     });
 
-    await notifyAdmins(id, "QUESTION_DISPUTED", `"${question.title}" resolution was disputed.`);
+    if (question.groupId) {
+      const owners = await prisma.groupMember.findMany({ where: { groupId: question.groupId, role: "OWNER" }, select: { userId: true } });
+      for (const o of owners) {
+        await notifyUser(o.userId, id, "QUESTION_DISPUTED", `"${question.title}" resolution was disputed — review it from your group's Disputes tab.`);
+      }
+    } else {
+      await notifyAdmins(id, "QUESTION_DISPUTED", `"${question.title}" resolution was disputed.`);
+    }
 
     return reply.code(201).send({ id, status: "DISPUTED" });
   });
@@ -679,6 +729,9 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     const question = await prisma.question.findUnique({ where: { id } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
     if (!(await canAccessQuestion(question, userId))) return reply.code(404).send({ error: "Question not found" });
+    // Ratings feed the asker's creator score and trusted-asker status, so
+    // self-rating would let an author grade their own way past moderation.
+    if (question.authorId === userId) return reply.code(400).send({ error: "You can't rate your own question" });
 
     await prisma.questionRating.upsert({
       where: { questionId_userId: { questionId: id, userId } },
@@ -755,7 +808,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/questions/:id/events", async (request, reply) => {
     const { id } = request.params as { id: string };
-    const question = await prisma.question.findUnique({ where: { id }, select: { id: true, groupId: true } });
+    const question = await prisma.question.findUnique({ where: { id }, select: { id: true, groupId: true, status: true, authorId: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
     const viewerId = await optionalViewerId(request);
@@ -784,7 +837,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const userId = request.authUser!.sub;
 
-    const question = await prisma.question.findUnique({ where: { id }, select: { id: true, groupId: true } });
+    const question = await prisma.question.findUnique({ where: { id }, select: { id: true, groupId: true, status: true, authorId: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
     if (!(await canAccessQuestion(question, userId))) return reply.code(404).send({ error: "Question not found" });
 

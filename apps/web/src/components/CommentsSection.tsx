@@ -4,7 +4,15 @@ import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { formatTimeAgo } from "../lib/time.js";
 
-export function CommentsSection({ questionId }: { questionId: string }) {
+interface CommentsSectionProps {
+  questionId: string;
+  /** Off for private group questions — group content is never sent to platform moderators. */
+  allowReports?: boolean;
+  /** The group owner can delete anyone's comment on their group's questions. */
+  canModerate?: boolean;
+}
+
+export function CommentsSection({ questionId, allowReports = true, canModerate = false }: CommentsSectionProps) {
   const { user } = useAuth();
   const [comments, setComments] = useState<CommentDTO[]>([]);
   const [body, setBody] = useState("");
@@ -62,13 +70,13 @@ export function CommentsSection({ questionId }: { questionId: string }) {
       {comments.length === 0 && <p className="muted-text">No comments yet — be the first to weigh in.</p>}
       <div className="comment-list">
         {comments.map((c) => {
-          const canDelete = user && (user.id === c.author.id || user.role === "ADMIN");
+          const canDelete = user && (user.id === c.author.id || user.role === "ADMIN" || canModerate);
           return (
             <div key={c.id} className="comment">
               <div className="comment__meta">
                 <strong>{c.author.displayName}</strong>
                 <span className="muted-text">{formatTimeAgo(c.createdAt)}</span>
-                {user && !canDelete && !reportedIds.has(c.id) && (
+                {allowReports && user && !canDelete && !reportedIds.has(c.id) && (
                   <button className="comment__delete" onClick={() => handleReport(c.id)} aria-label="Report comment">
                     ⚑
                   </button>

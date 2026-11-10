@@ -91,7 +91,7 @@ export function renderShareCardPng({ title, category, yesWeightedPct, totalVotes
   ${yes > 0 ? `<rect x="${barX}" y="450" width="${Math.max(22, yesWidth)}" height="22" rx="11" fill="${GOOD}" />` : ""}
 
   <text x="${barX}" y="520" font-size="22" fill="${TEXT_SECONDARY}">${totalVotes} vote${totalVotes === 1 ? "" : "s"} so far · closes ${escapeXml(closesAt)}</text>
-  <text x="${WIDTH - barX}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">Where friends ask the real questions.</text>
+  <text x="${WIDTH - barX}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">Where Indians ask the real questions.</text>
 </svg>`;
 
   return new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();

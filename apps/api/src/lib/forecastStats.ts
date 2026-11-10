@@ -17,6 +17,15 @@ import { getLockedPredictions } from "./finalPrediction.js";
 // that produced it, so past scores stay interpretable even after a change.
 const SCORE_FORMULA_VERSION = 1;
 
+/** A DISPUTED question keeps counting on its current resolution until an
+ * admin decides the dispute — otherwise raising a dispute would temporarily
+ * erase a loss from every score and leaderboard. */
+export const SCORED_STATUSES = ["RESOLVED", "DISPUTED"] as const;
+
+export function isScoredStatus(status: string): boolean {
+  return (SCORED_STATUSES as readonly string[]).includes(status);
+}
+
 /** A direction+confidence vote, read as "probability this resolves YES." */
 export function probabilityOfYes(direction: VoteDirection, confidence: number): number {
   return direction === "YES" ? confidence / 100 : (100 - confidence) / 100;
@@ -84,8 +93,8 @@ export async function recomputeUserForecastStats(tx: Prisma.TransactionClient, u
   // groupId: null — mirrors computeCreatorScores' rule that a group's activity
   // never feeds the public leaderboard/profile numbers. A user's private
   // group predictions only ever count on that group's own leaderboard.
-  const votes = await tx.vote.findMany({
-    where: { userId, question: { status: "RESOLVED", resolution: { not: null }, groupId: null } },
+  const votes = await tx.finalPrediction.findMany({
+    where: { userId, question: { status: { in: [...SCORED_STATUSES] }, resolution: { not: null }, groupId: null } },
     select: { direction: true, confidence: true, question: { select: { resolution: true } } },
   });
 
@@ -120,7 +129,7 @@ export async function recomputeForecastStatsForQuestion(
   reason: PredictionScoreReason = "RESOLVED",
 ): Promise<void> {
   await recordPredictionScoresForQuestion(tx, questionId, reason);
-  const voters = await tx.vote.findMany({ where: { questionId }, select: { userId: true } });
+  const voters = await tx.finalPrediction.findMany({ where: { questionId }, select: { userId: true } });
   for (const { userId } of voters) {
     await recomputeUserForecastStats(tx, userId);
   }
@@ -144,7 +153,7 @@ export async function computeResolvedOutcomes(where: {
 }): Promise<Map<string, ResolvedOutcomeAccumulator>> {
   const questions = await prisma.question.findMany({
     where: {
-      status: "RESOLVED",
+      status: { in: [...SCORED_STATUSES] },
       resolution: { not: null },
       groupId: where.groupId ?? null,
       ...(where.resolvedAt ? { resolvedAt: where.resolvedAt } : {}),
@@ -223,7 +232,7 @@ export async function computeForecastDetail(
     }),
   ]);
 
-  const resolvedVotes = votes.filter((v) => v.question.status === "RESOLVED" && v.question.resolution);
+  const resolvedVotes = votes.filter((v) => isScoredStatus(v.question.status) && v.question.resolution);
   const cancelledPredictions = votes.filter((v) => v.question.status === "REJECTED" || v.question.status === "WITHDRAWN").length;
 
   let brierSum = 0;

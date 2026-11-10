@@ -8,7 +8,6 @@ import {
   type AdminAnalyticsDTO,
   type PublicUser,
   type QuestionSummaryDTO,
-  type DisputeDTO,
   type ReportDTO,
 } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
@@ -20,6 +19,7 @@ import { closeExpiredQuestions } from "./questions.js";
 import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
 import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
+import { listOpenDisputes, upholdDispute, dismissDispute } from "../lib/disputes.js";
 
 // referralCode intentionally omitted — see comments.ts' authorToPublic.
 function authorToPublic(author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null }): PublicUser {
@@ -32,7 +32,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.post("/admin/questions/:id/approve", guards, async (request, reply) => {
     const { id } = request.params as { id: string };
     const question = await prisma.question.findUnique({ where: { id } });
-    if (!question) return reply.code(404).send({ error: "Question not found" });
+    if (!question || question.groupId) return reply.code(404).send({ error: "Question not found" });
     if (question.status !== "PENDING") {
       return reply.code(400).send({ error: "Only pending questions can be approved" });
     }
@@ -55,7 +55,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const body = rejectQuestionSchema.parse(request.body);
     const adminId = request.authUser!.sub;
     const question = await prisma.question.findUnique({ where: { id } });
-    if (!question) return reply.code(404).send({ error: "Question not found" });
+    if (!question || question.groupId) return reply.code(404).send({ error: "Question not found" });
     if (question.status !== "PENDING") {
       return reply.code(400).send({ error: "Only pending questions can be rejected" });
     }
@@ -81,7 +81,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const adminId = request.authUser!.sub;
 
     const question = await prisma.question.findUnique({ where: { id } });
-    if (!question) return reply.code(404).send({ error: "Question not found" });
+    if (!question || question.groupId) return reply.code(404).send({ error: "Question not found" });
     if (question.status !== "OPEN" && question.status !== "CLOSED") {
       return reply.code(400).send({ error: "Only open or closed questions can be resolved" });
     }
@@ -138,132 +138,31 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ id, status: "RESOLVED", resolution: body.resolution });
   });
 
-  app.get("/admin/disputes", guards, async () => {
-    const disputes = await prisma.dispute.findMany({
-      where: { status: "OPEN" },
-      include: { raisedBy: true, question: { select: { title: true, resolution: true } } },
-      orderBy: { createdAt: "asc" },
-    });
-
-    const dtos: DisputeDTO[] = disputes.map((d) => ({
-      id: d.id,
-      questionId: d.questionId,
-      questionTitle: d.question.title,
-      raisedBy: authorToPublic(d.raisedBy),
-      reason: d.reason,
-      status: d.status,
-      adminNote: d.adminNote,
-      currentResolution: d.question.resolution,
-      createdAt: d.createdAt.toISOString(),
-      resolvedAt: d.resolvedAt?.toISOString() ?? null,
-    }));
-    return dtos;
-  });
+  app.get("/admin/disputes", guards, async () => listOpenDisputes({ kind: "public" }));
 
   app.post("/admin/disputes/:id/uphold", guards, async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = upholdDisputeSchema.parse(request.body);
-    const adminId = request.authUser!.sub;
-
-    const dispute = await prisma.dispute.findUnique({ where: { id }, include: { question: true } });
-    if (!dispute) return reply.code(404).send({ error: "Dispute not found" });
-    if (dispute.status !== "OPEN") return reply.code(400).send({ error: "This dispute has already been decided" });
-
-    const resolvedAt = new Date();
     try {
-      await prisma.$transaction(async (tx) => {
-        await lockQuestionForUpdate(tx, dispute.questionId);
-        const currentDispute = await tx.dispute.findUniqueOrThrow({ where: { id } });
-        if (currentDispute.status !== "OPEN") throw new QuestionStateError("This dispute has already been decided");
-
-        await tx.question.update({
-          where: { id: dispute.questionId },
-          data: {
-            status: "RESOLVED",
-            resolution: body.resolution,
-            resolvedAt,
-            resolutionNote: body.note ?? null,
-            resolutionSourceUrl: body.sourceUrl ?? null,
-            resolvedById: adminId,
-          },
-        });
-        await recomputeForecastStatsForQuestion(tx, dispute.questionId, "DISPUTE_CORRECTION");
-        await tx.dispute.update({
-          where: { id },
-          data: { status: "UPHELD", resolvedAt, resolvedById: adminId },
-        });
-        // The correction itself is the auditable event here — record what the
-        // resolution *was* before this overwrites it, not just what it becomes.
-        const prior = dispute.question;
-        await logQuestionEvent(tx, {
-          questionId: dispute.questionId,
-          type: "DISPUTE_UPHELD",
-          actorId: adminId,
-          fromStatus: "DISPUTED",
-          toStatus: "RESOLVED",
-          detail: `Corrected from ${prior.resolution ?? "unset"}${prior.resolutionSourceUrl ? ` (source: ${prior.resolutionSourceUrl})` : ""} to ${body.resolution}${body.sourceUrl ? ` · source: ${body.sourceUrl}` : ""}${body.note ? ` · ${body.note}` : ""}`,
-        });
-      });
+      const found = await upholdDispute(app.io, id, { kind: "public" }, request.authUser!.sub, body);
+      if (!found) return reply.code(404).send({ error: "Dispute not found" });
     } catch (err) {
       if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
       throw err;
     }
-
-    emitQuestionResolved(app.io, {
-      questionId: dispute.questionId,
-      resolution: body.resolution,
-      resolvedAt: resolvedAt.toISOString(),
-    });
-    await notifyQuestionFollowers(
-      dispute.questionId,
-      "DISPUTE_RESOLVED",
-      `"${dispute.question.title}" was re-resolved ${body.resolution} after a dispute.`,
-    );
-
     return reply.send({ id, status: "UPHELD" });
   });
 
   app.post("/admin/disputes/:id/dismiss", guards, async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = dismissDisputeSchema.parse(request.body);
-    const adminId = request.authUser!.sub;
-
-    const dispute = await prisma.dispute.findUnique({ where: { id }, include: { question: true } });
-    if (!dispute) return reply.code(404).send({ error: "Dispute not found" });
-    if (dispute.status !== "OPEN") return reply.code(400).send({ error: "This dispute has already been decided" });
-
-    const resolvedAt = new Date();
     try {
-      await prisma.$transaction(async (tx) => {
-        await lockQuestionForUpdate(tx, dispute.questionId);
-        const currentDispute = await tx.dispute.findUniqueOrThrow({ where: { id } });
-        if (currentDispute.status !== "OPEN") throw new QuestionStateError("This dispute has already been decided");
-
-        await tx.question.update({ where: { id: dispute.questionId }, data: { status: "RESOLVED" } });
-        await tx.dispute.update({
-          where: { id },
-          data: { status: "DISMISSED", adminNote: body.adminNote ?? null, resolvedAt, resolvedById: adminId },
-        });
-        await logQuestionEvent(tx, {
-          questionId: dispute.questionId,
-          type: "DISPUTE_DISMISSED",
-          actorId: adminId,
-          fromStatus: "DISPUTED",
-          toStatus: "RESOLVED",
-          detail: body.adminNote ?? "Original resolution upheld as-is",
-        });
-      });
+      const found = await dismissDispute(id, { kind: "public" }, request.authUser!.sub, body);
+      if (!found) return reply.code(404).send({ error: "Dispute not found" });
     } catch (err) {
       if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
       throw err;
     }
-
-    await notifyQuestionFollowers(
-      dispute.questionId,
-      "DISPUTE_RESOLVED",
-      `The dispute on "${dispute.question.title}" was reviewed; the original resolution stands.`,
-    );
-
     return reply.send({ id, status: "DISMISSED" });
   });
 
@@ -334,12 +233,14 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.get("/admin/analytics", guards, async () => {
     await closeExpiredQuestions();
     const [statusCounts, totalUsers, totalVotes, categoryCounts] = await Promise.all([
-      prisma.question.groupBy({ by: ["status"], _count: { _all: true } }),
+      // Public questions only — private group questions never go through
+      // platform moderation, so they don't belong in its stats or queues.
+      prisma.question.groupBy({ by: ["status"], where: { groupId: null }, _count: { _all: true } }),
       prisma.user.count(),
       prisma.vote.count(),
       prisma.question.groupBy({
         by: ["category"],
-        where: { status: { in: ["OPEN", "CLOSED", "RESOLVED"] } },
+        where: { status: { in: ["OPEN", "CLOSED", "RESOLVED"] }, groupId: null },
         _count: { _all: true },
       }),
     ]);
@@ -354,9 +255,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const categoryBreakdown = categoryCounts.map((c) => ({ category: c.category, count: c._count._all }));
 
     const [openQuestions, overdueQuestions] = await Promise.all([
-      prisma.question.findMany({ where: { status: "OPEN" }, include: { author: true }, take: 200 }),
+      prisma.question.findMany({ where: { status: "OPEN", groupId: null }, include: { author: true }, take: 200 }),
       prisma.question.findMany({
-        where: { status: { in: ["OPEN", "CLOSED"] }, closesAt: { lt: new Date() } },
+        where: { status: { in: ["OPEN", "CLOSED"] }, closesAt: { lt: new Date() }, groupId: null },
         include: { author: true },
         take: 50,
       }),

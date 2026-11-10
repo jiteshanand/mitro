@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type {
   GroupDetailDTO,
@@ -7,12 +7,14 @@ import type {
   CreatorLeaderboardEntryDTO,
   AccuracyLeaderboardEntryDTO,
   ForecasterLeaderboardEntryDTO,
+  Resolution,
 } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { QuestionTile } from "../components/QuestionTile.js";
+import { DisputeQueue } from "../components/DisputeQueue.js";
 
-type Tab = "questions" | "leaderboard" | "members";
+type Tab = "questions" | "leaderboard" | "members" | "disputes";
 
 export function GroupDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -45,6 +47,14 @@ export function GroupDetailPage() {
     else if (lbType === "accuracy") api.getGroupLeaderboard(id, "accuracy").then((rows) => setAccuracyBoard(rows as AccuracyLeaderboardEntryDTO[]));
     else api.getGroupLeaderboard(id, "forecast").then((rows) => setForecastBoard(rows as ForecasterLeaderboardEntryDTO[]));
   }, [id, tab, lbType]);
+
+  const loadDisputes = useCallback(() => api.listGroupDisputes(id!), [id]);
+  const upholdDispute = useCallback(
+    (disputeId: string, resolution: Resolution, sourceUrl?: string, note?: string) =>
+      api.upholdGroupDispute(id!, disputeId, resolution, sourceUrl, note),
+    [id],
+  );
+  const dismissDispute = useCallback((disputeId: string) => api.dismissGroupDispute(id!, disputeId), [id]);
 
   const handleVote = async (questionId: string, direction: VoteDirection, confidence: number) => {
     const { aggregate } = await api.castVote(questionId, { direction, confidence });
@@ -113,7 +123,21 @@ export function GroupDetailPage() {
           <button type="button" className={tab === "members" ? "is-active" : ""} onClick={() => setTab("members")}>
             Members & invite
           </button>
+          {group.isOwner && (
+            <button type="button" className={tab === "disputes" ? "is-active" : ""} onClick={() => setTab("disputes")}>
+              Disputes
+            </button>
+          )}
         </div>
+
+        {tab === "disputes" && group.isOwner && (
+          <>
+            <p className="muted-text" style={{ marginTop: 0 }}>
+              Members can dispute how a group question was resolved. As the owner, you decide whether to change it.
+            </p>
+            <DisputeQueue load={loadDisputes} uphold={upholdDispute} dismiss={dismissDispute} />
+          </>
+        )}
 
         {tab === "questions" && (
           <>

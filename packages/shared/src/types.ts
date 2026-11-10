@@ -71,6 +71,9 @@ export interface QuestionDetailDTO extends QuestionSummaryDTO {
   resolutionSourceUrl: string | null;
   rejectionReason: string | null;
   myRating: number | null;
+  /** True when the viewer owns this question's private group — they can
+   * resolve, withdraw, and delete comments on it. */
+  viewerIsGroupOwner: boolean;
 }
 
 export interface MyQuestionDTO extends QuestionSummaryDTO {
@@ -378,6 +381,7 @@ export interface ServerToClientEvents {
 }
 
 export interface ClientToServerEvents {
-  "question:join": (questionId: string) => void;
+  /** `accessToken` is required to join a private group question's room. */
+  "question:join": (questionId: string, accessToken?: string | null) => void;
   "question:leave": (questionId: string) => void;
 }

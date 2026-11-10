@@ -1,6 +1,6 @@
 # Mitro
 
-**Mitro — Where friends ask the real questions.**
+**Mitro — Where Indians ask the real questions.**
 
 Mitro ("friends" in Hindi) is a community-driven platform designed to capture
 the true pulse of the nation. Built for Gen Z and Millennials, it's a

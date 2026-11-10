@@ -57,12 +57,21 @@ export async function computeCreatorScores(opts?: { since?: Date; groupId?: stri
     },
   });
 
-  const ratingsByQuestion = await prisma.questionRating.groupBy({
-    by: ["questionId"],
+  // An author's own rating of their question never counts toward their score.
+  const authorByQuestion = new Map(questions.map((q) => [q.id, q.authorId]));
+  const ratings = await prisma.questionRating.findMany({
     where: { questionId: { in: questions.map((q) => q.id) } },
-    _avg: { rating: true },
+    select: { questionId: true, userId: true, rating: true },
   });
-  const avgRatingByQuestion = new Map(ratingsByQuestion.map((r) => [r.questionId, r._avg.rating ?? NEUTRAL_RATING]));
+  const ratingTotals = new Map<string, { sum: number; count: number }>();
+  for (const r of ratings) {
+    if (r.userId === authorByQuestion.get(r.questionId)) continue;
+    const t = ratingTotals.get(r.questionId) ?? { sum: 0, count: 0 };
+    t.sum += r.rating;
+    t.count += 1;
+    ratingTotals.set(r.questionId, t);
+  }
+  const avgRatingByQuestion = new Map(Array.from(ratingTotals, ([id, t]) => [id, t.sum / t.count]));
 
   const byAuthor = new Map<string, CreatorAccumulator>();
 

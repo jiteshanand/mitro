@@ -3,6 +3,7 @@ import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
 import { renderShareCardPng, renderPredictionCardPng } from "../lib/shareCard.js";
+import { isValidPredictionShareSignature, predictionShareSignature } from "../lib/shareSignature.js";
 
 function escapeHtml(s: string): string {
   return s
@@ -123,7 +124,8 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
   // single vote — not the rest of that user's history.
   app.get("/share/questions/:id/vote/:userId", async (request, reply) => {
     const { id, userId } = request.params as { id: string; userId: string };
-    const { ref } = request.query as { ref?: string };
+    const { ref, s } = request.query as { ref?: string; s?: string };
+    if (!isValidPredictionShareSignature(id, userId, s)) return reply.code(404).type("text/plain").send("Prediction not found");
 
     const [question, vote] = await Promise.all([
       prisma.question.findUnique({ where: { id }, select: { title: true, groupId: true, status: true, resolution: true } }),
@@ -141,11 +143,12 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
       ? `I predicted ${vote.direction} (${vote.confidence}%) — ${correct ? "✅ Correct" : "❌ Incorrect"}`
       : `I predicted ${vote.direction} at ${vote.confidence}% confidence`;
     const description = escapeHtml(`${headline} on Mitro`);
+    const sig = encodeURIComponent(s!);
     const shareUrl = escapeHtml(
-      `${env.apiPublicUrl}/share/questions/${id}/vote/${userId}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`,
+      `${env.apiPublicUrl}/share/questions/${id}/vote/${userId}?s=${sig}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`,
     );
     const targetUrl = `${env.publicWebUrl}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
-    const imageUrl = escapeHtml(`${env.apiPublicUrl}/share/questions/${id}/vote/${userId}/image.png`);
+    const imageUrl = escapeHtml(`${env.apiPublicUrl}/share/questions/${id}/vote/${userId}/image.png?s=${sig}`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -175,6 +178,8 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/share/questions/:id/vote/:userId/image.png", async (request, reply) => {
     const { id, userId } = request.params as { id: string; userId: string };
+    const { s } = request.query as { s?: string };
+    if (!isValidPredictionShareSignature(id, userId, s)) return reply.code(404).type("text/plain").send("Prediction not found");
 
     const [question, vote] = await Promise.all([
       prisma.question.findUnique({
@@ -200,6 +205,14 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
 
     reply.header("Cache-Control", "public, max-age=300");
     return reply.type("image/png").send(png);
+  });
+
+  app.get("/share/questions/:id/vote/me/signature", { preHandler: app.authenticate }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const userId = request.authUser!.sub;
+    const vote = await prisma.vote.findUnique({ where: { questionId_userId: { questionId: id, userId } }, select: { id: true } });
+    if (!vote) return reply.code(404).send({ error: "You haven't predicted on this question" });
+    return { userId, signature: predictionShareSignature(id, userId) };
   });
 
   // Challenge invite preview — reuses the question's own aggregate card image

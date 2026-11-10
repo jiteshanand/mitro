@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { createCommentSchema, type CommentDTO, type PublicUser } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
-import { optionalViewerId, canAccessQuestion } from "../lib/questionAccess.js";
+import { optionalViewerId, canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
 
 // referralCode is deliberately never looked up here — this builds a PublicUser
 // for someone else's comment author, and a referral code is only ever shown
@@ -14,7 +14,7 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
   app.get("/questions/:id/comments", async (request, reply) => {
     const { id } = request.params as { id: string };
 
-    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true } });
+    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true, status: true, authorId: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
     const viewerId = await optionalViewerId(request);
@@ -44,7 +44,7 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
     const body = createCommentSchema.parse(request.body);
     const userId = request.authUser!.sub;
 
-    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true } });
+    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true, status: true, authorId: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
     if (!(await canAccessQuestion(question, userId))) {
       return reply.code(404).send({ error: "Question not found" });
@@ -67,12 +67,17 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete("/questions/:id/comments/:commentId", { preHandler: app.authenticate }, async (request, reply) => {
     const { commentId } = request.params as { id: string; commentId: string };
-    const comment = await prisma.comment.findUnique({ where: { id: commentId } });
+    const comment = await prisma.comment.findUnique({
+      where: { id: commentId },
+      include: { question: { select: { groupId: true } } },
+    });
     if (!comment || comment.deletedAt) return reply.code(404).send({ error: "Comment not found" });
 
-    const isOwner = comment.userId === request.authUser!.sub;
+    const userId = request.authUser!.sub;
+    const isOwner = comment.userId === userId;
     const isAdmin = request.authUser!.role === "ADMIN";
-    if (!isOwner && !isAdmin) return reply.code(403).send({ error: "Forbidden" });
+    const isGroupOwner = await isGroupOwnerOf(comment.question.groupId, userId);
+    if (!isOwner && !isAdmin && !isGroupOwner) return reply.code(403).send({ error: "Forbidden" });
 
     await prisma.comment.update({ where: { id: commentId }, data: { deletedAt: new Date() } });
     return reply.code(204).send();

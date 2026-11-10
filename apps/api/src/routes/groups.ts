@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import {
   createGroupSchema,
+  upholdDisputeSchema,
+  dismissDisputeSchema,
   type GroupSummaryDTO,
   type GroupDetailDTO,
   type GroupPreviewDTO,
@@ -13,6 +15,8 @@ import { prisma } from "../lib/prisma.js";
 import { computeCreatorScores } from "./leaderboard.js";
 import { computeResolvedOutcomes } from "../lib/forecastStats.js";
 import { listQuestionSummaries } from "./questions.js";
+import { listOpenDisputes, upholdDispute, dismissDispute } from "../lib/disputes.js";
+import { QuestionStateError } from "../lib/concurrency.js";
 
 const MIN_QUESTIONS_FOR_GROUP_CREATOR_BOARD = 1;
 const MIN_RESOLVED_VOTES_FOR_GROUP_ACCURACY = 1;
@@ -194,6 +198,52 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     return listQuestionSummaries({ groupId: id }, userId);
   });
 
+  // Disputes on a group's questions are decided by the group's owner, not
+  // the platform admin — the group resolved them itself in the first place.
+  app.get("/groups/:id/disputes", { preHandler: app.authenticate }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const membership = await requireMembership(id, request.authUser!.sub);
+    if (!membership) return reply.code(404).send({ error: "Group not found" });
+    if (membership.role !== "OWNER") return reply.code(403).send({ error: "Only the group owner can do this" });
+    return listOpenDisputes({ kind: "group", groupId: id });
+  });
+
+  app.post("/groups/:id/disputes/:disputeId/uphold", { preHandler: app.authenticate }, async (request, reply) => {
+    const { id, disputeId } = request.params as { id: string; disputeId: string };
+    const userId = request.authUser!.sub;
+    const membership = await requireMembership(id, userId);
+    if (!membership) return reply.code(404).send({ error: "Group not found" });
+    if (membership.role !== "OWNER") return reply.code(403).send({ error: "Only the group owner can do this" });
+
+    const body = upholdDisputeSchema.parse(request.body);
+    try {
+      const found = await upholdDispute(app.io, disputeId, { kind: "group", groupId: id }, userId, body);
+      if (!found) return reply.code(404).send({ error: "Dispute not found" });
+    } catch (err) {
+      if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
+      throw err;
+    }
+    return reply.send({ id: disputeId, status: "UPHELD" });
+  });
+
+  app.post("/groups/:id/disputes/:disputeId/dismiss", { preHandler: app.authenticate }, async (request, reply) => {
+    const { id, disputeId } = request.params as { id: string; disputeId: string };
+    const userId = request.authUser!.sub;
+    const membership = await requireMembership(id, userId);
+    if (!membership) return reply.code(404).send({ error: "Group not found" });
+    if (membership.role !== "OWNER") return reply.code(403).send({ error: "Only the group owner can do this" });
+
+    const body = dismissDisputeSchema.parse(request.body ?? {});
+    try {
+      const found = await dismissDispute(disputeId, { kind: "group", groupId: id }, userId, body);
+      if (!found) return reply.code(404).send({ error: "Dispute not found" });
+    } catch (err) {
+      if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
+      throw err;
+    }
+    return reply.send({ id: disputeId, status: "DISMISSED" });
+  });
+
   app.get("/groups/:id/leaderboard", { preHandler: app.authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const userId = request.authUser!.sub;
@@ -203,10 +253,16 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     const membership = await requireMembership(id, userId);
     if (!membership) return reply.code(404).send({ error: "Group not found" });
 
+    // Someone who left or was removed keeps their past votes/questions on
+    // record, but no longer appears on this group's boards.
+    const currentMemberIds = new Set(
+      (await prisma.groupMember.findMany({ where: { groupId: id }, select: { userId: true } })).map((m) => m.userId),
+    );
+
     if (type === "accuracy") {
       const byUser = await computeResolvedOutcomes({ groupId: id });
       const entries: AccuracyLeaderboardEntryDTO[] = Array.from(byUser.entries())
-        .filter(([, acc]) => acc.total >= MIN_RESOLVED_VOTES_FOR_GROUP_ACCURACY)
+        .filter(([voterId, acc]) => currentMemberIds.has(voterId) && acc.total >= MIN_RESOLVED_VOTES_FOR_GROUP_ACCURACY)
         .map(([voterId, acc]) => ({
           userId: voterId,
           displayName: acc.displayName,
@@ -225,7 +281,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     if (type === "forecast") {
       const byUser = await computeResolvedOutcomes({ groupId: id });
       const entries: ForecasterLeaderboardEntryDTO[] = Array.from(byUser.entries())
-        .filter(([, acc]) => acc.total >= MIN_RESOLVED_VOTES_FOR_GROUP_ACCURACY)
+        .filter(([voterId, acc]) => currentMemberIds.has(voterId) && acc.total >= MIN_RESOLVED_VOTES_FOR_GROUP_ACCURACY)
         .map(([voterId, acc]) => ({
           userId: voterId,
           displayName: acc.displayName,
@@ -238,7 +294,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
     const byAuthor = await computeCreatorScores({ groupId: id });
     const entries: CreatorLeaderboardEntryDTO[] = Array.from(byAuthor.entries())
-      .filter(([, acc]) => acc.questionCount >= MIN_QUESTIONS_FOR_GROUP_CREATOR_BOARD)
+      .filter(([authorId, acc]) => currentMemberIds.has(authorId) && acc.questionCount >= MIN_QUESTIONS_FOR_GROUP_CREATOR_BOARD)
       .map(([authorId, acc]) => ({
         userId: authorId,
         displayName: acc.displayName,

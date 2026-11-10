@@ -31,7 +31,9 @@ async function main() {
   // Attach Socket.IO to Fastify's underlying http.Server and decorate `io`
   // before registering route plugins, so every encapsulated plugin context
   // (each gets a snapshot of parent decorators at registration time) sees it.
-  const io = await createSocketServer(app.server);
+  // app.jwt is only registered further down, but this callback only runs on
+  // a client's room-join, long after startup has finished.
+  const io = await createSocketServer(app.server, (token) => app.jwt.verify<{ sub: string }>(token));
   app.decorate("io", io);
 
   await app.register(cors, { origin: env.corsOrigins });

@@ -6,7 +6,7 @@ export function AboutPage() {
       <div className="card">
         <h2 style={{ marginTop: 0, marginBottom: 4 }}>About Mitro</h2>
         <p style={{ color: "var(--series-1)", fontWeight: 600, marginTop: 0 }}>
-          Mitro — Where friends ask the real questions.
+          Mitro — Where Indians ask the real questions.
         </p>
         <p style={{ color: "var(--text-secondary)" }}>
           Mitro — "friends" in Hindi — is a community-driven platform designed to capture the true pulse of

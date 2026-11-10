@@ -11,6 +11,7 @@ export interface QuestionFormValues {
 interface QuestionFormProps {
   initial?: Partial<QuestionFormValues> & { closesAtIso?: string };
   lockCriteriaAndClose?: boolean;
+  lockTitleAndDescription?: boolean;
   submitLabel: string;
   submittingLabel: string;
   onSubmit: (values: QuestionFormValues) => Promise<void>;
@@ -27,6 +28,7 @@ function isoToLocalInputValue(iso: string | undefined): string {
 export function QuestionForm({
   initial,
   lockCriteriaAndClose = false,
+  lockTitleAndDescription = false,
   submitLabel,
   submittingLabel,
   onSubmit,
@@ -61,6 +63,7 @@ export function QuestionForm({
         onChange={(e) => setTitle(e.target.value)}
         required
         minLength={10}
+        disabled={lockTitleAndDescription}
       />
       <textarea
         placeholder="Description / context"
@@ -69,6 +72,7 @@ export function QuestionForm({
         onChange={(e) => setDescription(e.target.value)}
         required
         minLength={10}
+        disabled={lockTitleAndDescription}
       />
       <textarea
         placeholder="Resolution criteria — exactly how/when this resolves YES or NO"
@@ -93,8 +97,8 @@ export function QuestionForm({
       </label>
       {lockCriteriaAndClose && (
         <p className="muted-text" style={{ margin: 0 }}>
-          Resolution criteria and close date are locked once a question has votes — changing what decides the
-          outcome wouldn't be fair to people who already voted.
+          {lockTitleAndDescription ? "The wording, resolution criteria and close date are" : "Resolution criteria and close date are"}{" "}
+          locked once a question has votes — changing what people voted on wouldn't be fair to them.
         </p>
       )}
       {error && <div className="error-text">{error}</div>}

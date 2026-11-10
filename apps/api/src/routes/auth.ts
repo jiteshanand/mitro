@@ -76,8 +76,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
   app.post("/auth/refresh", async (request, reply) => {
     try {
-      const payload = await request.refreshJwtVerify<{ sub: string; role: "USER" | "ADMIN" }>();
-      const accessToken = await reply.jwtSign({ sub: payload.sub, role: payload.role });
+      const payload = await request.refreshJwtVerify<{ sub: string }>();
+      // Role comes from the DB, not the (long-lived) refresh token, so a
+      // demoted admin or deleted account stops getting fresh access tokens.
+      const user = await prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, role: true } });
+      if (!user) return reply.code(401).send({ error: "Invalid refresh token" });
+      const accessToken = await reply.jwtSign({ sub: user.id, role: user.role });
       return reply.send({ accessToken });
     } catch {
       return reply.code(401).send({ error: "Invalid refresh token" });

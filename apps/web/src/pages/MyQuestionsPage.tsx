@@ -20,9 +20,15 @@ const STATUS_FILTERS: { value: QuestionStatus | "ALL"; label: string }[] = [
 function statusNote(q: MyQuestionDTO): string | null {
   if (q.status === "REJECTED" && q.rejectionReason) return `Rejected: ${q.rejectionReason}`;
   if (q.status === "PENDING") return "Waiting on admin review before it goes live.";
-  if (q.status === "CLOSED") return "Voting has closed — waiting on an admin to resolve it.";
+  if (q.status === "CLOSED")
+    return q.groupId
+      ? "Voting has closed — you or the group owner can resolve it."
+      : "Voting has closed — waiting on an admin to resolve it.";
   if (q.status === "RESOLVED" && q.resolution) return `Resolved ${q.resolution}${q.resolutionNote ? ` — ${q.resolutionNote}` : ""}`;
-  if (q.status === "DISPUTED") return "A member disputed this resolution — an admin is reviewing it.";
+  if (q.status === "DISPUTED")
+    return q.groupId
+      ? "A member disputed this resolution — the group owner is reviewing it."
+      : "A member disputed this resolution — an admin is reviewing it.";
   if (q.status === "WITHDRAWN") return "You withdrew this question.";
   return null;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import type { QuestionSummaryDTO, AdminAnalyticsDTO, DisputeDTO, ReportDTO, Resolution } from "@predictor/shared";
+import type { QuestionSummaryDTO, AdminAnalyticsDTO, ReportDTO } from "@predictor/shared";
 import { api } from "../lib/api.js";
+import { DisputeQueue } from "../components/DisputeQueue.js";
 import { YesNoBadges } from "../components/YesNoBadges.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { formatCloses } from "../lib/time.js";
@@ -87,111 +88,8 @@ function ModerationTab() {
   );
 }
 
-const RESOLUTION_OPTIONS: Resolution[] = ["YES", "NO"];
-
 function DisputesTab() {
-  const [disputes, setDisputes] = useState<DisputeDTO[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [upholdingId, setUpholdingId] = useState<string | null>(null);
-  const [upholdResolution, setUpholdResolution] = useState<Resolution>("YES");
-  const [upholdSourceUrl, setUpholdSourceUrl] = useState("");
-  const [upholdNote, setUpholdNote] = useState("");
-
-  const load = () => {
-    api
-      .listDisputes()
-      .then(setDisputes)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
-  };
-
-  useEffect(load, []);
-
-  const dismiss = async (id: string) => {
-    try {
-      await api.dismissDispute(id);
-      load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Action failed");
-    }
-  };
-
-  const uphold = async (id: string) => {
-    try {
-      await api.upholdDispute(id, upholdResolution, upholdSourceUrl.trim() || undefined, upholdNote.trim() || undefined);
-      setUpholdingId(null);
-      setUpholdSourceUrl("");
-      setUpholdNote("");
-      load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Action failed");
-    }
-  };
-
-  return (
-    <div>
-      {error && <p className="error-text">{error}</p>}
-      {disputes.length === 0 && <p className="muted-text">No open disputes.</p>}
-      <div className="question-list">
-        {disputes.map((d) => (
-          <div key={d.id} className="card">
-            <p className="question-card__title">{d.questionTitle}</p>
-            <p className="muted-text">
-              Current resolution: {d.currentResolution} · disputed by {d.raisedBy.displayName}
-            </p>
-            <p>{d.reason}</p>
-            {upholdingId === d.id ? (
-              <div>
-                <label>
-                  New resolution
-                  <select value={upholdResolution} onChange={(e) => setUpholdResolution(e.target.value as Resolution)}>
-                    {RESOLUTION_OPTIONS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <input
-                  type="url"
-                  placeholder="Source URL"
-                  value={upholdSourceUrl}
-                  onChange={(e) => setUpholdSourceUrl(e.target.value)}
-                  style={{ width: "100%", marginTop: 8 }}
-                />
-                <textarea
-                  placeholder="Note (required if no source URL)"
-                  value={upholdNote}
-                  onChange={(e) => setUpholdNote(e.target.value)}
-                  style={{ width: "100%", marginTop: 8 }}
-                />
-                <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                  <button
-                    className="btn"
-                    onClick={() => uphold(d.id)}
-                    disabled={!upholdSourceUrl.trim() && !upholdNote.trim()}
-                  >
-                    Confirm new resolution
-                  </button>
-                  <button className="btn btn--ghost" onClick={() => setUpholdingId(null)}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button className="btn" onClick={() => setUpholdingId(d.id)}>
-                  Uphold (change resolution)
-                </button>
-                <button className="btn btn--ghost" onClick={() => dismiss(d.id)}>
-                  Dismiss (keep as-is)
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+  return <DisputeQueue load={api.listDisputes} uphold={api.upholdDispute} dismiss={api.dismissDispute} />;
 }
 
 function ReportsTab() {

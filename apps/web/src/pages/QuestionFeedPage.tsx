@@ -115,7 +115,7 @@ export function QuestionFeedPage() {
           <div>
             <span className="hero__brand-chip">🔮 Predict together</span>
             <h1 className="hero__title">
-              Mitro — Where friends ask the <span className="hero__accent">real questions</span>.
+              Mitro — Where Indians ask the <span className="hero__accent">real questions</span>.
             </h1>
             <p className="hero__subtitle">
               Engage with trending questions, lock in your take, debate with peers, and see who actually calls

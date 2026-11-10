@@ -214,6 +214,16 @@ export const api = {
   deleteGroup: (id: string) => request<{ deleted: boolean }>(`/groups/${id}`, { method: "DELETE" }),
   regenerateInvite: (id: string) =>
     request<{ inviteCode: string }>(`/groups/${id}/invite/regenerate`, { method: "POST" }),
+  listGroupDisputes: (groupId: string) => request<DisputeDTO[]>(`/groups/${groupId}/disputes`),
+  upholdGroupDispute: (groupId: string, id: string, resolution: Resolution, sourceUrl?: string, note?: string) =>
+    request(`/groups/${groupId}/disputes/${id}/uphold`, {
+      method: "POST",
+      body: JSON.stringify({ resolution, sourceUrl, note }),
+    }),
+  dismissGroupDispute: (groupId: string, id: string, adminNote?: string) =>
+    request(`/groups/${groupId}/disputes/${id}/dismiss`, { method: "POST", body: JSON.stringify({ adminNote }) }),
+  getPredictionShareSignature: (questionId: string) =>
+    request<{ userId: string; signature: string }>(`/share/questions/${questionId}/vote/me/signature`),
   getGroupQuestions: (id: string) => request<QuestionSummaryDTO[]>(`/groups/${id}/questions`),
   getGroupLeaderboard: (id: string, type: "creator" | "accuracy" | "forecast" = "creator") =>
     request<(CreatorLeaderboardEntryDTO | AccuracyLeaderboardEntryDTO | ForecasterLeaderboardEntryDTO)[]>(

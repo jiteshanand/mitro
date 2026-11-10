@@ -8,12 +8,16 @@ import type {
 } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
 import { computeKarmaFor, isFoundingMember } from "./leaderboard.js";
-import { computeForecastDetail } from "../lib/forecastStats.js";
+import { computeForecastDetail, isScoredStatus } from "../lib/forecastStats.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function toUtcDayNumber(d: Date): number {
-  return Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / DAY_MS);
+// Streak days roll over at midnight IST (UTC+5:30, no DST), not midnight UTC
+// — otherwise an Indian user's "day" would end at 5:30 AM.
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+
+function toIstDayNumber(d: Date): number {
+  return Math.floor((d.getTime() + IST_OFFSET_MS) / DAY_MS);
 }
 
 export async function userRoutes(app: FastifyInstance): Promise<void> {
@@ -26,10 +30,10 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { createdAt: "desc" },
     });
 
-    // Distinct calendar days (UTC) the user voted on, newest first.
-    const dayNumbers = Array.from(new Set(votes.map((v) => toUtcDayNumber(v.createdAt)))).sort((a, b) => b - a);
+    // Distinct calendar days (IST) the user voted on, newest first.
+    const dayNumbers = Array.from(new Set(votes.map((v) => toIstDayNumber(v.createdAt)))).sort((a, b) => b - a);
 
-    const todayNum = toUtcDayNumber(new Date());
+    const todayNum = toIstDayNumber(new Date());
     const votedToday = dayNumbers.length > 0 && dayNumbers[0] === todayNum;
 
     // A streak isn't broken until a full day passes with no vote, so it's still
@@ -80,7 +84,7 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     const entries: PredictionHistoryEntryDTO[] = votes.map((v) => {
       const q = v.question;
       let result: PredictionResult;
-      if (q.status === "RESOLVED" && q.resolution) {
+      if (isScoredStatus(q.status) && q.resolution) {
         result = v.direction === q.resolution ? "CORRECT" : "INCORRECT";
       } else if (q.status === "REJECTED" || q.status === "WITHDRAWN") {
         result = "CANCELLED";

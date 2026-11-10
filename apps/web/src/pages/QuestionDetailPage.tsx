@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import type { AggregateSnapshotDTO, QuestionDetailDTO, VoteDirection } from "@predictor/shared";
-import { api } from "../lib/api.js";
+import { api, getAccessToken } from "../lib/api.js";
 import { getSocket } from "../lib/socket.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { TrendChart } from "../components/TrendChart.js";
@@ -67,10 +67,13 @@ export function QuestionDetailPage() {
     }
   }, [location.hash, question]);
 
+  // Joined only once the question has loaded, so the access token sent along
+  // has already been refreshed by that request if it had expired.
+  const questionLoaded = question !== null;
   useEffect(() => {
-    if (!id) return;
+    if (!id || !questionLoaded) return;
     const socket = getSocket();
-    socket.emit("question:join", id);
+    socket.emit("question:join", id, getAccessToken());
 
     const onUpdate = (payload: { questionId: string; yesWeightedPct: number; totalVotes: number; snapshot: AggregateSnapshotDTO }) => {
       if (payload.questionId !== id) return;
@@ -89,7 +92,7 @@ export function QuestionDetailPage() {
       socket.off("question:update", onUpdate);
       socket.off("question:resolved", onResolved);
     };
-  }, [id]);
+  }, [id, questionLoaded]);
 
   const handleVote = async (direction: VoteDirection, confidence: number) => {
     if (!id) return;
@@ -140,9 +143,9 @@ export function QuestionDetailPage() {
   const handleUpdate = async (values: QuestionFormValues) => {
     if (!id || !question) return;
     const locked = question.aggregate.totalVotes > 0;
+    const wordingLocked = locked && user?.role !== "ADMIN";
     const updated = await api.updateQuestion(id, {
-      title: values.title,
-      description: values.description,
+      ...(wordingLocked ? {} : { title: values.title, description: values.description }),
       category: values.category,
       // Locked fields are disabled in the form (see lockCriteriaAndClose below) — omit
       // them entirely rather than resubmit the pre-filled values, since the API treats
@@ -156,7 +159,12 @@ export function QuestionDetailPage() {
   const handleWithdraw = async () => {
     if (!id) return;
     if (!window.confirm("Withdraw this question? It will be removed from the feed and can't be reopened.")) return;
-    await api.withdrawQuestion(id);
+    try {
+      await api.withdrawQuestion(id);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : "Could not withdraw this question.");
+      return;
+    }
     await load();
   };
 
@@ -203,11 +211,12 @@ export function QuestionDetailPage() {
 
   const canVote = Boolean(user) && question.status === "OPEN";
   const resolvableStatus = question.status === "OPEN" || question.status === "CLOSED";
-  const canResolve = user?.role === "ADMIN" && resolvableStatus;
-  const canSelfResolve = Boolean(user) && Boolean(question.groupId) && user!.id === question.author.id && resolvableStatus;
-  const isOwnerOrAdmin = Boolean(user) && (user!.id === question.author.id || user!.role === "ADMIN");
+  const isAuthor = Boolean(user) && user!.id === question.author.id;
+  const canResolve = user?.role === "ADMIN" && !question.groupId && resolvableStatus;
+  const canSelfResolve = Boolean(question.groupId) && (isAuthor || question.viewerIsGroupOwner) && resolvableStatus;
+  const isOwnerOrAdmin = isAuthor || user?.role === "ADMIN";
   const canEdit = isOwnerOrAdmin && EDITABLE_STATUSES.has(question.status);
-  const canWithdraw = isOwnerOrAdmin && WITHDRAWABLE_STATUSES.has(question.status);
+  const canWithdraw = (isOwnerOrAdmin || question.viewerIsGroupOwner) && WITHDRAWABLE_STATUSES.has(question.status);
   const wasEdited = new Date(question.updatedAt).getTime() - new Date(question.createdAt).getTime() > 2000;
 
   return (
@@ -243,7 +252,7 @@ export function QuestionDetailPage() {
                 Withdraw
               </button>
             )}
-            {user && !editing && !reportSent && (
+            {user && !editing && !reportSent && !question.groupId && (
               <button className="btn btn--ghost" onClick={() => setReporting((v) => !v)}>
                 ⚑ Report
               </button>
@@ -291,6 +300,7 @@ export function QuestionDetailPage() {
               closesAtIso: question.closesAt,
             }}
             lockCriteriaAndClose={question.aggregate.totalVotes > 0}
+            lockTitleAndDescription={question.aggregate.totalVotes > 0 && user?.role !== "ADMIN"}
             submitLabel="Save changes"
             submittingLabel="Saving…"
             onSubmit={handleUpdate}
@@ -527,7 +537,11 @@ export function QuestionDetailPage() {
       <QuestionHistory questionId={question.id} />
 
       <div id="discussion">
-        <CommentsSection questionId={question.id} />
+        <CommentsSection
+          questionId={question.id}
+          allowReports={!question.groupId}
+          canModerate={question.viewerIsGroupOwner}
+        />
       </div>
     </div>
   );

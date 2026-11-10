@@ -116,8 +116,10 @@ export async function oauthRoutes(app: FastifyInstance): Promise<void> {
       headers: { Authorization: `Bearer ${tokenBody.access_token}` },
     });
     if (!userinfoRes.ok) return reply.redirect(loginFailedUrl);
-    const profile = (await userinfoRes.json()) as { sub: string; email?: string; name?: string };
-    if (!profile.email) return reply.redirect(loginFailedUrl);
+    const profile = (await userinfoRes.json()) as { sub: string; email?: string; email_verified?: boolean; name?: string };
+    // findOrCreateOAuthUser links by email, so an unverified address could
+    // otherwise sign someone straight into another person's password account.
+    if (!profile.email || profile.email_verified !== true) return reply.redirect(loginFailedUrl);
 
     const user = await findOrCreateOAuthUser({
       provider: "google",

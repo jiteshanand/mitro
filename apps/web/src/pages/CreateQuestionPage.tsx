@@ -52,7 +52,16 @@ export function CreateQuestionPage() {
           ask from there.
         </p>
       )}
-      <QuestionForm submitLabel="Submit for review" submittingLabel="Submitting…" onSubmit={handleSubmit} />
+      {groupId && (
+        <p className="muted-text" style={{ marginTop: -8 }}>
+          Any group member can ask — it goes live for the group straight away, with no admin or owner approval.
+        </p>
+      )}
+      <QuestionForm
+        submitLabel={groupId ? "Post question" : "Submit for review"}
+        submittingLabel={groupId ? "Posting…" : "Submitting…"}
+        onSubmit={handleSubmit}
+      />
     </div>
   );
 }
