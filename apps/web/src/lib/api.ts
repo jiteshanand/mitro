@@ -215,6 +215,8 @@ export const api = {
   regenerateInvite: (id: string) =>
     request<{ inviteCode: string }>(`/groups/${id}/invite/regenerate`, { method: "POST" }),
   getGroupQuestions: (id: string) => request<QuestionSummaryDTO[]>(`/groups/${id}/questions`),
-  getGroupLeaderboard: (id: string, type: "creator" | "accuracy" = "creator") =>
-    request<(CreatorLeaderboardEntryDTO | AccuracyLeaderboardEntryDTO)[]>(`/groups/${id}/leaderboard?type=${type}`),
+  getGroupLeaderboard: (id: string, type: "creator" | "accuracy" | "forecast" = "creator") =>
+    request<(CreatorLeaderboardEntryDTO | AccuracyLeaderboardEntryDTO | ForecasterLeaderboardEntryDTO)[]>(
+      `/groups/${id}/leaderboard?type=${type}`,
+    ),
 };

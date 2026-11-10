@@ -23,6 +23,7 @@ import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
 import { optionalViewerId, canAccessQuestion } from "../lib/questionAccess.js";
 import { lockFinalPredictions } from "../lib/finalPrediction.js";
+import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
 
 const DISPUTE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PENDING_QUESTIONS_PER_DAY = 5;
@@ -154,25 +155,25 @@ export async function closeExpiredQuestions(): Promise<void> {
   });
   if (expired.length === 0) return;
 
-  // Freeze every voter's final prediction right as the deadline passes —
-  // the canonical "locked at close" snapshot scoring will read later,
-  // independent of whether/when this question is ever actually resolved.
+  // One transaction per question, behind the same row lock a concurrent
+  // vote takes — whichever gets there first wins, so a vote can never land
+  // after this closes the question and freezes its FinalPrediction
+  // snapshot, and this can never freeze a snapshot mid-vote-write either.
   for (const q of expired) {
-    await lockFinalPredictions(prisma, q.id);
-  }
+    await prisma.$transaction(async (tx) => {
+      await lockQuestionForUpdate(tx, q.id);
+      const current = await tx.question.findUnique({ where: { id: q.id }, select: { status: true, closesAt: true } });
+      // Already closed/resolved by a concurrent sweep or an admin resolve
+      // that ran first and won the lock — nothing left to do here.
+      if (!current || current.status !== "OPEN" || current.closesAt > new Date()) return;
 
-  await prisma.question.updateMany({
-    where: { id: { in: expired.map((q) => q.id) } },
-    data: { status: "CLOSED" },
-  });
-  await prisma.questionEvent.createMany({
-    data: expired.map((q) => ({
-      questionId: q.id,
-      type: "AUTO_CLOSED" as const,
-      fromStatus: "OPEN" as const,
-      toStatus: "CLOSED" as const,
-    })),
-  });
+      await lockFinalPredictions(tx, q.id);
+      await tx.question.update({ where: { id: q.id }, data: { status: "CLOSED" } });
+      await tx.questionEvent.create({
+        data: { questionId: q.id, type: "AUTO_CLOSED", fromStatus: "OPEN", toStatus: "CLOSED" },
+      });
+    });
+  }
 }
 
 interface QuestionListFilter {
@@ -608,37 +609,53 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     const question = await prisma.question.findUnique({ where: { id } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
     if (!(await canAccessQuestion(question, userId))) return reply.code(404).send({ error: "Question not found" });
-    if (question.status !== "OPEN") {
-      return reply.code(400).send({ error: "Voting is closed for this question" });
-    }
-    if (question.closesAt <= new Date()) {
-      return reply.code(400).send({ error: "This question has passed its close date" });
-    }
 
-    const existingVote = await prisma.vote.findUnique({ where: { questionId_userId: { questionId: id, userId } } });
+    // Everything from here is inside one transaction, behind a row lock on
+    // this Question: the deadline re-check, the vote write, and the vote
+    // event all serialize against closeExpiredQuestions/resolve taking their
+    // own lock on the same row to flip status and freeze FinalPrediction.
+    // Whichever side gets the lock first wins outright — there's no window
+    // where a vote can commit after the snapshot was already taken.
+    try {
+      await prisma.$transaction(async (tx) => {
+        await lockQuestionForUpdate(tx, id);
+        const current = await tx.question.findUniqueOrThrow({ where: { id } });
+        if (current.status !== "OPEN") {
+          throw new QuestionStateError("Voting is closed for this question");
+        }
+        if (current.closesAt <= new Date()) {
+          throw new QuestionStateError("This question has passed its close date");
+        }
 
-    await prisma.vote.upsert({
-      where: { questionId_userId: { questionId: id, userId } },
-      create: { questionId: id, userId, direction: body.direction, confidence: body.confidence },
-      update: { direction: body.direction, confidence: body.confidence },
-    });
+        const existingVote = await tx.vote.findUnique({ where: { questionId_userId: { questionId: id, userId } } });
 
-    // Append-only trail of every actual change — resubmitting the same
-    // direction/confidence isn't a "mind change," so it doesn't get a new
-    // event (avoids spamming duplicates from an accidental double-click).
-    const isNoOp = existingVote && existingVote.direction === body.direction && existingVote.confidence === body.confidence;
-    if (!isNoOp) {
-      const priorEventCount = await prisma.voteEvent.count({ where: { questionId: id, userId } });
-      await prisma.voteEvent.create({
-        data: {
-          questionId: id,
-          userId,
-          direction: body.direction,
-          confidence: body.confidence,
-          type: existingVote ? "UPDATED" : "CREATED",
-          version: priorEventCount + 1,
-        },
+        await tx.vote.upsert({
+          where: { questionId_userId: { questionId: id, userId } },
+          create: { questionId: id, userId, direction: body.direction, confidence: body.confidence },
+          update: { direction: body.direction, confidence: body.confidence },
+        });
+
+        // Append-only trail of every actual change — resubmitting the same
+        // direction/confidence isn't a "mind change," so it doesn't get a new
+        // event (avoids spamming duplicates from an accidental double-click).
+        const isNoOp = existingVote && existingVote.direction === body.direction && existingVote.confidence === body.confidence;
+        if (!isNoOp) {
+          const priorEventCount = await tx.voteEvent.count({ where: { questionId: id, userId } });
+          await tx.voteEvent.create({
+            data: {
+              questionId: id,
+              userId,
+              direction: body.direction,
+              confidence: body.confidence,
+              type: existingVote ? "UPDATED" : "CREATED",
+              version: priorEventCount + 1,
+            },
+          });
+        }
       });
+    } catch (err) {
+      if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
+      throw err;
     }
 
     const aggregate = await computeAggregate(id);
@@ -696,28 +713,39 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const resolvedAt = new Date();
-    await prisma.$transaction(async (tx) => {
-      await tx.question.update({
-        where: { id },
-        data: {
-          status: "RESOLVED",
-          resolution: body.resolution,
-          resolvedAt,
-          resolutionNote: body.note ?? null,
-          resolutionSourceUrl: body.sourceUrl ?? null,
-          resolvedById: userId,
-        },
+    try {
+      await prisma.$transaction(async (tx) => {
+        await lockQuestionForUpdate(tx, id);
+        const current = await tx.question.findUniqueOrThrow({ where: { id } });
+        if (current.status !== "OPEN" && current.status !== "CLOSED") {
+          throw new QuestionStateError("Only open or closed questions can be resolved");
+        }
+
+        await tx.question.update({
+          where: { id },
+          data: {
+            status: "RESOLVED",
+            resolution: body.resolution,
+            resolvedAt,
+            resolutionNote: body.note ?? null,
+            resolutionSourceUrl: body.sourceUrl ?? null,
+            resolvedById: userId,
+          },
+        });
+        await recomputeForecastStatsForQuestion(tx, id);
+        await logQuestionEvent(tx, {
+          questionId: id,
+          type: "RESOLVED",
+          actorId: userId,
+          fromStatus: current.status,
+          toStatus: "RESOLVED",
+          detail: `${body.resolution}${body.sourceUrl ? ` · source: ${body.sourceUrl}` : ""}${body.note ? ` · ${body.note}` : ""}`,
+        });
       });
-      await recomputeForecastStatsForQuestion(tx, id);
-      await logQuestionEvent(tx, {
-        questionId: id,
-        type: "RESOLVED",
-        actorId: userId,
-        fromStatus: question.status,
-        toStatus: "RESOLVED",
-        detail: `${body.resolution}${body.sourceUrl ? ` · source: ${body.sourceUrl}` : ""}${body.note ? ` · ${body.note}` : ""}`,
-      });
-    });
+    } catch (err) {
+      if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
+      throw err;
+    }
 
     emitQuestionResolved(app.io, { questionId: id, resolution: body.resolution, resolvedAt: resolvedAt.toISOString() });
     await notifyQuestionFollowers(id, "QUESTION_RESOLVED", `"${question.title}" resolved ${body.resolution}.`);

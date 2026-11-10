@@ -7,6 +7,7 @@ import {
   type GroupPreviewDTO,
   type CreatorLeaderboardEntryDTO,
   type AccuracyLeaderboardEntryDTO,
+  type ForecasterLeaderboardEntryDTO,
 } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
 import { computeCreatorScores } from "./leaderboard.js";
@@ -196,7 +197,8 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
   app.get("/groups/:id/leaderboard", { preHandler: app.authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const userId = request.authUser!.sub;
-    const type = (request.query as { type?: string })?.type === "accuracy" ? "accuracy" : "creator";
+    const rawType = (request.query as { type?: string })?.type;
+    const type = rawType === "accuracy" ? "accuracy" : rawType === "forecast" ? "forecast" : "creator";
 
     const membership = await requireMembership(id, userId);
     if (!membership) return reply.code(404).send({ error: "Group not found" });
@@ -212,6 +214,25 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
           resolvedVoteCount: acc.total,
         }))
         .sort((a, b) => b.accuracyScore - a.accuracyScore);
+      return entries;
+    }
+
+    // Confidence-weighted (Brier-based) rating, scoped to this group's own
+    // resolved questions only — computeResolvedOutcomes({ groupId }) already
+    // excludes everything else, so a member's private group performance here
+    // can never leak into their public forecastScore or any other group's
+    // board, and vice versa.
+    if (type === "forecast") {
+      const byUser = await computeResolvedOutcomes({ groupId: id });
+      const entries: ForecasterLeaderboardEntryDTO[] = Array.from(byUser.entries())
+        .filter(([, acc]) => acc.total >= MIN_RESOLVED_VOTES_FOR_GROUP_ACCURACY)
+        .map(([voterId, acc]) => ({
+          userId: voterId,
+          displayName: acc.displayName,
+          forecastScore: 100 * (1 - acc.brierSum / acc.total),
+          resolvedVoteCount: acc.total,
+        }))
+        .sort((a, b) => b.forecastScore - a.forecastScore);
       return entries;
     }
 

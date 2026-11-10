@@ -152,13 +152,15 @@ export async function computeResolvedOutcomes(where: {
     },
     select: {
       resolution: true,
-      votes: { select: { userId: true, direction: true, confidence: true, user: { select: { displayName: true } } } },
+      finalPredictions: {
+        select: { userId: true, direction: true, confidence: true, user: { select: { displayName: true } } },
+      },
     },
   });
 
   const byUser = new Map<string, ResolvedOutcomeAccumulator>();
   for (const q of questions) {
-    for (const vote of q.votes) {
+    for (const vote of q.finalPredictions) {
       const resolution = q.resolution!;
       const existing = byUser.get(vote.userId);
       const correct = vote.direction === resolution ? 1 : 0;

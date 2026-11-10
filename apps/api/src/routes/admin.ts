@@ -19,6 +19,7 @@ import { notifyQuestionFollowers } from "../lib/notify.js";
 import { closeExpiredQuestions } from "./questions.js";
 import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
+import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
 
 // referralCode intentionally omitted — see comments.ts' authorToPublic.
 function authorToPublic(author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null }): PublicUser {
@@ -86,28 +87,41 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const resolvedAt = new Date();
-    await prisma.$transaction(async (tx) => {
-      await tx.question.update({
-        where: { id },
-        data: {
-          status: "RESOLVED",
-          resolution: body.resolution,
-          resolvedAt,
-          resolutionNote: body.note ?? null,
-          resolutionSourceUrl: body.sourceUrl ?? null,
-          resolvedById: adminId,
-        },
+    try {
+      await prisma.$transaction(async (tx) => {
+        // Same row lock a vote/close takes — guarantees no vote can land after
+        // this resolves the question and freezes its FinalPrediction snapshot.
+        await lockQuestionForUpdate(tx, id);
+        const current = await tx.question.findUniqueOrThrow({ where: { id } });
+        if (current.status !== "OPEN" && current.status !== "CLOSED") {
+          throw new QuestionStateError("Only open or closed questions can be resolved");
+        }
+
+        await tx.question.update({
+          where: { id },
+          data: {
+            status: "RESOLVED",
+            resolution: body.resolution,
+            resolvedAt,
+            resolutionNote: body.note ?? null,
+            resolutionSourceUrl: body.sourceUrl ?? null,
+            resolvedById: adminId,
+          },
+        });
+        await recomputeForecastStatsForQuestion(tx, id);
+        await logQuestionEvent(tx, {
+          questionId: id,
+          type: "RESOLVED",
+          actorId: adminId,
+          fromStatus: current.status,
+          toStatus: "RESOLVED",
+          detail: `${body.resolution}${body.sourceUrl ? ` · source: ${body.sourceUrl}` : ""}${body.note ? ` · ${body.note}` : ""}`,
+        });
       });
-      await recomputeForecastStatsForQuestion(tx, id);
-      await logQuestionEvent(tx, {
-        questionId: id,
-        type: "RESOLVED",
-        actorId: adminId,
-        fromStatus: question.status,
-        toStatus: "RESOLVED",
-        detail: `${body.resolution}${body.sourceUrl ? ` · source: ${body.sourceUrl}` : ""}${body.note ? ` · ${body.note}` : ""}`,
-      });
-    });
+    } catch (err) {
+      if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
+      throw err;
+    }
 
     emitQuestionResolved(app.io, {
       questionId: id,
@@ -156,35 +170,44 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (dispute.status !== "OPEN") return reply.code(400).send({ error: "This dispute has already been decided" });
 
     const resolvedAt = new Date();
-    await prisma.$transaction(async (tx) => {
-      await tx.question.update({
-        where: { id: dispute.questionId },
-        data: {
-          status: "RESOLVED",
-          resolution: body.resolution,
-          resolvedAt,
-          resolutionNote: body.note ?? null,
-          resolutionSourceUrl: body.sourceUrl ?? null,
-          resolvedById: adminId,
-        },
+    try {
+      await prisma.$transaction(async (tx) => {
+        await lockQuestionForUpdate(tx, dispute.questionId);
+        const currentDispute = await tx.dispute.findUniqueOrThrow({ where: { id } });
+        if (currentDispute.status !== "OPEN") throw new QuestionStateError("This dispute has already been decided");
+
+        await tx.question.update({
+          where: { id: dispute.questionId },
+          data: {
+            status: "RESOLVED",
+            resolution: body.resolution,
+            resolvedAt,
+            resolutionNote: body.note ?? null,
+            resolutionSourceUrl: body.sourceUrl ?? null,
+            resolvedById: adminId,
+          },
+        });
+        await recomputeForecastStatsForQuestion(tx, dispute.questionId, "DISPUTE_CORRECTION");
+        await tx.dispute.update({
+          where: { id },
+          data: { status: "UPHELD", resolvedAt, resolvedById: adminId },
+        });
+        // The correction itself is the auditable event here — record what the
+        // resolution *was* before this overwrites it, not just what it becomes.
+        const prior = dispute.question;
+        await logQuestionEvent(tx, {
+          questionId: dispute.questionId,
+          type: "DISPUTE_UPHELD",
+          actorId: adminId,
+          fromStatus: "DISPUTED",
+          toStatus: "RESOLVED",
+          detail: `Corrected from ${prior.resolution ?? "unset"}${prior.resolutionSourceUrl ? ` (source: ${prior.resolutionSourceUrl})` : ""} to ${body.resolution}${body.sourceUrl ? ` · source: ${body.sourceUrl}` : ""}${body.note ? ` · ${body.note}` : ""}`,
+        });
       });
-      await recomputeForecastStatsForQuestion(tx, dispute.questionId, "DISPUTE_CORRECTION");
-      await tx.dispute.update({
-        where: { id },
-        data: { status: "UPHELD", resolvedAt, resolvedById: adminId },
-      });
-      // The correction itself is the auditable event here — record what the
-      // resolution *was* before this overwrites it, not just what it becomes.
-      const prior = dispute.question;
-      await logQuestionEvent(tx, {
-        questionId: dispute.questionId,
-        type: "DISPUTE_UPHELD",
-        actorId: adminId,
-        fromStatus: "DISPUTED",
-        toStatus: "RESOLVED",
-        detail: `Corrected from ${prior.resolution ?? "unset"}${prior.resolutionSourceUrl ? ` (source: ${prior.resolutionSourceUrl})` : ""} to ${body.resolution}${body.sourceUrl ? ` · source: ${body.sourceUrl}` : ""}${body.note ? ` · ${body.note}` : ""}`,
-      });
-    });
+    } catch (err) {
+      if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
+      throw err;
+    }
 
     emitQuestionResolved(app.io, {
       questionId: dispute.questionId,
@@ -210,21 +233,30 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (dispute.status !== "OPEN") return reply.code(400).send({ error: "This dispute has already been decided" });
 
     const resolvedAt = new Date();
-    await prisma.$transaction(async (tx) => {
-      await tx.question.update({ where: { id: dispute.questionId }, data: { status: "RESOLVED" } });
-      await tx.dispute.update({
-        where: { id },
-        data: { status: "DISMISSED", adminNote: body.adminNote ?? null, resolvedAt, resolvedById: adminId },
+    try {
+      await prisma.$transaction(async (tx) => {
+        await lockQuestionForUpdate(tx, dispute.questionId);
+        const currentDispute = await tx.dispute.findUniqueOrThrow({ where: { id } });
+        if (currentDispute.status !== "OPEN") throw new QuestionStateError("This dispute has already been decided");
+
+        await tx.question.update({ where: { id: dispute.questionId }, data: { status: "RESOLVED" } });
+        await tx.dispute.update({
+          where: { id },
+          data: { status: "DISMISSED", adminNote: body.adminNote ?? null, resolvedAt, resolvedById: adminId },
+        });
+        await logQuestionEvent(tx, {
+          questionId: dispute.questionId,
+          type: "DISPUTE_DISMISSED",
+          actorId: adminId,
+          fromStatus: "DISPUTED",
+          toStatus: "RESOLVED",
+          detail: body.adminNote ?? "Original resolution upheld as-is",
+        });
       });
-      await logQuestionEvent(tx, {
-        questionId: dispute.questionId,
-        type: "DISPUTE_DISMISSED",
-        actorId: adminId,
-        fromStatus: "DISPUTED",
-        toStatus: "RESOLVED",
-        detail: body.adminNote ?? "Original resolution upheld as-is",
-      });
-    });
+    } catch (err) {
+      if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
+      throw err;
+    }
 
     await notifyQuestionFollowers(
       dispute.questionId,

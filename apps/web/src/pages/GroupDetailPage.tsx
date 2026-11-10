@@ -6,6 +6,7 @@ import type {
   VoteDirection,
   CreatorLeaderboardEntryDTO,
   AccuracyLeaderboardEntryDTO,
+  ForecasterLeaderboardEntryDTO,
 } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
@@ -20,9 +21,10 @@ export function GroupDetailPage() {
   const [group, setGroup] = useState<GroupDetailDTO | null>(null);
   const [questions, setQuestions] = useState<QuestionSummaryDTO[]>([]);
   const [tab, setTab] = useState<Tab>("questions");
-  const [lbType, setLbType] = useState<"creator" | "accuracy">("creator");
+  const [lbType, setLbType] = useState<"creator" | "accuracy" | "forecast">("creator");
   const [creatorBoard, setCreatorBoard] = useState<CreatorLeaderboardEntryDTO[]>([]);
   const [accuracyBoard, setAccuracyBoard] = useState<AccuracyLeaderboardEntryDTO[]>([]);
+  const [forecastBoard, setForecastBoard] = useState<ForecasterLeaderboardEntryDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -40,7 +42,8 @@ export function GroupDetailPage() {
   useEffect(() => {
     if (!id || tab !== "leaderboard") return;
     if (lbType === "creator") api.getGroupLeaderboard(id, "creator").then((rows) => setCreatorBoard(rows as CreatorLeaderboardEntryDTO[]));
-    else api.getGroupLeaderboard(id, "accuracy").then((rows) => setAccuracyBoard(rows as AccuracyLeaderboardEntryDTO[]));
+    else if (lbType === "accuracy") api.getGroupLeaderboard(id, "accuracy").then((rows) => setAccuracyBoard(rows as AccuracyLeaderboardEntryDTO[]));
+    else api.getGroupLeaderboard(id, "forecast").then((rows) => setForecastBoard(rows as ForecasterLeaderboardEntryDTO[]));
   }, [id, tab, lbType]);
 
   const handleVote = async (questionId: string, direction: VoteDirection, confidence: number) => {
@@ -140,6 +143,9 @@ export function GroupDetailPage() {
               <button type="button" className={lbType === "accuracy" ? "is-active" : ""} onClick={() => setLbType("accuracy")}>
                 Best predictors
               </button>
+              <button type="button" className={lbType === "forecast" ? "is-active" : ""} onClick={() => setLbType("forecast")}>
+                Forecast rating
+              </button>
             </div>
             {lbType === "creator" ? (
               creatorBoard.length === 0 ? (
@@ -153,13 +159,26 @@ export function GroupDetailPage() {
                   ))}
                 </ol>
               )
-            ) : accuracyBoard.length === 0 ? (
+            ) : lbType === "accuracy" ? (
+              accuracyBoard.length === 0 ? (
+                <p className="muted-text">Nobody qualifies yet — vote on a question that gets resolved.</p>
+              ) : (
+                <ol>
+                  {accuracyBoard.map((e) => (
+                    <li key={e.userId}>
+                      {e.displayName} — {e.accuracyScore.toFixed(1)}% accuracy ({e.resolvedVoteCount} vote
+                      {e.resolvedVoteCount === 1 ? "" : "s"})
+                    </li>
+                  ))}
+                </ol>
+              )
+            ) : forecastBoard.length === 0 ? (
               <p className="muted-text">Nobody qualifies yet — vote on a question that gets resolved.</p>
             ) : (
               <ol>
-                {accuracyBoard.map((e) => (
+                {forecastBoard.map((e) => (
                   <li key={e.userId}>
-                    {e.displayName} — {e.accuracyScore.toFixed(1)}% accuracy ({e.resolvedVoteCount} vote
+                    {e.displayName} — {e.forecastScore.toFixed(1)} forecast rating ({e.resolvedVoteCount} vote
                     {e.resolvedVoteCount === 1 ? "" : "s"})
                   </li>
                 ))}
