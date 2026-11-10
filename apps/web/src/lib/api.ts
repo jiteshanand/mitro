@@ -1,0 +1,220 @@
+import type {
+  AuthResponse,
+  QuestionSummaryDTO,
+  QuestionDetailDTO,
+  QuestionQuality,
+  AggregateSnapshotDTO,
+  RegisterInput,
+  LoginInput,
+  CreateQuestionInput,
+  UpdateQuestionInput,
+  CastVoteInput,
+  Resolution,
+  CreatorLeaderboardEntryDTO,
+  AccuracyLeaderboardEntryDTO,
+  CommentDTO,
+  NotificationsResponse,
+  AdminAnalyticsDTO,
+  DisputeDTO,
+  ReportDTO,
+  ReportTargetType,
+  MyQuestionDTO,
+  MyKarmaDTO,
+  StreakDTO,
+  PublicProfileDTO,
+  GroupSummaryDTO,
+  GroupDetailDTO,
+  GroupPreviewDTO,
+  CreateGroupInput,
+  QuestionEventDTO,
+  PredictionHistoryEntryDTO,
+  VoteEventDTO,
+  ForecasterLeaderboardEntryDTO,
+  ForecastStatsDTO,
+  ReferralStatsDTO,
+  ChallengeDTO,
+  ChallengePreviewDTO,
+  ChallengeComparisonDTO,
+  MyChallengeDTO,
+} from "@predictor/shared";
+import { resolveApiBase } from "./apiBase.js";
+
+const API_BASE = resolveApiBase();
+
+let accessToken: string | null = localStorage.getItem("accessToken");
+let refreshToken: string | null = localStorage.getItem("refreshToken");
+
+export function setTokens(tokens: { accessToken: string; refreshToken?: string } | null) {
+  accessToken = tokens?.accessToken ?? null;
+  refreshToken = tokens?.refreshToken ?? refreshToken;
+  if (accessToken) localStorage.setItem("accessToken", accessToken);
+  else localStorage.removeItem("accessToken");
+  if (tokens?.refreshToken) localStorage.setItem("refreshToken", tokens.refreshToken);
+  if (!tokens) localStorage.removeItem("refreshToken");
+}
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+async function request<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (options.body) headers.set("Content-Type", "application/json");
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+
+  if (res.status === 401 && retry && refreshToken) {
+    const refreshed = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${refreshToken}` },
+    });
+    if (refreshed.ok) {
+      const data = (await refreshed.json()) as { accessToken: string };
+      setTokens({ accessToken: data.accessToken });
+      return request<T>(path, options, false);
+    }
+    // Both the access token and the refresh token are dead (e.g. the server's signing
+    // secret changed, or the refresh token itself expired) — there's no way back short
+    // of a fresh login. Clear local session state and let the UI react, rather than
+    // leaving the user looking logged-in while every authenticated call 401s.
+    setTokens(null);
+    window.dispatchEvent(new Event("predictor:session-expired"));
+    throw new Error("Your session has expired. Please log in again.");
+  }
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(body.error ?? "Request failed");
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  register: (input: RegisterInput) =>
+    request<AuthResponse>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
+  login: (input: LoginInput) =>
+    request<AuthResponse>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
+  getOAuthProviders: () => request<{ google: boolean; x: boolean }>("/auth/providers"),
+  exchangeOAuthCode: (code: string) =>
+    request<AuthResponse>("/auth/oauth/exchange", { method: "POST", body: JSON.stringify({ code }) }),
+
+  listQuestions: (
+    params: { status?: string; category?: string; search?: string; sort?: string; authorId?: string } = {},
+  ) => {
+    const qs = new URLSearchParams(params as Record<string, string>).toString();
+    return request<QuestionSummaryDTO[]>(`/questions${qs ? `?${qs}` : ""}`);
+  },
+  getCategories: () => request<string[]>("/categories"),
+  getMyQuestions: () => request<MyQuestionDTO[]>("/questions/mine"),
+  getQuestion: (id: string) => request<QuestionDetailDTO>(`/questions/${id}`),
+  getHistory: (id: string, range: string = "24h") =>
+    request<AggregateSnapshotDTO[]>(`/questions/${id}/history?range=${range}`),
+  getQuestionEvents: (id: string) => request<QuestionEventDTO[]>(`/questions/${id}/events`),
+  getMyPredictions: () => request<PredictionHistoryEntryDTO[]>("/users/me/predictions"),
+  getVoteHistory: (id: string) => request<VoteEventDTO[]>(`/questions/${id}/vote-history`),
+  createQuestion: (input: CreateQuestionInput & { groupId?: string }) =>
+    request<{ id: string; status: string }>("/questions", { method: "POST", body: JSON.stringify(input) }),
+  resolveOwnQuestion: (id: string, resolution: Resolution, sourceUrl?: string, note?: string) =>
+    request(`/questions/${id}/resolve`, { method: "POST", body: JSON.stringify({ resolution, sourceUrl, note }) }),
+  updateQuestion: (id: string, input: Partial<UpdateQuestionInput>) =>
+    request<QuestionDetailDTO>(`/questions/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+  withdrawQuestion: (id: string) =>
+    request<{ id: string; status: string }>(`/questions/${id}/withdraw`, { method: "POST" }),
+  castVote: (id: string, input: CastVoteInput) =>
+    request<{ aggregate: { yesWeightedPct: number; totalVotes: number } }>(`/questions/${id}/vote`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  approveQuestion: (id: string) => request(`/admin/questions/${id}/approve`, { method: "POST" }),
+  rejectQuestion: (id: string, reason: string) =>
+    request(`/admin/questions/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
+  resolveQuestion: (id: string, resolution: Resolution, sourceUrl?: string, note?: string) =>
+    request(`/admin/questions/${id}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ resolution, sourceUrl, note }),
+    }),
+
+  disputeQuestion: (id: string, reason: string) =>
+    request<{ id: string; status: string }>(`/questions/${id}/dispute`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  submitReport: (targetType: ReportTargetType, targetId: string, reason: string) =>
+    request<{ id: string; status: string }>("/reports", {
+      method: "POST",
+      body: JSON.stringify({ targetType, targetId, reason }),
+    }),
+
+  listDisputes: () => request<DisputeDTO[]>("/admin/disputes"),
+  upholdDispute: (id: string, resolution: Resolution, sourceUrl?: string, note?: string) =>
+    request(`/admin/disputes/${id}/uphold`, { method: "POST", body: JSON.stringify({ resolution, sourceUrl, note }) }),
+  dismissDispute: (id: string, adminNote?: string) =>
+    request(`/admin/disputes/${id}/dismiss`, { method: "POST", body: JSON.stringify({ adminNote }) }),
+
+  listReports: (status: string = "PENDING") => request<ReportDTO[]>(`/admin/reports?status=${status}`),
+  dismissReport: (id: string) => request(`/admin/reports/${id}/dismiss`, { method: "POST", body: "{}" }),
+  actionReport: (id: string) => request(`/admin/reports/${id}/action`, { method: "POST", body: "{}" }),
+
+  rateQuestion: (id: string, rating: number) =>
+    request<{ quality: QuestionQuality }>(`/questions/${id}/rating`, {
+      method: "POST",
+      body: JSON.stringify({ rating }),
+    }),
+
+  getCreatorLeaderboard: (range: "all" | "week" = "all") =>
+    request<CreatorLeaderboardEntryDTO[]>(`/leaderboard/creators?range=${range}`),
+  getAccuracyLeaderboard: (range: "all" | "week" = "all") =>
+    request<AccuracyLeaderboardEntryDTO[]>(`/leaderboard/accuracy?range=${range}`),
+  getForecasterLeaderboard: () => request<ForecasterLeaderboardEntryDTO[]>("/leaderboard/forecaster"),
+  getCategoryLeaderboard: (category: string) =>
+    request<AccuracyLeaderboardEntryDTO[]>(`/leaderboard/category/${encodeURIComponent(category)}`),
+  getMyKarma: () => request<MyKarmaDTO>("/leaderboard/me"),
+  getMyStreak: () => request<StreakDTO>("/users/me/streak"),
+  getPublicProfile: (userId: string) => request<PublicProfileDTO>(`/users/${userId}/public-profile`),
+  getMyForecastStats: () => request<ForecastStatsDTO>("/users/me/forecast-stats"),
+  getMyReferrals: () => request<ReferralStatsDTO>("/users/me/referrals"),
+
+  createChallenge: (questionId: string) =>
+    request<ChallengeDTO>(`/questions/${questionId}/challenges`, { method: "POST" }),
+  getMyChallenges: () => request<MyChallengeDTO[]>("/users/me/challenges"),
+  getChallengePreview: (code: string) => request<ChallengePreviewDTO>(`/challenges/${code}`),
+  acceptChallenge: (code: string) => request<{ status: string }>(`/challenges/${code}/accept`, { method: "POST" }),
+  declineChallenge: (code: string) => request<{ status: string }>(`/challenges/${code}/decline`, { method: "POST" }),
+  getChallengeComparison: (code: string) => request<ChallengeComparisonDTO>(`/challenges/${code}/comparison`),
+  getForecastStats: (userId: string) => request<ForecastStatsDTO>(`/users/${userId}/forecast-stats`),
+
+  getComments: (questionId: string) => request<CommentDTO[]>(`/questions/${questionId}/comments`),
+  postComment: (questionId: string, body: string) =>
+    request<CommentDTO>(`/questions/${questionId}/comments`, { method: "POST", body: JSON.stringify({ body }) }),
+  deleteComment: (questionId: string, commentId: string) =>
+    request<void>(`/questions/${questionId}/comments/${commentId}`, { method: "DELETE" }),
+
+  followQuestion: (questionId: string) =>
+    request<{ isFollowing: boolean }>(`/questions/${questionId}/follow`, { method: "POST" }),
+  unfollowQuestion: (questionId: string) =>
+    request<{ isFollowing: boolean }>(`/questions/${questionId}/follow`, { method: "DELETE" }),
+
+  getNotifications: () => request<NotificationsResponse>("/notifications"),
+  markNotificationsRead: () => request<{ ok: boolean }>("/notifications/read-all", { method: "POST" }),
+
+  getAdminAnalytics: () => request<AdminAnalyticsDTO>("/admin/analytics"),
+
+  createGroup: (input: CreateGroupInput) =>
+    request<GroupSummaryDTO>("/groups", { method: "POST", body: JSON.stringify(input) }),
+  getMyGroups: () => request<GroupSummaryDTO[]>("/groups/mine"),
+  getGroup: (id: string) => request<GroupDetailDTO>(`/groups/${id}`),
+  previewInvite: (code: string) => request<GroupPreviewDTO>(`/groups/join/${code}`),
+  joinGroup: (code: string) => request<GroupSummaryDTO>(`/groups/join/${code}`, { method: "POST" }),
+  leaveGroup: (id: string) => request<{ left: boolean }>(`/groups/${id}/members/me`, { method: "DELETE" }),
+  removeGroupMember: (id: string, userId: string) =>
+    request<{ removed: boolean }>(`/groups/${id}/members/${userId}/remove`, { method: "POST" }),
+  deleteGroup: (id: string) => request<{ deleted: boolean }>(`/groups/${id}`, { method: "DELETE" }),
+  regenerateInvite: (id: string) =>
+    request<{ inviteCode: string }>(`/groups/${id}/invite/regenerate`, { method: "POST" }),
+  getGroupQuestions: (id: string) => request<QuestionSummaryDTO[]>(`/groups/${id}/questions`),
+  getGroupLeaderboard: (id: string, type: "creator" | "accuracy" = "creator") =>
+    request<(CreatorLeaderboardEntryDTO | AccuracyLeaderboardEntryDTO)[]>(`/groups/${id}/leaderboard?type=${type}`),
+};

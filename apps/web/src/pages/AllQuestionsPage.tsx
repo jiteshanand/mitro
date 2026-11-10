@@ -1,0 +1,203 @@
+import { useEffect, useState, type CSSProperties } from "react";
+import { Link } from "react-router-dom";
+import type { QuestionSummaryDTO, VoteDirection } from "@predictor/shared";
+import { api } from "../lib/api.js";
+import { useAuth } from "../lib/AuthContext.js";
+import { StarRating } from "../components/StarRating.js";
+import { ConsensusGauge } from "../components/ConsensusGauge.js";
+import { CategoryTag } from "../components/CategoryTag.js";
+import { InlineVoteControl } from "../components/InlineVoteControl.js";
+import { BookmarkButton } from "../components/BookmarkButton.js";
+import { QuestionTile } from "../components/QuestionTile.js";
+import { colorForCategory } from "../lib/categoryColors.js";
+import { formatCloses } from "../lib/time.js";
+
+const SORT_OPTIONS: { value: string; label: string }[] = [
+  { value: "quality", label: "All" },
+  { value: "active", label: "Active" },
+  { value: "closing", label: "Closing soon" },
+  { value: "newest", label: "Newest" },
+];
+
+/** The full browsing experience — search, sort, category filters, grid/list
+ * toggle, the complete result set. The homepage only ever shows a small
+ * preview and links here via "View all questions" so it doesn't grow to the
+ * length of the whole question catalog. */
+export function AllQuestionsPage() {
+  const { user } = useAuth();
+  const [questions, setQuestions] = useState<QuestionSummaryDTO[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [sort, setSort] = useState("quality");
+  const [view, setView] = useState<"grid" | "list">("grid");
+
+  useEffect(() => {
+    api.getCategories().then(setCategories).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    setLoading(true);
+    api
+      .listQuestions({ status: "OPEN", sort, ...(category ? { category } : {}), ...(search ? { search } : {}) })
+      .then(setQuestions)
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load questions"))
+      .finally(() => setLoading(false));
+  }, [search, category, sort]);
+
+  const handleVote = async (questionId: string, direction: VoteDirection, confidence: number) => {
+    const { aggregate } = await api.castVote(questionId, { direction, confidence });
+    setQuestions((prev) =>
+      prev.map((q) => (q.id === questionId ? { ...q, aggregate, myVote: { direction, confidence } } : q)),
+    );
+  };
+
+  return (
+    <div>
+      <h2 style={{ marginBottom: 4 }}>All questions</h2>
+      <p className="muted-text" style={{ marginTop: 0, marginBottom: 16 }}>
+        Browse and filter every open question on Mitro.
+      </p>
+
+      <div className="controls-bar">
+        <div className="controls-bar__search">
+          <span aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            placeholder="Search questions…"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+          />
+        </div>
+        <div className="controls-bar__divider" />
+        <select
+          className="controls-bar__sort"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+          aria-label="Sort questions"
+        >
+          {SORT_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        <div className="controls-bar__view-toggle">
+          <button
+            type="button"
+            className={view === "grid" ? "is-active" : ""}
+            onClick={() => setView("grid")}
+            aria-label="Grid view"
+            title="Grid view"
+          >
+            ▦
+          </button>
+          <button
+            type="button"
+            className={view === "list" ? "is-active" : ""}
+            onClick={() => setView("list")}
+            aria-label="List view"
+            title="List view"
+          >
+            ☰
+          </button>
+        </div>
+      </div>
+
+      <div className="feed-controls__pills">
+        <button type="button" className={`cat-pill ${category === "" ? "is-active" : ""}`} onClick={() => setCategory("")}>
+          All
+        </button>
+        {categories.map((c) => (
+          <button
+            key={c}
+            type="button"
+            className={`cat-pill ${category === c ? "is-active" : ""}`}
+            style={{ "--c": colorForCategory(c) } as CSSProperties}
+            onClick={() => setCategory(c)}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+
+      {loading && <p className="muted-text">Loading questions…</p>}
+      {error && <p className="error-text">{error}</p>}
+
+      {!loading && !error && questions.length === 0 && (
+        <p className="muted-text">No questions match — try a different filter.</p>
+      )}
+
+      {!loading && !error && questions.length > 0 && view === "grid" && (
+        <div className="tile-grid">
+          {questions.map((q) => (
+            <QuestionTile
+              key={q.id}
+              question={q}
+              loggedIn={Boolean(user)}
+              canVote={Boolean(user)}
+              onVote={(direction, confidence) => handleVote(q.id, direction, confidence)}
+            />
+          ))}
+        </div>
+      )}
+
+      {!loading && !error && questions.length > 0 && view === "list" && (
+        <div className="question-list">
+          {questions.map((q) => (
+            <div key={q.id} className="card question-card question-card--split">
+              <div className="question-card__main">
+                <div className="question-card__topline">
+                  <CategoryTag category={q.category} />
+                  {user && <BookmarkButton questionId={q.id} isFollowing={q.isFollowing} />}
+                </div>
+
+                <Link to={`/questions/${q.id}`} className="question-card__title-link">
+                  <p className="question-card__title">{q.title}</p>
+                </Link>
+
+                <ConsensusGauge yesWeightedPct={q.aggregate.yesWeightedPct} />
+
+                <div className="question-card__footer-stats">
+                  <span className="muted-text">
+                    👥 {q.aggregate.totalVotes} vote{q.aggregate.totalVotes === 1 ? "" : "s"}
+                  </span>
+                  <Link to={`/questions/${q.id}#discussion`} className="comment-count-link">
+                    💬 {q.commentCount}
+                  </Link>
+                  <StarRating readOnly avgRating={q.quality.avgRating} count={q.quality.ratingCount} />
+                  <span className="muted-text">{formatCloses(q.closesAt)}</span>
+                </div>
+              </div>
+
+              <div className="question-card__divider" />
+
+              <div className="question-card__action">
+                {user ? (
+                  <InlineVoteControl
+                    myVote={q.myVote}
+                    onVote={(direction, confidence) => handleVote(q.id, direction, confidence)}
+                  />
+                ) : (
+                  <p className="muted-text question-card__login-hint">Log in to vote</p>
+                )}
+                <Link to={`/questions/${q.id}`} className="view-details-link">
+                  View details →
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

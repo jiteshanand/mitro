@@ -1,0 +1,60 @@
+import Fastify, { type FastifyError } from "fastify";
+import cors from "@fastify/cors";
+import { ZodError } from "zod";
+import { env } from "./lib/env.js";
+import { registerAuth } from "./lib/auth-plugin.js";
+import { authRoutes } from "./routes/auth.js";
+import { oauthRoutes } from "./routes/oauth.js";
+import { questionRoutes } from "./routes/questions.js";
+import { adminRoutes } from "./routes/admin.js";
+import { leaderboardRoutes } from "./routes/leaderboard.js";
+import { commentRoutes } from "./routes/comments.js";
+import { notificationRoutes } from "./routes/notifications.js";
+import { reportRoutes } from "./routes/reports.js";
+import { userRoutes } from "./routes/users.js";
+import { shareRoutes } from "./routes/share.js";
+import { groupRoutes } from "./routes/groups.js";
+import { challengeRoutes } from "./routes/challenges.js";
+import { createSocketServer } from "./ws/socket.js";
+
+async function main() {
+  const app = Fastify({ logger: true });
+
+  app.setErrorHandler((error: FastifyError | ZodError, _request, reply) => {
+    if (error instanceof ZodError) {
+      return reply.code(400).send({ error: "Validation failed", details: error.flatten() });
+    }
+    app.log.error(error);
+    return reply.code(error.statusCode ?? 500).send({ error: error.message ?? "Internal server error" });
+  });
+
+  // Attach Socket.IO to Fastify's underlying http.Server and decorate `io`
+  // before registering route plugins, so every encapsulated plugin context
+  // (each gets a snapshot of parent decorators at registration time) sees it.
+  const io = await createSocketServer(app.server);
+  app.decorate("io", io);
+
+  await app.register(cors, { origin: env.corsOrigins });
+  await registerAuth(app);
+  await app.register(authRoutes);
+  await app.register(oauthRoutes);
+  await app.register(questionRoutes);
+  await app.register(adminRoutes);
+  await app.register(leaderboardRoutes);
+  await app.register(commentRoutes);
+  await app.register(notificationRoutes);
+  await app.register(reportRoutes);
+  await app.register(userRoutes);
+  await app.register(shareRoutes);
+  await app.register(groupRoutes);
+  await app.register(challengeRoutes);
+
+  app.get("/health", async () => ({ status: "ok" }));
+
+  await app.listen({ port: env.port, host: "0.0.0.0" });
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

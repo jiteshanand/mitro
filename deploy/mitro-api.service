@@ -1,0 +1,24 @@
+# systemd unit for the API. Copy to /etc/systemd/system/mitro-api.service,
+# then: sudo systemctl daemon-reload && sudo systemctl enable --now mitro-api
+#
+# Assumes the repo lives at /var/www/mitro and has already been built
+# (npm run build in apps/api, which runs `tsc -b && prisma generate`) and
+# that apps/api/.env holds the real production secrets (see
+# deploy/.env.production.example) — never commit that file.
+
+[Unit]
+Description=Mitro API
+After=network.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/mitro/apps/api
+ExecStart=/usr/bin/node --env-file=.env dist/server.js
+Restart=always
+RestartSec=3
+User=mitro
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

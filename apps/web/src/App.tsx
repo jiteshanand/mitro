@@ -1,0 +1,277 @@
+import { useEffect, useState } from "react";
+import { BrowserRouter, Routes, Route, Link, NavLink, Navigate, useLocation } from "react-router-dom";
+import { AuthProvider, useAuth } from "./lib/AuthContext.js";
+import { captureReferralCodeFromUrl } from "./lib/apiBase.js";
+import { initTheme } from "./lib/theme.js";
+
+// Applied at module load, before first render, so a previously-chosen theme
+// is in place for the very first paint instead of flashing light-then-dark.
+initTheme();
+import { QuestionFeedPage } from "./pages/QuestionFeedPage.js";
+import { AllQuestionsPage } from "./pages/AllQuestionsPage.js";
+import { QuestionDetailPage } from "./pages/QuestionDetailPage.js";
+import { CreateQuestionPage } from "./pages/CreateQuestionPage.js";
+import { MyQuestionsPage } from "./pages/MyQuestionsPage.js";
+import { MyPredictionsPage } from "./pages/MyPredictionsPage.js";
+import { MyChallengesPage } from "./pages/MyChallengesPage.js";
+import { ChallengePage } from "./pages/ChallengePage.js";
+import { ProfilePage } from "./pages/ProfilePage.js";
+import { PublicProfilePage } from "./pages/PublicProfilePage.js";
+import { MyForecastStatsPage } from "./pages/MyForecastStatsPage.js";
+import { PublicForecastStatsPage } from "./pages/PublicForecastStatsPage.js";
+import { LoginPage } from "./pages/LoginPage.js";
+import { RegisterPage } from "./pages/RegisterPage.js";
+import { OAuthCallbackPage } from "./pages/OAuthCallbackPage.js";
+import { AdminPage } from "./pages/AdminPage.js";
+import { LeaderboardPage } from "./pages/LeaderboardPage.js";
+import { AboutPage } from "./pages/AboutPage.js";
+import { GroupsPage } from "./pages/GroupsPage.js";
+import { GroupDetailPage } from "./pages/GroupDetailPage.js";
+import { JoinGroupPage } from "./pages/JoinGroupPage.js";
+import { NotificationBell } from "./components/NotificationBell.js";
+import { ThemeToggle } from "./components/ThemeToggle.js";
+import { UserMenu } from "./components/UserMenu.js";
+import { StreakBadge } from "./components/StreakBadge.js";
+
+function TopBar() {
+  const { user } = useAuth();
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  // Close the mobile menu automatically whenever the route changes, so
+  // navigating from a link doesn't leave the panel stuck open underneath.
+  const [lastPath, setLastPath] = useState(location.pathname);
+  if (location.pathname !== lastPath) {
+    setLastPath(location.pathname);
+    if (menuOpen) setMenuOpen(false);
+  }
+
+  return (
+    <div className="topbar-outer">
+      <div className={user ? "topbar topbar--wide" : "topbar"}>
+        <Link className="topbar__brand" to="/">
+          <span className="topbar__brand-mark" />
+          Mitro
+        </Link>
+        <nav className="topbar__primary-nav">
+          <NavLink to="/" end className={({ isActive }) => (isActive ? "is-active" : "")}>
+            Home
+          </NavLink>
+          {user && (
+            <NavLink to="/leaderboard" className={({ isActive }) => (isActive ? "is-active" : "")}>
+              Leaderboard
+            </NavLink>
+          )}
+          {user && (
+            <NavLink to="/groups" className={({ isActive }) => (isActive ? "is-active" : "")}>
+              Groups
+            </NavLink>
+          )}
+          <NavLink to="/about" className={({ isActive }) => (isActive ? "is-active" : "")}>
+            About
+          </NavLink>
+        </nav>
+        <div className="topbar__nav">
+          {user?.role === "ADMIN" && <Link to="/admin">Moderation</Link>}
+          <Link className="btn" to="/new">
+            <span aria-hidden="true">+</span> Ask a question
+          </Link>
+          <ThemeToggle />
+          {user ? (
+            <>
+              <StreakBadge />
+              <NotificationBell />
+              <UserMenu />
+            </>
+          ) : (
+            <>
+              <Link to="/login">Log in</Link>
+              <Link to="/register">Sign up</Link>
+            </>
+          )}
+        </div>
+        <button
+          type="button"
+          className="topbar__burger"
+          aria-label={menuOpen ? "Close menu" : "Open menu"}
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((v) => !v)}
+        >
+          <span />
+          <span />
+          <span />
+        </button>
+      </div>
+
+      {menuOpen && (
+        <nav className="topbar__mobile-panel">
+          <NavLink to="/" end className={({ isActive }) => (isActive ? "is-active" : "")}>
+            Home
+          </NavLink>
+          {user && (
+            <NavLink to="/leaderboard" className={({ isActive }) => (isActive ? "is-active" : "")}>
+              Leaderboard
+            </NavLink>
+          )}
+          {user && (
+            <NavLink to="/groups" className={({ isActive }) => (isActive ? "is-active" : "")}>
+              Groups
+            </NavLink>
+          )}
+          <NavLink to="/about" className={({ isActive }) => (isActive ? "is-active" : "")}>
+            About
+          </NavLink>
+          {user?.role === "ADMIN" && <Link to="/admin">Moderation</Link>}
+          <Link className="btn" to="/new">
+            <span aria-hidden="true">+</span> Ask a question
+          </Link>
+          <div className="topbar__mobile-panel-row">
+            <ThemeToggle />
+            {user && (
+              <>
+                <StreakBadge />
+                <NotificationBell />
+                <UserMenu />
+              </>
+            )}
+          </div>
+          {!user && (
+            <>
+              <Link to="/login">Log in</Link>
+              <Link to="/register">Sign up</Link>
+            </>
+          )}
+        </nav>
+      )}
+    </div>
+  );
+}
+
+function RequireAuth({ children }: { children: JSX.Element }) {
+  const { user } = useAuth();
+  const location = useLocation();
+  if (!user) return <Navigate to="/login" state={{ from: location }} replace />;
+  return children;
+}
+
+function RequireAdmin({ children }: { children: JSX.Element }) {
+  const { user } = useAuth();
+  if (!user || user.role !== "ADMIN") return <Navigate to="/" replace />;
+  return children;
+}
+
+function AppShell() {
+  const { user } = useAuth();
+  return (
+    <div className={user ? "app-shell app-shell--wide" : "app-shell"}>
+      <Routes>
+            <Route path="/" element={<QuestionFeedPage />} />
+            <Route path="/questions" element={<AllQuestionsPage />} />
+            <Route path="/questions/:id" element={<QuestionDetailPage />} />
+            <Route
+              path="/new"
+              element={
+                <RequireAuth>
+                  <CreateQuestionPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/me"
+              element={
+                <RequireAuth>
+                  <ProfilePage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/me/questions"
+              element={
+                <RequireAuth>
+                  <MyQuestionsPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/me/predictions"
+              element={
+                <RequireAuth>
+                  <MyPredictionsPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/me/challenges"
+              element={
+                <RequireAuth>
+                  <MyChallengesPage />
+                </RequireAuth>
+              }
+            />
+            <Route path="/challenges/:code" element={<ChallengePage />} />
+            <Route path="/u/:userId" element={<PublicProfilePage />} />
+            <Route path="/u/:userId/stats" element={<PublicForecastStatsPage />} />
+            <Route
+              path="/me/stats"
+              element={
+                <RequireAuth>
+                  <MyForecastStatsPage />
+                </RequireAuth>
+              }
+            />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
+            <Route
+              path="/leaderboard"
+              element={
+                <RequireAuth>
+                  <LeaderboardPage />
+                </RequireAuth>
+              }
+            />
+            <Route path="/about" element={<AboutPage />} />
+            <Route
+              path="/groups"
+              element={
+                <RequireAuth>
+                  <GroupsPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/groups/:id"
+              element={
+                <RequireAuth>
+                  <GroupDetailPage />
+                </RequireAuth>
+              }
+            />
+            <Route path="/groups/join/:code" element={<JoinGroupPage />} />
+            <Route
+              path="/admin"
+              element={
+                <RequireAdmin>
+                  <AdminPage />
+                </RequireAdmin>
+              }
+            />
+      </Routes>
+    </div>
+  );
+}
+
+export function App() {
+  useEffect(() => {
+    captureReferralCodeFromUrl();
+  }, []);
+
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <TopBar />
+        <AppShell />
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}

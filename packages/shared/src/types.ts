@@ -1,0 +1,383 @@
+import type {
+  QuestionStatus,
+  VoteDirection,
+  Resolution,
+  UserRole,
+  NotificationType,
+  DisputeStatus,
+  ReportTargetType,
+  ReportStatus,
+  ChallengeParticipantStatus,
+} from "./enums.js";
+
+export interface PublicUser {
+  id: string;
+  displayName: string;
+  role: UserRole;
+  accuracyScore: number | null;
+  referralCode: string | null;
+}
+
+export interface ReferralStatsDTO {
+  referralCode: string;
+  clickCount: number;
+  signupCount: number;
+  firstPredictionCount: number;
+}
+
+export interface AggregateSnapshotDTO {
+  timestamp: string;
+  yesWeightedPct: number;
+  totalVotes: number;
+}
+
+export interface QuestionQuality {
+  avgRating: number;
+  ratingCount: number;
+}
+
+export interface MyVote {
+  direction: VoteDirection;
+  confidence: number;
+}
+
+export interface QuestionSummaryDTO {
+  id: string;
+  title: string;
+  category: string;
+  status: QuestionStatus;
+  closesAt: string;
+  createdAt: string;
+  updatedAt: string;
+  author: PublicUser;
+  aggregate: {
+    yesWeightedPct: number;
+    totalVotes: number;
+  };
+  quality: QuestionQuality;
+  commentCount: number;
+  myVote: MyVote | null;
+  isFollowing: boolean;
+  groupId: string | null;
+  groupName: string | null;
+}
+
+export interface QuestionDetailDTO extends QuestionSummaryDTO {
+  description: string;
+  resolutionCriteria: string;
+  resolution: Resolution | null;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+  resolutionSourceUrl: string | null;
+  rejectionReason: string | null;
+  myRating: number | null;
+}
+
+export interface MyQuestionDTO extends QuestionSummaryDTO {
+  resolution: Resolution | null;
+  resolutionNote: string | null;
+  resolutionSourceUrl: string | null;
+  rejectionReason: string | null;
+}
+
+export interface DisputeDTO {
+  id: string;
+  questionId: string;
+  questionTitle: string;
+  raisedBy: PublicUser;
+  reason: string;
+  status: DisputeStatus;
+  adminNote: string | null;
+  currentResolution: Resolution | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface ReportDTO {
+  id: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  targetPreview: string;
+  reporter: PublicUser;
+  reason: string;
+  status: ReportStatus;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface MyKarmaDTO {
+  creator: {
+    score: number;
+    questionCount: number;
+    avgRating: number;
+    qualifies: boolean;
+    rank: number | null;
+  };
+  accuracy: {
+    // % of resolved predictions called correctly — kept distinct from
+    // forecastScore per the scoring spec ("accuracy and Brier score must
+    // remain separate metrics"), never blended into one number.
+    accuracyScore: number;
+    // Brier-derived: 100 * (1 - average Brier score). Rewards calibration,
+    // not just which side you picked.
+    forecastScore: number;
+    resolvedVoteCount: number;
+    qualifies: boolean;
+    rank: number | null;
+    forecastRank: number | null;
+  };
+  isFoundingMember: boolean;
+}
+
+export interface PublicProfileDTO extends MyKarmaDTO {
+  id: string;
+  displayName: string;
+  memberSince: string;
+}
+
+export interface StreakDTO {
+  currentStreak: number;
+  longestStreak: number;
+  votedToday: boolean;
+}
+
+export type PredictionResult = "CORRECT" | "INCORRECT" | "PENDING" | "CANCELLED";
+
+export interface VoteEventDTO {
+  id: string;
+  direction: VoteDirection;
+  confidence: number;
+  type: "CREATED" | "UPDATED";
+  version: number;
+  createdAt: string;
+}
+
+export interface PredictionHistoryEntryDTO {
+  questionId: string;
+  title: string;
+  category: string;
+  groupId: string | null;
+  groupName: string | null;
+  questionStatus: QuestionStatus;
+  direction: VoteDirection;
+  confidence: number;
+  firstCastAt: string;
+  lastUpdatedAt: string;
+  changeCount: number;
+  resolution: Resolution | null;
+  resolutionNote: string | null;
+  resolutionSourceUrl: string | null;
+  result: PredictionResult;
+}
+
+export interface QuestionEventDTO {
+  id: string;
+  type:
+    | "CREATED"
+    | "APPROVED"
+    | "REJECTED"
+    | "AUTO_CLOSED"
+    | "RESOLVED"
+    | "DISPUTE_RAISED"
+    | "DISPUTE_UPHELD"
+    | "DISPUTE_DISMISSED"
+    | "WITHDRAWN";
+  actor: PublicUser | null;
+  fromStatus: QuestionStatus | null;
+  toStatus: QuestionStatus;
+  detail: string | null;
+  createdAt: string;
+}
+
+export interface ChallengeDTO {
+  id: string;
+  inviteCode: string;
+  questionId: string;
+  createdAt: string;
+  participantCount: number;
+}
+
+export interface ChallengePreviewDTO {
+  questionId: string;
+  questionTitle: string;
+  questionCategory: string;
+  questionStatus: QuestionStatus;
+  closesAt: string;
+  resolution: Resolution | null;
+  aggregate: { yesWeightedPct: number; totalVotes: number };
+  challengerDisplayName: string;
+  challengerVote: { direction: VoteDirection; confidence: number };
+  myStatus: ChallengeParticipantStatus | null;
+  myVote: MyVote | null;
+}
+
+export interface ChallengeParticipantEntryDTO {
+  displayName: string;
+  status: ChallengeParticipantStatus;
+  direction: VoteDirection | null;
+  confidence: number | null;
+  correct: boolean | null;
+  agreesWithChallenger: boolean | null;
+}
+
+export interface ChallengeComparisonDTO {
+  questionId: string;
+  questionTitle: string;
+  questionStatus: QuestionStatus;
+  resolution: Resolution | null;
+  challenger: {
+    displayName: string;
+    direction: VoteDirection;
+    confidence: number;
+    correct: boolean | null;
+  };
+  participants: ChallengeParticipantEntryDTO[];
+}
+
+export interface MyChallengeDTO {
+  id: string;
+  inviteCode: string;
+  questionId: string;
+  questionTitle: string;
+  questionStatus: QuestionStatus;
+  createdAt: string;
+  participantCount: number;
+  acceptedCount: number;
+}
+
+export interface GroupSummaryDTO {
+  id: string;
+  name: string;
+  memberCount: number;
+  isOwner: boolean;
+  inviteCode: string;
+  createdAt: string;
+}
+
+export interface GroupMemberDTO {
+  userId: string;
+  displayName: string;
+  role: "OWNER" | "MEMBER";
+  joinedAt: string;
+}
+
+export interface GroupDetailDTO extends GroupSummaryDTO {
+  members: GroupMemberDTO[];
+}
+
+export interface GroupPreviewDTO {
+  name: string;
+  memberCount: number;
+}
+
+export interface CommentDTO {
+  id: string;
+  questionId: string;
+  author: PublicUser;
+  body: string;
+  createdAt: string;
+}
+
+export interface NotificationDTO {
+  id: string;
+  type: NotificationType;
+  questionId: string;
+  message: string;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export interface NotificationsResponse {
+  notifications: NotificationDTO[];
+  unreadCount: number;
+}
+
+export interface AdminAnalyticsDTO {
+  totalsByStatus: Record<QuestionStatus, number>;
+  totalUsers: number;
+  totalVotes: number;
+  approvalRate: number;
+  categoryBreakdown: { category: string; count: number }[];
+  mostContested: QuestionSummaryDTO[];
+  overdue: QuestionSummaryDTO[];
+}
+
+export interface CreatorLeaderboardEntryDTO {
+  userId: string;
+  displayName: string;
+  score: number;
+  questionCount: number;
+  avgRating: number;
+}
+
+export interface AccuracyLeaderboardEntryDTO {
+  userId: string;
+  displayName: string;
+  accuracyScore: number;
+  resolvedVoteCount: number;
+}
+
+export interface ForecasterLeaderboardEntryDTO {
+  userId: string;
+  displayName: string;
+  forecastScore: number;
+  resolvedVoteCount: number;
+}
+
+export interface CategoryBreakdownEntryDTO {
+  category: string;
+  resolvedVoteCount: number;
+  correctCount: number;
+  accuracyPct: number;
+}
+
+export interface CalibrationBucketDTO {
+  bucketLabel: string; // e.g. "70-79%"
+  count: number;
+  avgConfidence: number;
+  actualAccuracyPct: number;
+}
+
+export type ForecastBadge = "ORACLE" | "CONTRARIAN" | "HOT_STREAK" | "DEEP_THINKER" | "SPECIALIST";
+
+export interface ForecastStatsDTO {
+  totalPredictions: number;
+  resolvedPredictions: number;
+  correctPredictions: number;
+  incorrectPredictions: number;
+  cancelledPredictions: number;
+  accuracyPct: number;
+  forecastScore: number;
+  categoryBreakdown: CategoryBreakdownEntryDTO[];
+  calibration: CalibrationBucketDTO[];
+  badges: ForecastBadge[];
+}
+
+export interface AuthResponse {
+  accessToken: string;
+  refreshToken: string;
+  user: PublicUser;
+}
+
+export interface QuestionUpdateEvent {
+  questionId: string;
+  yesWeightedPct: number;
+  totalVotes: number;
+  snapshot: AggregateSnapshotDTO;
+}
+
+export interface QuestionResolvedEvent {
+  questionId: string;
+  resolution: Resolution;
+  resolvedAt: string;
+}
+
+export interface ServerToClientEvents {
+  "question:update": (payload: QuestionUpdateEvent) => void;
+  "question:resolved": (payload: QuestionResolvedEvent) => void;
+}
+
+export interface ClientToServerEvents {
+  "question:join": (questionId: string) => void;
+  "question:leave": (questionId: string) => void;
+}

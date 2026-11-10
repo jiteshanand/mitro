@@ -1,0 +1,406 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum QuestionStatus {
+  PENDING
+  OPEN
+  REJECTED
+  CLOSED
+  RESOLVED
+  DISPUTED
+  WITHDRAWN
+}
+
+enum VoteDirection {
+  YES
+  NO
+}
+
+enum Resolution {
+  YES
+  NO
+}
+
+enum NotificationType {
+  QUESTION_APPROVED
+  QUESTION_RESOLVED
+  QUESTION_WITHDRAWN
+  QUESTION_DISPUTED
+  DISPUTE_RESOLVED
+  CHALLENGE_ACCEPTED
+}
+
+enum ChallengeParticipantStatus {
+  OPENED
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+enum DisputeStatus {
+  OPEN
+  UPHELD
+  DISMISSED
+}
+
+enum ReportTargetType {
+  QUESTION
+  COMMENT
+}
+
+enum ReportStatus {
+  PENDING
+  DISMISSED
+  ACTIONED
+}
+
+enum GroupRole {
+  OWNER
+  MEMBER
+}
+
+enum QuestionEventType {
+  CREATED
+  APPROVED
+  REJECTED
+  AUTO_CLOSED
+  RESOLVED
+  DISPUTE_RAISED
+  DISPUTE_UPHELD
+  DISPUTE_DISMISSED
+  WITHDRAWN
+}
+
+enum VoteEventType {
+  CREATED
+  UPDATED
+}
+
+model User {
+  id                String     @id @default(uuid())
+  email             String     @unique
+  // Null for accounts created purely via Google/X sign-in that never set a
+  // password — login-by-password must reject those rather than NPE on compare.
+  passwordHash      String?
+  displayName       String
+  role              UserRole   @default(USER)
+  // Both are full recomputations from scratch on every resolve/correction —
+  // never an incremental blend — so a disputed resolution's correction is a
+  // clean recalculation, not a permanently-baked-in stale contribution.
+  // accuracyScore = Brier-derived forecastScore (100 * (1 - avgBrier), higher
+  // is better); resolvedVoteCount = count of resolved predictions, the
+  // denominator for both this and correctPredictionCount.
+  accuracyScore        Float?
+  resolvedVoteCount    Int        @default(0)
+  correctPredictionCount Int      @default(0)
+  createdAt         DateTime   @default(now())
+
+  // Lightweight referral attribution: every user gets a short code baked into
+  // their share links (?ref=code). referralClickCount is a raw hit counter on
+  // that link (not unique-visitor deduped — a known approximation for an MVP
+  // metric). Signups and first-predictions attributed to a referrer are
+  // derived at read time from `referredByUserId`, never separately counted,
+  // so they can't drift out of sync with reality.
+  referralCode       String?  @unique
+  referralClickCount Int      @default(0)
+  referredByUserId   String?
+  referredByUser     User?    @relation("Referrals", fields: [referredByUserId], references: [id])
+  referrals          User[]   @relation("Referrals")
+
+  questions         Question[]       @relation("AuthoredQuestions")
+  votes             Vote[]
+  voteEvents        VoteEvent[]
+  ratings           QuestionRating[]
+  comments          Comment[]
+  follows           QuestionFollow[]
+  notifications     Notification[]
+  resolvedQuestions Question[]       @relation("ResolvedByAdmin")
+  disputesRaised    Dispute[]        @relation("DisputesRaised")
+  disputesResolved  Dispute[]        @relation("DisputesResolvedByAdmin")
+  reportsFiled      Report[]         @relation("ReportsFiled")
+  reportsReviewed   Report[]         @relation("ReportsReviewedByAdmin")
+  groupMemberships  GroupMember[]
+  questionEvents    QuestionEvent[]
+  challengesCreated      Challenge[]            @relation("ChallengesCreated")
+  challengeParticipations ChallengeParticipant[]
+  oauthAccounts     OAuthAccount[]
+}
+
+// One row per linked provider identity — a user could in principle link both
+// Google and X to the same Mitro account, which is why this isn't just a
+// couple of nullable columns on User.
+model OAuthAccount {
+  id                String   @id @default(uuid())
+  provider          String
+  providerAccountId String
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+
+  @@unique([provider, providerAccountId])
+}
+
+model Group {
+  id         String   @id @default(uuid())
+  name       String
+  inviteCode String   @unique
+  createdAt  DateTime @default(now())
+
+  members   GroupMember[]
+  questions Question[]
+}
+
+model GroupMember {
+  id        String    @id @default(uuid())
+  groupId   String
+  group     Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      GroupRole @default(MEMBER)
+  joinedAt  DateTime  @default(now())
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model Question {
+  id                  String         @id @default(uuid())
+  authorId            String
+  author              User           @relation("AuthoredQuestions", fields: [authorId], references: [id])
+  groupId             String?
+  group               Group?         @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  title               String
+  description         String
+  resolutionCriteria  String
+  category            String
+  status              QuestionStatus @default(PENDING)
+  resolution          Resolution?
+  resolutionNote      String?
+  resolutionSourceUrl String?
+  rejectionReason     String?
+  resolvedById        String?
+  resolvedByAdmin     User?          @relation("ResolvedByAdmin", fields: [resolvedById], references: [id])
+  closesAt            DateTime
+  resolvedAt          DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  votes         Vote[]
+  voteEvents    VoteEvent[]
+  snapshots     AggregateSnapshot[]
+  ratings       QuestionRating[]
+  comments      Comment[]
+  follows       QuestionFollow[]
+  notifications Notification[]
+  disputes      Dispute[]
+  events        QuestionEvent[]
+  challenges    Challenge[]
+
+  @@index([status, category])
+  @@index([createdAt])
+  @@index([groupId])
+}
+
+// An immutable, append-only trail of every lifecycle transition and
+// resolution correction — status fields on Question only ever show the
+// *current* state, so without this there's no way to see what the outcome
+// used to be before a dispute changed it, or who approved/rejected/withdrew
+// a question and when. Never updated or deleted once written.
+model QuestionEvent {
+  id         String            @id @default(uuid())
+  questionId String
+  question   Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  type       QuestionEventType
+  actorId    String? // null = system-driven (e.g. the auto-close sweep), not a user action
+  actor      User?             @relation(fields: [actorId], references: [id])
+  fromStatus QuestionStatus?
+  toStatus   QuestionStatus
+  detail     String? // human-readable context: rejection reason, resolution + evidence, correction summary, etc.
+  createdAt  DateTime          @default(now())
+
+  @@index([questionId, createdAt])
+}
+
+// The CURRENT snapshot only — this is what scoring, aggregates, and "my vote"
+// reads use, and it's deliberately mutable (upserted in place) for fast
+// lookup. The full history of how it got here lives in VoteEvent below; this
+// table must never be treated as that history.
+model Vote {
+  id          String        @id @default(uuid())
+  questionId  String
+  question    Question      @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  direction   VoteDirection
+  confidence  Int
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@unique([questionId, userId])
+  @@index([questionId])
+}
+
+// Append-only — every cast or change of a prediction adds a new row here and
+// never touches an old one, so a user's mind-changes (and the exact time each
+// happened) stay reconstructable forever. `version` numbers a user's events
+// for one question starting at 1, so "final prediction" is unambiguously the
+// highest version for that (questionId, userId) pair — which is always what
+// current Vote also holds.
+model VoteEvent {
+  id         String        @id @default(uuid())
+  questionId String
+  question   Question      @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  direction  VoteDirection
+  confidence Int
+  type       VoteEventType
+  version    Int
+  createdAt  DateTime      @default(now())
+
+  @@index([questionId, userId, version])
+  @@index([userId, createdAt])
+}
+
+model AggregateSnapshot {
+  id             String   @id @default(uuid())
+  questionId     String
+  question       Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  timestamp      DateTime @default(now())
+  yesWeightedPct Float
+  totalVotes     Int
+
+  @@index([questionId, timestamp])
+}
+
+model QuestionRating {
+  id         String   @id @default(uuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating     Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([questionId, userId])
+  @@index([questionId])
+}
+
+model Comment {
+  id         String    @id @default(uuid())
+  questionId String
+  question   Question  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body       String
+  createdAt  DateTime  @default(now())
+  deletedAt  DateTime?
+
+  @@index([questionId, createdAt])
+}
+
+model QuestionFollow {
+  id         String   @id @default(uuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([questionId, userId])
+  @@index([userId])
+}
+
+model Notification {
+  id         String           @id @default(uuid())
+  userId     String
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionId String
+  question   Question         @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  type       NotificationType
+  message    String
+  createdAt  DateTime         @default(now())
+  readAt     DateTime?
+
+  @@index([userId, createdAt])
+}
+
+model Dispute {
+  id           String        @id @default(uuid())
+  questionId   String
+  question     Question      @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  raisedById   String
+  raisedBy     User          @relation("DisputesRaised", fields: [raisedById], references: [id], onDelete: Cascade)
+  reason       String
+  status       DisputeStatus @default(OPEN)
+  adminNote    String?
+  resolvedById String?
+  resolvedBy   User?         @relation("DisputesResolvedByAdmin", fields: [resolvedById], references: [id])
+  createdAt    DateTime      @default(now())
+  resolvedAt   DateTime?
+
+  @@index([questionId])
+  @@index([status])
+}
+
+model Report {
+  id           String           @id @default(uuid())
+  targetType   ReportTargetType
+  targetId     String
+  reporterId   String
+  reporter     User             @relation("ReportsFiled", fields: [reporterId], references: [id], onDelete: Cascade)
+  reason       String
+  status       ReportStatus     @default(PENDING)
+  reviewedById String?
+  reviewedBy   User?            @relation("ReportsReviewedByAdmin", fields: [reviewedById], references: [id])
+  createdAt    DateTime         @default(now())
+  reviewedAt   DateTime?
+
+  @@index([status])
+  @@index([targetType, targetId])
+}
+
+// One per (question, challenger) — re-clicking "Challenge a friend" on the
+// same question returns the existing invite rather than creating a duplicate.
+// The same link can be shared to any number of friends (no friend graph
+// exists to pick specific recipients from); each becomes its own
+// ChallengeParticipant the moment they open it while logged in.
+model Challenge {
+  id           String   @id @default(uuid())
+  questionId   String
+  question     Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  challengerId String
+  challenger   User     @relation("ChallengesCreated", fields: [challengerId], references: [id], onDelete: Cascade)
+  inviteCode   String   @unique
+  createdAt    DateTime @default(now())
+
+  participants ChallengeParticipant[]
+
+  @@unique([questionId, challengerId])
+}
+
+model ChallengeParticipant {
+  id          String                     @id @default(uuid())
+  challengeId String
+  challenge   Challenge                  @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      ChallengeParticipantStatus @default(OPENED)
+  openedAt    DateTime                   @default(now())
+  acceptedAt  DateTime?
+  declinedAt  DateTime?
+
+  @@unique([challengeId, userId])
+}

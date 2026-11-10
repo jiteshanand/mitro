@@ -1,0 +1,240 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import type { CreatorLeaderboardEntryDTO, AccuracyLeaderboardEntryDTO, ForecasterLeaderboardEntryDTO } from "@predictor/shared";
+import { api } from "../lib/api.js";
+import { creatorBadges } from "../lib/badges.js";
+
+const MEDALS = ["🥇", "🥈", "🥉"];
+
+type Range = "all" | "week";
+
+function NameWithBadges({ userId, rank, name, badges }: { userId: string; rank: number; name: string; badges: string[] }) {
+  return (
+    <Link to={`/u/${userId}`} className="question-card__title-link" style={{ minWidth: 0 }}>
+      <div>
+        {rank <= 3 && <span style={{ marginRight: 6 }}>{MEDALS[rank - 1]}</span>}
+        {name}
+      </div>
+      {badges.length > 0 && (
+        <div className="badge-row">
+          {badges.map((b) => (
+            <span key={b} className="badge-pill">
+              {b}
+            </span>
+          ))}
+        </div>
+      )}
+    </Link>
+  );
+}
+
+export function LeaderboardPage() {
+  const [range, setRange] = useState<Range>("all");
+  const [creators, setCreators] = useState<CreatorLeaderboardEntryDTO[]>([]);
+  const [accuracy, setAccuracy] = useState<AccuracyLeaderboardEntryDTO[]>([]);
+  const [forecasters, setForecasters] = useState<ForecasterLeaderboardEntryDTO[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [category, setCategory] = useState("");
+  const [categoryBoard, setCategoryBoard] = useState<AccuracyLeaderboardEntryDTO[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([api.getCreatorLeaderboard(range), api.getAccuracyLeaderboard(range)])
+      .then(([c, a]) => {
+        setCreators(c);
+        setAccuracy(a);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load leaderboards"));
+  }, [range]);
+
+  useEffect(() => {
+    api.getForecasterLeaderboard().then(setForecasters).catch(() => {});
+    api.getCategories().then((cats) => {
+      setCategories(cats);
+      if (cats.length > 0) setCategory((prev) => prev || cats[0]);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!category) return;
+    api.getCategoryLeaderboard(category).then(setCategoryBoard).catch(() => {});
+  }, [category]);
+
+  if (error) return <p className="error-text">{error}</p>;
+
+  const minQuestions: number = range === "week" ? 1 : 3;
+  const minVotes: number = range === "week" ? 2 : 20;
+
+  return (
+    <div>
+      <div className="question-card__row" style={{ marginTop: 0 }}>
+        <h2 style={{ margin: 0 }}>Leaderboards</h2>
+        <div className="sort-tabs">
+          <button type="button" className={range === "all" ? "is-active" : ""} onClick={() => setRange("all")}>
+            All-time
+          </button>
+          <button type="button" className={range === "week" ? "is-active" : ""} onClick={() => setRange("week")}>
+            This week
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Top question askers</h3>
+        <p className="muted-text" style={{ marginTop: -8, marginBottom: 12 }}>
+          Ranked by question quality rating combined with how much engagement each question drew. Needs at least{" "}
+          {minQuestions} approved question{minQuestions === 1 ? "" : "s"}
+          {range === "week" ? " this week" : ""} to qualify.
+        </p>
+        {creators.length === 0 ? (
+          <p className="muted-text">No one has qualified yet.</p>
+        ) : (
+          <table className="leaderboard-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Name</th>
+                <th>Score</th>
+                <th>Questions</th>
+                <th>Avg rating</th>
+              </tr>
+            </thead>
+            <tbody>
+              {creators.map((c, i) => (
+                <tr key={c.userId}>
+                  <td>{i + 1}</td>
+                  <td>
+                    <NameWithBadges
+                      userId={c.userId}
+                      rank={i + 1}
+                      name={c.displayName}
+                      badges={creatorBadges(i + 1, c.avgRating)}
+                    />
+                  </td>
+                  <td>{c.score.toFixed(1)}</td>
+                  <td>{c.questionCount}</td>
+                  <td>{c.avgRating.toFixed(1)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>A. Accuracy leaderboard</h3>
+        <p className="muted-text" style={{ marginTop: -8, marginBottom: 12 }}>
+          Ranked by % of resolved predictions called correctly. Needs at least {minVotes} resolved vote
+          {minVotes === 1 ? "" : "s"}
+          {range === "week" ? " this week" : ""} to qualify.
+        </p>
+        {accuracy.length === 0 ? (
+          <p className="muted-text">No one has qualified yet.</p>
+        ) : (
+          <table className="leaderboard-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Name</th>
+                <th>Accuracy</th>
+                <th>Resolved votes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {accuracy.map((a, i) => (
+                <tr key={a.userId}>
+                  <td>{i + 1}</td>
+                  <td>
+                    <NameWithBadges userId={a.userId} rank={i + 1} name={a.displayName} badges={[]} />
+                  </td>
+                  <td>{a.accuracyScore.toFixed(1)}%</td>
+                  <td>{a.resolvedVoteCount}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {range === "all" && (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>B. Forecaster leaderboard</h3>
+          <p className="muted-text" style={{ marginTop: -8, marginBottom: 12 }}>
+            Ranked by Brier score (lowest avg error), shown as 100 × (1 − avg Brier) — rewards genuine calibration,
+            not just picking the right side. Needs at least 20 resolved votes to qualify.
+          </p>
+          {forecasters.length === 0 ? (
+            <p className="muted-text">No one has qualified yet.</p>
+          ) : (
+            <table className="leaderboard-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Name</th>
+                  <th>Forecast score</th>
+                  <th>Resolved votes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {forecasters.map((f, i) => (
+                  <tr key={f.userId}>
+                    <td>{i + 1}</td>
+                    <td>
+                      <NameWithBadges userId={f.userId} rank={i + 1} name={f.displayName} badges={[]} />
+                    </td>
+                    <td>{f.forecastScore.toFixed(1)}</td>
+                    <td>{f.resolvedVoteCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {range === "all" && categories.length > 0 && (
+        <div className="card">
+          <div className="question-card__row" style={{ marginTop: 0 }}>
+            <h3 style={{ margin: 0 }}>C. Category leaderboard</h3>
+            <select value={category} onChange={(e) => setCategory(e.target.value)}>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <p className="muted-text" style={{ marginTop: -8, marginBottom: 12 }}>
+            Accuracy within {category} specifically. Needs at least 5 resolved votes in this category to qualify.
+          </p>
+          {categoryBoard.length === 0 ? (
+            <p className="muted-text">No one has qualified yet.</p>
+          ) : (
+            <table className="leaderboard-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Name</th>
+                  <th>Accuracy</th>
+                  <th>Resolved votes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {categoryBoard.map((a, i) => (
+                  <tr key={a.userId}>
+                    <td>{i + 1}</td>
+                    <td>
+                      <NameWithBadges userId={a.userId} rank={i + 1} name={a.displayName} badges={[]} />
+                    </td>
+                    <td>{a.accuracyScore.toFixed(1)}%</td>
+                    <td>{a.resolvedVoteCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

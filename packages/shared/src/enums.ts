@@ -1,0 +1,66 @@
+export const QuestionStatus = {
+  PENDING: "PENDING",
+  OPEN: "OPEN",
+  REJECTED: "REJECTED",
+  CLOSED: "CLOSED",
+  RESOLVED: "RESOLVED",
+  DISPUTED: "DISPUTED",
+  WITHDRAWN: "WITHDRAWN",
+} as const;
+export type QuestionStatus = (typeof QuestionStatus)[keyof typeof QuestionStatus];
+
+export const VoteDirection = {
+  YES: "YES",
+  NO: "NO",
+} as const;
+export type VoteDirection = (typeof VoteDirection)[keyof typeof VoteDirection];
+
+export const Resolution = {
+  YES: "YES",
+  NO: "NO",
+} as const;
+export type Resolution = (typeof Resolution)[keyof typeof Resolution];
+
+export const UserRole = {
+  USER: "USER",
+  ADMIN: "ADMIN",
+} as const;
+export type UserRole = (typeof UserRole)[keyof typeof UserRole];
+
+export const NotificationType = {
+  QUESTION_APPROVED: "QUESTION_APPROVED",
+  QUESTION_RESOLVED: "QUESTION_RESOLVED",
+  QUESTION_WITHDRAWN: "QUESTION_WITHDRAWN",
+  QUESTION_DISPUTED: "QUESTION_DISPUTED",
+  DISPUTE_RESOLVED: "DISPUTE_RESOLVED",
+  CHALLENGE_ACCEPTED: "CHALLENGE_ACCEPTED",
+} as const;
+export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
+
+export const ChallengeParticipantStatus = {
+  OPENED: "OPENED",
+  ACCEPTED: "ACCEPTED",
+  DECLINED: "DECLINED",
+  EXPIRED: "EXPIRED",
+} as const;
+export type ChallengeParticipantStatus = (typeof ChallengeParticipantStatus)[keyof typeof ChallengeParticipantStatus];
+
+export const DisputeStatus = {
+  OPEN: "OPEN",
+  UPHELD: "UPHELD",
+  DISMISSED: "DISMISSED",
+} as const;
+export type DisputeStatus = (typeof DisputeStatus)[keyof typeof DisputeStatus];
+
+export const ReportTargetType = {
+  QUESTION: "QUESTION",
+  COMMENT: "COMMENT",
+} as const;
+export type ReportTargetType = (typeof ReportTargetType)[keyof typeof ReportTargetType];
+
+export const ReportStatus = {
+  PENDING: "PENDING",
+  DISMISSED: "DISMISSED",
+  ACTIONED: "ACTIONED",
+} as const;
+export type ReportStatus = (typeof ReportStatus)[keyof typeof ReportStatus];
