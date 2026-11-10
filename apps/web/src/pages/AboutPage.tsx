@@ -15,7 +15,7 @@ export function AboutPage() {
           your reputation for having the sharpest intuition and see who actually calls it right.
         </p>
         <p style={{ color: "var(--text-secondary)" }}>
-          Members vote Yes or No on a question and attach a confidence level (0–100%) to that vote. Those
+          Members vote Yes or No on a question and attach a confidence level (50–100%) to that vote. Those
           confidence-weighted votes combine into a live consensus score for each question, showing not just
           which way the community leans but how strongly it believes it.
         </p>

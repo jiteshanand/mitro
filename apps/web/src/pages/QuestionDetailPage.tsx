@@ -13,6 +13,7 @@ import { CategoryTag } from "../components/CategoryTag.js";
 import { FollowButton } from "../components/FollowButton.js";
 import { ShareButton } from "../components/ShareButton.js";
 import { SharePredictionButton } from "../components/SharePredictionButton.js";
+import { CalledItBanner } from "../components/CalledItBanner.js";
 import { ChallengeButton } from "../components/ChallengeButton.js";
 import { CommentsSection } from "../components/CommentsSection.js";
 import { QuestionHistory } from "../components/QuestionHistory.js";
@@ -83,6 +84,8 @@ export function QuestionDetailPage() {
     const onResolved = (payload: { questionId: string; resolution: "YES" | "NO"; resolvedAt: string }) => {
       if (payload.questionId !== id) return;
       setQuestion((prev) => (prev ? { ...prev, status: "RESOLVED", resolution: payload.resolution, resolvedAt: payload.resolvedAt } : prev));
+      // Pull the full detail too, so the "x% got it right" outcome is filled in.
+      api.getQuestion(id).then(setQuestion).catch(() => {});
     };
 
     socket.on("question:update", onUpdate);
@@ -325,6 +328,17 @@ export function QuestionDetailPage() {
           </>
         )}
       </div>
+
+      {question.status === "RESOLVED" && question.resolution && question.myVote && (
+        <CalledItBanner
+          questionId={question.id}
+          title={question.title}
+          myVote={question.myVote}
+          resolution={question.resolution}
+          outcome={question.outcome}
+          shareable={!question.groupId}
+        />
+      )}
 
       {question.status === "RESOLVED" && (
         <div className="card">

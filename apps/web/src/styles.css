@@ -2241,3 +2241,40 @@ select:focus {
   margin-left: auto;
   white-space: nowrap;
 }
+
+/* "You called it" banner — shown on a resolved question to anyone who
+   predicted on it. */
+.called-it p {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+}
+
+.called-it--win {
+  border-color: var(--good);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--good) 14%, var(--surface-1)), var(--surface-1));
+}
+
+.called-it__headline {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--good);
+}
+
+.called-it__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.called-it__whatsapp {
+  background: #25d366;
+  border-color: #25d366;
+  color: #fff;
+  text-decoration: none;
+}
+
+.called-it--miss {
+  border-color: var(--border);
+}

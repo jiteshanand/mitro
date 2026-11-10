@@ -14,7 +14,7 @@ import { prisma } from "../lib/prisma.js";
 import { emitQuestionResolved } from "../ws/socket.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
 import { getCachedQualityRating } from "../lib/rating.js";
-import { notifyQuestionFollowers } from "../lib/notify.js";
+import { notifyQuestionFollowers, notifyResolution } from "../lib/notify.js";
 import { closeExpiredQuestions } from "./questions.js";
 import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
@@ -129,11 +129,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       resolvedAt: resolvedAt.toISOString(),
     });
 
-    await notifyQuestionFollowers(
-      id,
-      "QUESTION_RESOLVED",
-      `"${question.title}" resolved ${body.resolution}.`,
-    );
+    await notifyResolution(id, "QUESTION_RESOLVED", question.title, body.resolution);
 
     return reply.send({ id, status: "RESOLVED", resolution: body.resolution });
   });

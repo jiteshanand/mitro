@@ -74,6 +74,8 @@ export interface QuestionDetailDTO extends QuestionSummaryDTO {
   /** True when the viewer owns this question's private group — they can
    * resolve, withdraw, and delete comments on it. */
   viewerIsGroupOwner: boolean;
+  /** How many locked-in predictions matched the resolution — null until resolved. */
+  outcome: { correctCount: number; totalCount: number } | null;
 }
 
 export interface MyQuestionDTO extends QuestionSummaryDTO {

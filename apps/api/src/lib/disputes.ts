@@ -4,7 +4,7 @@ import { prisma } from "./prisma.js";
 import { lockQuestionForUpdate, QuestionStateError } from "./concurrency.js";
 import { recomputeForecastStatsForQuestion } from "./forecastStats.js";
 import { logQuestionEvent } from "./questionEvents.js";
-import { notifyQuestionFollowers } from "./notify.js";
+import { notifyQuestionFollowers, notifyResolution } from "./notify.js";
 import { emitQuestionResolved, type AppIO } from "../ws/socket.js";
 
 /** Public questions' disputes go to platform admins; a private group
@@ -98,11 +98,7 @@ export async function upholdDispute(
   });
 
   emitQuestionResolved(io, { questionId: dispute.questionId, resolution: body.resolution, resolvedAt: resolvedAt.toISOString() });
-  await notifyQuestionFollowers(
-    dispute.questionId,
-    "DISPUTE_RESOLVED",
-    `"${dispute.question.title}" was re-resolved ${body.resolution} after a dispute.`,
-  );
+  await notifyResolution(dispute.questionId, "DISPUTE_RESOLVED", dispute.question.title, body.resolution, true);
   return true;
 }
 

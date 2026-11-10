@@ -17,9 +17,9 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { computeAggregate, getCachedAggregate, maybeRecordSnapshot } from "../lib/aggregate.js";
 import { computeQualityRating, getCachedQualityRating } from "../lib/rating.js";
-import { notifyQuestionFollowers, notifyAdmins, notifyUser } from "../lib/notify.js";
+import { notifyQuestionFollowers, notifyAdmins, notifyUser, notifyResolution } from "../lib/notify.js";
 import { emitQuestionUpdate, emitQuestionResolved } from "../ws/socket.js";
-import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
+import { recomputeForecastStatsForQuestion, isScoredStatus } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
 import { optionalViewer, optionalViewerId, canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
 import { lockFinalPredictions } from "../lib/finalPrediction.js";
@@ -97,6 +97,17 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
   let myRating: number | null = null;
   let isFollowing = false;
   const viewerIsGroupOwner = await isGroupOwnerOf(question.groupId, authUserId);
+  let outcome: QuestionDetailDTO["outcome"] = null;
+  if (isScoredStatus(question.status) && question.resolution) {
+    const byDirection = await prisma.finalPrediction.groupBy({
+      by: ["direction"],
+      where: { questionId: question.id },
+      _count: { _all: true },
+    });
+    const totalCount = byDirection.reduce((sum, row) => sum + row._count._all, 0);
+    const correctCount = byDirection.find((row) => row.direction === question.resolution)?._count._all ?? 0;
+    outcome = { correctCount, totalCount };
+  }
   if (authUserId) {
     const [vote, rating, follow] = await Promise.all([
       prisma.vote.findUnique({ where: { questionId_userId: { questionId: question.id, userId: authUserId } } }),
@@ -137,6 +148,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     groupId: question.groupId,
     groupName: question.group?.name ?? null,
     viewerIsGroupOwner,
+    outcome,
   };
 }
 
@@ -801,7 +813,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     }
 
     emitQuestionResolved(app.io, { questionId: id, resolution: body.resolution, resolvedAt: resolvedAt.toISOString() });
-    await notifyQuestionFollowers(id, "QUESTION_RESOLVED", `"${question.title}" resolved ${body.resolution}.`);
+    await notifyResolution(id, "QUESTION_RESOLVED", question.title, body.resolution);
 
     return reply.send({ id, status: "RESOLVED", resolution: body.resolution });
   });
