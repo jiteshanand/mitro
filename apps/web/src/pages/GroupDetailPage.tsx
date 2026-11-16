@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import type {
   GroupDetailDTO,
   QuestionSummaryDTO,
-  VoteDirection,
+  CastVoteInput,
   CreatorLeaderboardEntryDTO,
   AccuracyLeaderboardEntryDTO,
   ForecasterLeaderboardEntryDTO,
@@ -56,11 +56,9 @@ export function GroupDetailPage() {
   );
   const dismissDispute = useCallback((disputeId: string) => api.dismissGroupDispute(id!, disputeId), [id]);
 
-  const handleVote = async (questionId: string, direction: VoteDirection, confidence: number) => {
-    const { aggregate } = await api.castVote(questionId, { direction, confidence });
-    setQuestions((prev) =>
-      prev.map((q) => (q.id === questionId ? { ...q, aggregate, myVote: { direction, confidence } } : q)),
-    );
+  const handleVote = async (questionId: string, input: CastVoteInput) => {
+    const { aggregate, myVote, commentCount } = await api.castVote(questionId, input);
+    setQuestions((prev) => prev.map((q) => (q.id === questionId ? { ...q, aggregate, myVote, commentCount } : q)));
   };
 
   const inviteUrl = group ? `${window.location.origin}/groups/join/${group.inviteCode}` : "";
@@ -151,7 +149,7 @@ export function GroupDetailPage() {
                   question={q}
                   loggedIn={Boolean(user)}
                   canVote={Boolean(user)}
-                  onVote={(direction, confidence) => handleVote(q.id, direction, confidence)}
+                  onVote={(input) => handleVote(q.id, input)}
                 />
               ))}
             </div>

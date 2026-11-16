@@ -1,4 +1,5 @@
 import type {
+  MyVote,
   AuthResponse,
   QuestionSummaryDTO,
   QuestionDetailDTO,
@@ -59,6 +60,11 @@ export function getAccessToken(): string | null {
 
 async function request<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
   const headers = new Headers(options.headers);
+  // Body-less mutations must still carry a JSON body: through a proxy (e.g. the
+  // Cloudflare tunnel) an empty POST can arrive looking like it has a body of
+  // no declared type, which Fastify rejects with 415.
+  const method = (options.method ?? "GET").toUpperCase();
+  if (!options.body && method !== "GET" && method !== "HEAD") options = { ...options, body: "{}" };
   if (options.body) headers.set("Content-Type", "application/json");
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
 
@@ -67,7 +73,8 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
   if (res.status === 401 && retry && refreshToken) {
     const refreshed = await fetch(`${API_BASE}/auth/refresh`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${refreshToken}` },
+      headers: { Authorization: `Bearer ${refreshToken}`, "Content-Type": "application/json" },
+      body: "{}",
     });
     if (refreshed.ok) {
       const data = (await refreshed.json()) as { accessToken: string };
@@ -123,7 +130,7 @@ export const api = {
   withdrawQuestion: (id: string) =>
     request<{ id: string; status: string }>(`/questions/${id}/withdraw`, { method: "POST" }),
   castVote: (id: string, input: CastVoteInput) =>
-    request<{ aggregate: { yesWeightedPct: number; totalVotes: number } }>(`/questions/${id}/vote`, {
+    request<{ aggregate: { yesWeightedPct: number; totalVotes: number }; myVote: MyVote; commentCount: number }>(`/questions/${id}/vote`, {
       method: "POST",
       body: JSON.stringify(input),
     }),
@@ -206,7 +213,8 @@ export const api = {
     request<GroupSummaryDTO>("/groups", { method: "POST", body: JSON.stringify(input) }),
   getMyGroups: () => request<GroupSummaryDTO[]>("/groups/mine"),
   getGroup: (id: string) => request<GroupDetailDTO>(`/groups/${id}`),
-  previewInvite: (code: string) => request<GroupPreviewDTO>(`/groups/join/${code}`),
+  previewInvite: (code: string, questionId?: string | null) =>
+    request<GroupPreviewDTO>(`/groups/join/${code}${questionId ? `?q=${encodeURIComponent(questionId)}` : ""}`),
   joinGroup: (code: string) => request<GroupSummaryDTO>(`/groups/join/${code}`, { method: "POST" }),
   leaveGroup: (id: string) => request<{ left: boolean }>(`/groups/${id}/members/me`, { method: "DELETE" }),
   removeGroupMember: (id: string, userId: string) =>

@@ -52,6 +52,32 @@ async function toSummaryDto(group: { id: string; name: string; inviteCode: strin
   };
 }
 
+const INVITABLE_QUESTION_STATUSES = ["OPEN", "CLOSED", "RESOLVED", "DISPUTED"] as const;
+
+/** What someone holding an invite link may see before joining: the group's
+ * name and size and — when the link was shared from one of its questions —
+ * that question's title. The invite code is the secret here; anyone who has
+ * it can join and see the question anyway. */
+export async function getGroupInvitePreview(code: string, questionId?: string): Promise<GroupPreviewDTO | null> {
+  const group = await prisma.group.findUnique({ where: { inviteCode: code } });
+  if (!group) return null;
+
+  const [memberCount, question] = await Promise.all([
+    prisma.groupMember.count({ where: { groupId: group.id } }),
+    questionId
+      ? prisma.question.findFirst({
+          where: { id: questionId, groupId: group.id, status: { in: [...INVITABLE_QUESTION_STATUSES] } },
+          select: { id: true, title: true, _count: { select: { votes: true } } },
+        })
+      : null,
+  ]);
+  return {
+    name: group.name,
+    memberCount,
+    question: question ? { id: question.id, title: question.title, totalVotes: question._count.votes } : null,
+  };
+}
+
 export async function groupRoutes(app: FastifyInstance): Promise<void> {
   app.post("/groups", { preHandler: app.authenticate }, async (request, reply) => {
     const body = createGroupSchema.parse(request.body);
@@ -77,11 +103,9 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/groups/join/:code", async (request, reply) => {
     const { code } = request.params as { code: string };
-    const group = await prisma.group.findUnique({ where: { inviteCode: code } });
-    if (!group) return reply.code(404).send({ error: "Invite link is invalid or has expired" });
-
-    const memberCount = await prisma.groupMember.count({ where: { groupId: group.id } });
-    const preview: GroupPreviewDTO = { name: group.name, memberCount };
+    const { q } = request.query as { q?: string };
+    const preview = await getGroupInvitePreview(code, q);
+    if (!preview) return reply.code(404).send({ error: "Invite link is invalid or has expired" });
     return preview;
   });
 

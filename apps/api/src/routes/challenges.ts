@@ -128,7 +128,7 @@ export async function challengeRoutes(app: FastifyInstance): Promise<void> {
       const vote = await prisma.vote.findUnique({
         where: { questionId_userId: { questionId: challenge.questionId, userId: viewerId } },
       });
-      if (vote) myVote = { direction: vote.direction, confidence: vote.confidence };
+      if (vote) myVote = { direction: vote.direction, confidence: vote.confidence, hotTake: vote.hotTake };
     }
 
     const aggregateRow = await prisma.vote.groupBy({
@@ -149,6 +149,7 @@ export async function challengeRoutes(app: FastifyInstance): Promise<void> {
     const dto: ChallengePreviewDTO = {
       questionId: challenge.questionId,
       questionTitle: challenge.question.title,
+      outcomes: { type: challenge.question.type, optionA: challenge.question.optionA, optionB: challenge.question.optionB },
       questionCategory: challenge.question.category,
       questionStatus: challenge.question.status,
       closesAt: challenge.question.closesAt.toISOString(),
@@ -254,7 +255,7 @@ export async function challengeRoutes(app: FastifyInstance): Promise<void> {
     const challenge = await prisma.challenge.findUnique({
       where: { inviteCode: code },
       include: {
-        question: { select: { id: true, title: true, status: true, resolution: true } },
+        question: { select: { id: true, title: true, status: true, resolution: true, type: true, optionA: true, optionB: true } },
         challenger: { select: { displayName: true } },
         participants: { include: { user: { select: { displayName: true } } } },
       },
@@ -290,6 +291,7 @@ export async function challengeRoutes(app: FastifyInstance): Promise<void> {
     const dto: ChallengeComparisonDTO = {
       questionId: challenge.question.id,
       questionTitle: challenge.question.title,
+      outcomes: { type: challenge.question.type, optionA: challenge.question.optionA, optionB: challenge.question.optionB },
       questionStatus: challenge.question.status,
       resolution: challenge.question.resolution,
       challenger: {

@@ -1,28 +1,41 @@
 import { useState } from "react";
-import type { VoteDirection } from "@predictor/shared";
+import { outcomeLabel, type CastVoteInput, type QuestionOutcomes, type VoteDirection } from "@predictor/shared";
+import { HotTakeInput } from "./HotTakeInput.js";
 
 interface VoteWidgetProps {
+  outcomes: QuestionOutcomes;
   initialDirection?: VoteDirection | null;
   initialConfidence?: number;
+  initialHotTake?: string | null;
   disabled?: boolean;
-  onSubmit: (direction: VoteDirection, confidence: number) => Promise<void>;
+  onSubmit: (input: CastVoteInput) => Promise<void>;
 }
 
-export function VoteWidget({ initialDirection = null, initialConfidence = 60, disabled, onSubmit }: VoteWidgetProps) {
+export function VoteWidget({
+  outcomes,
+  initialDirection = null,
+  initialConfidence = 60,
+  initialHotTake = null,
+  disabled,
+  onSubmit,
+}: VoteWidgetProps) {
   const [direction, setDirection] = useState<VoteDirection | null>(initialDirection);
   const [confidence, setConfidence] = useState(initialConfidence);
+  const [hotTake, setHotTake] = useState(initialHotTake ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const ab = outcomes.type === "AB" ? " is-ab" : "";
+
   const handleSubmit = async () => {
     if (!direction) {
-      setError("Choose Yes or No first.");
+      setError(`Choose ${outcomeLabel(outcomes, "YES")} or ${outcomeLabel(outcomes, "NO")} first.`);
       return;
     }
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit(direction, confidence);
+      await onSubmit({ direction, confidence, hotTake: hotTake.trim() });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit vote.");
     } finally {
@@ -35,19 +48,19 @@ export function VoteWidget({ initialDirection = null, initialConfidence = 60, di
       <div className="vote-widget__directions">
         <button
           type="button"
-          className={`direction-btn direction-btn--yes ${direction === "YES" ? "is-active" : ""}`}
+          className={`direction-btn direction-btn--yes${ab} ${direction === "YES" ? "is-active" : ""}`}
           disabled={disabled}
           onClick={() => setDirection("YES")}
         >
-          Yes
+          {outcomeLabel(outcomes, "YES")}
         </button>
         <button
           type="button"
-          className={`direction-btn direction-btn--no ${direction === "NO" ? "is-active" : ""}`}
+          className={`direction-btn direction-btn--no${ab} ${direction === "NO" ? "is-active" : ""}`}
           disabled={disabled}
           onClick={() => setDirection("NO")}
         >
-          No
+          {outcomeLabel(outcomes, "NO")}
         </button>
       </div>
       <div className="confidence-row">
@@ -62,6 +75,7 @@ export function VoteWidget({ initialDirection = null, initialConfidence = 60, di
         />
         <strong style={{ width: 36, textAlign: "right" }}>{confidence}%</strong>
       </div>
+      <HotTakeInput value={hotTake} onChange={setHotTake} disabled={disabled} />
       {error && <div className="error-text">{error}</div>}
       <button className="btn" onClick={handleSubmit} disabled={disabled || submitting}>
         {submitting ? "Submitting…" : initialDirection ? "Update vote" : "Cast vote"}

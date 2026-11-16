@@ -57,9 +57,22 @@ export interface ShareCardInput {
   yesWeightedPct: number;
   totalVotes: number;
   closesAt: string;
+  /** "Yes"/"No", or an A/B question's option names. */
+  yesLabel: string;
+  noLabel: string;
+  /** A/B questions use neutral colours — neither option is "right". */
+  neutral: boolean;
 }
 
-export function renderShareCardPng({ title, category, yesWeightedPct, totalVotes, closesAt }: ShareCardInput): Buffer {
+const OPTION_B = "#8B5CF6";
+
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+export function renderShareCardPng({ title, category, yesWeightedPct, totalVotes, closesAt, yesLabel, noLabel, neutral }: ShareCardInput): Buffer {
+  const yesColor = neutral ? BRAND : GOOD;
+  const noColor = neutral ? OPTION_B : CRITICAL;
   const yes = Math.max(0, Math.min(100, yesWeightedPct));
   const no = 100 - yes;
   const titleLines = wrapText(title, 30, 3);
@@ -84,11 +97,11 @@ export function renderShareCardPng({ title, category, yesWeightedPct, totalVotes
 
   ${titleSvg}
 
-  <text x="${barX}" y="430" font-size="28" font-weight="700" fill="${GOOD}">${yes.toFixed(0)}% Yes</text>
-  <text x="${WIDTH - barX}" y="430" font-size="28" font-weight="700" fill="${CRITICAL}" text-anchor="end">${no.toFixed(0)}% No</text>
+  <text x="${barX}" y="430" font-size="28" font-weight="700" fill="${yesColor}">${yes.toFixed(0)}% ${escapeXml(truncate(yesLabel, 26))}</text>
+  <text x="${WIDTH - barX}" y="430" font-size="28" font-weight="700" fill="${noColor}" text-anchor="end">${no.toFixed(0)}% ${escapeXml(truncate(noLabel, 26))}</text>
 
-  <rect x="${barX}" y="450" width="${barWidth}" height="22" rx="11" fill="${CRITICAL}" />
-  ${yes > 0 ? `<rect x="${barX}" y="450" width="${Math.max(22, yesWidth)}" height="22" rx="11" fill="${GOOD}" />` : ""}
+  <rect x="${barX}" y="450" width="${barWidth}" height="22" rx="11" fill="${noColor}" />
+  ${yes > 0 ? `<rect x="${barX}" y="450" width="${Math.max(22, yesWidth)}" height="22" rx="11" fill="${yesColor}" />` : ""}
 
   <text x="${barX}" y="520" font-size="22" fill="${TEXT_SECONDARY}">${totalVotes} vote${totalVotes === 1 ? "" : "s"} so far · closes ${escapeXml(closesAt)}</text>
   <text x="${WIDTH - barX}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">Where Indians ask the real questions.</text>
@@ -101,34 +114,68 @@ export interface PredictionCardInput {
   title: string;
   category: string;
   direction: "YES" | "NO";
+  /** What to print for the pick: "YES"/"NO", or an A/B option name. */
+  directionLabel: string;
+  neutral: boolean;
   confidence: number;
   predictedAt: string;
   resolved: boolean;
   correct: boolean | null;
+  /** 100 × (1 − Brier), shown once resolved. */
+  score: number | null;
+  hotTake: string | null;
 }
 
 /** Personal "I predicted X" card — distinct from the aggregate question card
- * above: this one is about a single user's own call, not the crowd's. */
+ * above: this one is about a single user's own call, not the crowd's. Once
+ * resolved it carries the result and score, and a hot take (if the voter
+ * wrote one) is quoted underneath. */
 export function renderPredictionCardPng({
   title,
   category,
   direction,
+  directionLabel,
+  neutral,
   confidence,
   predictedAt,
   resolved,
   correct,
+  score,
+  hotTake,
 }: PredictionCardInput): Buffer {
-  const directionColor = direction === "YES" ? GOOD : CRITICAL;
-  const titleLines = wrapText(title, 34, 2);
-  const titleStartY = 230 - (titleLines.length - 1) * 28;
+  const directionColor = direction === "YES" ? (neutral ? BRAND : GOOD) : neutral ? OPTION_B : CRITICAL;
+  // Option names can be long; shrink then truncate so the pick stays inside its 420px box.
+  const pick = truncate(directionLabel, 18);
+  const pickFontSize = pick.length <= 6 ? 46 : pick.length <= 11 ? 36 : 26;
+  const titleLines = wrapText(title, 38, 2);
   const titleSvg = titleLines
-    .map((line, i) => `<text x="80" y="${titleStartY + i * 56}" font-size="40" font-weight="700" fill="${TEXT_PRIMARY}">${escapeXml(line)}</text>`)
+    .map((line, i) => `<text x="80" y="${190 + i * 50}" font-size="38" font-weight="700" fill="${TEXT_PRIMARY}">${escapeXml(line)}</text>`)
     .join("\n");
 
-  const resultBadge = resolved
-    ? `<rect x="80" y="500" width="260" height="56" rx="28" fill="${correct ? GOOD : CRITICAL}" />
-       <text x="210" y="536" font-size="26" font-weight="700" fill="#FFFFFF" text-anchor="middle">${correct ? "✅ Correct" : "❌ Incorrect"}</text>`
+  const boxY = titleLines.length > 1 ? 280 : 240;
+  const resultSvg = resolved
+    ? `<rect x="540" y="${boxY + 10}" width="230" height="56" rx="28" fill="${correct ? GOOD : CRITICAL}" />
+       <text x="655" y="${boxY + 47}" font-size="26" font-weight="700" fill="#FFFFFF" text-anchor="middle">${correct ? "Called it" : "Missed it"}</text>
+       ${
+         score !== null
+           ? `<text x="800" y="${boxY + 40}" font-size="20" fill="${TEXT_SECONDARY}">score</text>
+       <text x="800" y="${boxY + 78}" font-size="40" font-weight="800" fill="${TEXT_PRIMARY}">${Math.round(score)}<tspan font-size="24" fill="${MUTED}">/100</tspan></text>`
+           : ""
+       }`
     : "";
+
+  const takeY = boxY + 125;
+  // Whatever room a wrapped title takes comes out of the quote, so the card never overflows the footer.
+  const takeLines = hotTake ? wrapText(`“${hotTake}”`, 62, titleLines.length > 1 ? 2 : 3) : [];
+  const takeSvg = hotTake
+    ? `<rect x="80" y="${takeY}" width="${WIDTH - 160}" height="${36 + takeLines.length * 38 + 24}" rx="20" fill="#FFF4E5" />
+       <text x="110" y="${takeY + 34}" font-size="18" font-weight="800" fill="#C2410C" letter-spacing="2">HOT TAKE</text>
+       ${takeLines
+         .map((line, i) => `<text x="110" y="${takeY + 74 + i * 38}" font-size="28" font-style="italic" fill="${TEXT_PRIMARY}">${escapeXml(line)}</text>`)
+         .join("\n")}`
+    : "";
+
+  const footerLine = resolved ? (correct ? "Think you can beat that? · Mitro" : "On to the next one. · Mitro") : "Let's see who gets it right. · Mitro";
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
   <rect width="${WIDTH}" height="${HEIGHT}" fill="${PAGE_BG}" />
@@ -142,15 +189,55 @@ export function renderPredictionCardPng({
 
   ${titleSvg}
 
-  <rect x="80" y="340" width="420" height="110" rx="20" fill="${directionColor}" opacity="0.12" />
-  <text x="110" y="400" font-size="48" font-weight="800" fill="${directionColor}">${direction}</text>
-  <text x="250" y="400" font-size="48" font-weight="800" fill="${TEXT_PRIMARY}">${confidence}%</text>
-  <text x="110" y="432" font-size="20" fill="${TEXT_SECONDARY}">my prediction</text>
+  <rect x="80" y="${boxY}" width="420" height="100" rx="20" fill="${directionColor}" opacity="0.12" />
+  <text x="110" y="${boxY + 56}" font-size="${pickFontSize}" font-weight="800" fill="${directionColor}">${escapeXml(pick)}<tspan dx="20" fill="${TEXT_PRIMARY}">${confidence}%</tspan></text>
+  <text x="110" y="${boxY + 84}" font-size="18" fill="${TEXT_SECONDARY}">my prediction</text>
 
-  ${resultBadge}
+  ${resultSvg}
 
-  <text x="80" y="${HEIGHT - 60}" font-size="20" fill="${MUTED}">Predicted ${escapeXml(predictedAt)}</text>
-  <text x="${WIDTH - 80}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">Let's see who gets it right. · Mitro</text>
+  ${takeSvg}
+
+  <text x="80" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}">Predicted ${escapeXml(predictedAt)}</text>
+  <text x="${WIDTH - 80}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">${footerLine}</text>
+</svg>`;
+
+  return new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();
+}
+
+export interface GroupInviteCardInput {
+  groupName: string;
+  title: string;
+  memberCount: number;
+  totalVotes: number;
+}
+
+/** Card behind a group question shared by a member — the link is also an
+ * invite. Deliberately shows no consensus: that's what you join to see. */
+export function renderGroupInviteCardPng({ groupName, title, memberCount, totalVotes }: GroupInviteCardInput): Buffer {
+  const titleLines = wrapText(title, 32, 3);
+  const titleStartY = 300 - (titleLines.length - 1) * 30;
+  const titleSvg = titleLines
+    .map((line, i) => `<text x="80" y="${titleStartY + i * 60}" font-size="48" font-weight="700" fill="${TEXT_PRIMARY}">${escapeXml(line)}</text>`)
+    .join("\n");
+  const group = wrapText(groupName, 40, 1)[0] ?? groupName;
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
+  <rect width="${WIDTH}" height="${HEIGHT}" fill="${PAGE_BG}" />
+  <rect x="24" y="24" width="${WIDTH - 48}" height="${HEIGHT - 48}" rx="28" fill="#FFFFFF" />
+
+  <circle cx="84" cy="90" r="14" fill="${BRAND}" />
+  <text x="110" y="100" font-size="34" font-weight="800" fill="${TEXT_PRIMARY}">Mitro</text>
+
+  <rect x="${WIDTH - 300}" y="68" width="220" height="44" rx="22" fill="#FFF4E5" />
+  <text x="${WIDTH - 190}" y="97" font-size="18" font-weight="800" fill="#C2410C" text-anchor="middle" letter-spacing="2">PRIVATE GROUP</text>
+
+  <text x="80" y="${titleStartY - 76}" font-size="26" fill="${TEXT_SECONDARY}">You're invited to <tspan font-weight="800" fill="${BRAND}">${escapeXml(group)}</tspan></text>
+
+  ${titleSvg}
+
+  <rect x="80" y="${HEIGHT - 150}" width="320" height="64" rx="32" fill="${BRAND}" />
+  <text x="240" y="${HEIGHT - 108}" font-size="26" font-weight="800" fill="#FFFFFF" text-anchor="middle">Join to make your call</text>
+  <text x="430" y="${HEIGHT - 108}" font-size="22" fill="${TEXT_SECONDARY}">${memberCount} member${memberCount === 1 ? "" : "s"} · ${totalVotes} vote${totalVotes === 1 ? "" : "s"} so far</text>
 </svg>`;
 
   return new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();

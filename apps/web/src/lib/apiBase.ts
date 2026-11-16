@@ -1,15 +1,26 @@
 const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1"]);
 
+const onLocalhost = () => typeof window !== "undefined" && LOCAL_HOSTNAMES.has(window.location.hostname);
+
 /**
- * On localhost, always talk to the local API — regardless of what VITE_API_URL
- * was baked in at build time (e.g. a since-expired tunnel URL). Only use the
- * configured public API URL when actually served from somewhere else (a tunnel).
+ * Where the API lives, as seen from this page:
+ * - on localhost, always the local API (whatever VITE_API_URL was baked in);
+ * - with VITE_API_URL set (a real deployment), that;
+ * - otherwise (a tunnel, a phone on the LAN) the dev server's own `/api`
+ *   proxy — same origin, so one public URL serves both and nothing needs
+ *   reconfiguring when that URL changes.
  */
 export function resolveApiBase(): string {
-  if (typeof window !== "undefined" && LOCAL_HOSTNAMES.has(window.location.hostname)) {
-    return "http://localhost:4000";
-  }
-  return import.meta.env.VITE_API_URL ?? "http://localhost:4000";
+  if (onLocalhost()) return "http://localhost:4000";
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  return typeof window !== "undefined" ? `${window.location.origin}/api` : "http://localhost:4000";
+}
+
+/** Socket.IO treats a URL path as a namespace, so it connects to an origin;
+ * the `/socket.io` path is proxied by the dev server in the same-origin case. */
+export function resolveSocketOrigin(): string {
+  const base = resolveApiBase();
+  return base.endsWith("/api") ? base.slice(0, -"/api".length) : base;
 }
 
 /** The URL to share/copy for a question — a server-rendered redirector with
@@ -27,6 +38,19 @@ export function getShareUrl(questionId: string, ref?: string | null): string {
 export function getPredictionShareUrl(questionId: string, userId: string, signature: string, ref?: string | null): string {
   const base = `${resolveApiBase()}/share/questions/${questionId}/vote/${userId}?s=${encodeURIComponent(signature)}`;
   return ref ? `${base}&ref=${encodeURIComponent(ref)}` : base;
+}
+
+/** A private group question shared by a member — the link doubles as an
+ * invite: it previews as a "join the group" card and lands on the join page,
+ * which drops the new member straight onto the question. */
+export function getGroupQuestionShareUrl(inviteCode: string, questionId: string, ref?: string | null): string {
+  const base = `${resolveApiBase()}/share/groups/${inviteCode}/questions/${questionId}`;
+  return ref ? `${base}?ref=${encodeURIComponent(ref)}` : base;
+}
+
+/** The rendered PNG behind a prediction share link — for previewing the card in-app. */
+export function getPredictionCardImageUrl(questionId: string, userId: string, signature: string): string {
+  return `${resolveApiBase()}/share/questions/${questionId}/vote/${userId}/image.png?s=${encodeURIComponent(signature)}`;
 }
 
 /** The URL for a challenge invite — the server-rendered redirector again, so

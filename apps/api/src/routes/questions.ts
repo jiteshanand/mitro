@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import type { Prisma } from "@prisma/client";
 import {
   createQuestionSchema,
   updateQuestionSchema,
@@ -59,6 +60,9 @@ type QuestionWithAuthor = {
   authorId: string;
   groupId: string | null;
   title: string;
+  type: "YES_NO" | "AB";
+  optionA: string | null;
+  optionB: string | null;
   description: string;
   resolutionCriteria: string;
   category: string;
@@ -72,7 +76,7 @@ type QuestionWithAuthor = {
   createdAt: Date;
   updatedAt: Date;
   author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null };
-  group: { name: string } | null;
+  group: { name: string; inviteCode: string } | null;
 };
 
 // referralCode intentionally omitted — see comments.ts' authorToPublic.
@@ -108,6 +112,16 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     const correctCount = byDirection.find((row) => row.direction === question.resolution)?._count._all ?? 0;
     outcome = { correctCount, totalCount };
   }
+  const myScore =
+    outcome && authUserId
+      ? ((
+          await prisma.predictionScore.findFirst({
+            where: { questionId: question.id, userId: authUserId },
+            orderBy: { version: "desc" },
+            select: { score: true },
+          })
+        )?.score ?? null)
+      : null;
   if (authUserId) {
     const [vote, rating, follow] = await Promise.all([
       prisma.vote.findUnique({ where: { questionId_userId: { questionId: question.id, userId: authUserId } } }),
@@ -118,7 +132,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
         where: { questionId_userId: { questionId: question.id, userId: authUserId } },
       }),
     ]);
-    if (vote) myVote = { direction: vote.direction, confidence: vote.confidence };
+    if (vote) myVote = { direction: vote.direction, confidence: vote.confidence, hotTake: vote.hotTake };
     if (rating) myRating = rating.rating;
     isFollowing = Boolean(follow);
   }
@@ -147,8 +161,13 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     isFollowing,
     groupId: question.groupId,
     groupName: question.group?.name ?? null,
+    groupInviteCode: question.group?.inviteCode ?? null,
+    type: question.type,
+    optionA: question.optionA,
+    optionB: question.optionB,
     viewerIsGroupOwner,
     outcome,
+    myScore,
   };
 }
 
@@ -191,6 +210,26 @@ async function closeQuestionIfExpired(questionId: string): Promise<void> {
   });
 }
 
+/** Keeps the voter's single hot-take comment in the discussion matching
+ * Vote.hotTake: creates it, edits it in place, or removes it. */
+async function syncHotTakeComment(
+  tx: Prisma.TransactionClient,
+  questionId: string,
+  userId: string,
+  hotTake: string | null,
+): Promise<void> {
+  const existing = await tx.comment.findFirst({ where: { questionId, userId, isHotTake: true, deletedAt: null } });
+  if (!hotTake) {
+    if (existing) await tx.comment.update({ where: { id: existing.id }, data: { deletedAt: new Date() } });
+    return;
+  }
+  if (!existing) {
+    await tx.comment.create({ data: { questionId, userId, body: hotTake, isHotTake: true } });
+  } else if (existing.body !== hotTake) {
+    await tx.comment.update({ where: { id: existing.id }, data: { body: hotTake } });
+  }
+}
+
 const PUBLIC_LIST_STATUSES = ["OPEN", "CLOSED", "RESOLVED", "DISPUTED", "WITHDRAWN"] as const;
 
 interface QuestionListFilter {
@@ -217,7 +256,7 @@ export async function listQuestionSummaries(
       ...(filter.search ? { title: { contains: filter.search, mode: "insensitive" } } : {}),
       ...(filter.authorId ? { authorId: filter.authorId } : {}),
     },
-    include: { author: true, group: { select: { name: true } } },
+    include: { author: true, group: { select: { name: true, inviteCode: true } } },
     orderBy: { createdAt: "desc" },
     take: 100,
   })) as QuestionWithAuthor[];
@@ -229,9 +268,9 @@ export async function listQuestionSummaries(
         (
           await prisma.vote.findMany({
             where: { userId: viewerId, questionId: { in: questionIds } },
-            select: { questionId: true, direction: true, confidence: true },
+            select: { questionId: true, direction: true, confidence: true, hotTake: true },
           })
-        ).map((v) => [v.questionId, { direction: v.direction, confidence: v.confidence }]),
+        ).map((v) => [v.questionId, { direction: v.direction, confidence: v.confidence, hotTake: v.hotTake }]),
       )
     : new Map<string, MyVote>();
 
@@ -275,6 +314,10 @@ export async function listQuestionSummaries(
         isFollowing: followedQuestionIds.has(q.id),
         groupId: q.groupId,
         groupName: q.group?.name ?? null,
+        groupInviteCode: q.group?.inviteCode ?? null,
+        type: q.type,
+        optionA: q.optionA,
+        optionB: q.optionB,
       };
     }),
   );
@@ -336,7 +379,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
     const questions = (await prisma.question.findMany({
       where: { authorId },
-      include: { author: true, group: { select: { name: true } } },
+      include: { author: true, group: { select: { name: true, inviteCode: true } } },
       orderBy: { createdAt: "desc" },
       take: 200,
     })) as QuestionWithAuthor[];
@@ -368,6 +411,10 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
           rejectionReason: q.rejectionReason,
           groupId: q.groupId,
           groupName: q.group?.name ?? null,
+          groupInviteCode: q.group?.inviteCode ?? null,
+          type: q.type,
+          optionA: q.optionA,
+          optionB: q.optionB,
         };
       }),
     );
@@ -388,7 +435,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     let question = (await prisma.question.findUnique({
       where: { id },
-      include: { author: true, group: { select: { name: true } } },
+      include: { author: true, group: { select: { name: true, inviteCode: true } } },
     })) as QuestionWithAuthor | null;
 
     if (!question) return reply.code(404).send({ error: "Question not found" });
@@ -402,7 +449,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       await closeQuestionIfExpired(id);
       question = (await prisma.question.findUniqueOrThrow({
         where: { id },
-        include: { author: true, group: { select: { name: true } } },
+        include: { author: true, group: { select: { name: true, inviteCode: true } } },
       })) as QuestionWithAuthor;
     }
 
@@ -477,6 +524,9 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         closesAt: new Date(body.closesAt),
         authorId,
         groupId: body.groupId,
+        type: body.type,
+        optionA: body.type === "AB" ? body.optionA : null,
+        optionB: body.type === "AB" ? body.optionB : null,
         status: trusted ? "OPEN" : "PENDING",
       },
     });
@@ -528,7 +578,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
     const question = (await prisma.question.findUnique({
       where: { id },
-      include: { author: true, group: { select: { name: true } } },
+      include: { author: true, group: { select: { name: true, inviteCode: true } } },
     })) as QuestionWithAuthor | null;
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
@@ -552,9 +602,14 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     // content. Admins can still fix typos.
     const changesWording =
       (body.title !== undefined && body.title !== question.title) ||
-      (body.description !== undefined && body.description !== question.description);
+      (body.description !== undefined && body.description !== question.description) ||
+      (body.optionA !== undefined && body.optionA !== question.optionA) ||
+      (body.optionB !== undefined && body.optionB !== question.optionB);
+    if (question.type !== "AB" && (body.optionA !== undefined || body.optionB !== undefined)) {
+      return reply.code(400).send({ error: "Options are only for A/B questions" });
+    }
     if (totalVotes > 0 && changesWording && role !== "ADMIN") {
-      return reply.code(400).send({ error: "Title and description are locked once a question has votes" });
+      return reply.code(400).send({ error: "Title, description and options are locked once a question has votes" });
     }
 
     const updated = (await prisma.question.update({
@@ -563,10 +618,12 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
         ...(body.category !== undefined ? { category: body.category } : {}),
+        ...(body.optionA !== undefined ? { optionA: body.optionA } : {}),
+        ...(body.optionB !== undefined ? { optionB: body.optionB } : {}),
         ...(body.resolutionCriteria !== undefined ? { resolutionCriteria: body.resolutionCriteria } : {}),
         ...(body.closesAt !== undefined ? { closesAt: new Date(body.closesAt) } : {}),
       },
-      include: { author: true, group: { select: { name: true } } },
+      include: { author: true, group: { select: { name: true, inviteCode: true } } },
     })) as QuestionWithAuthor;
 
     return buildDetailDto(updated, userId);
@@ -678,8 +735,9 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     // own lock on the same row to flip status and freeze FinalPrediction.
     // Whichever side gets the lock first wins outright — there's no window
     // where a vote can commit after the snapshot was already taken.
+    let myVote: MyVote;
     try {
-      await prisma.$transaction(async (tx) => {
+      myVote = await prisma.$transaction(async (tx) => {
         await lockQuestionForUpdate(tx, id);
         const current = await tx.question.findUniqueOrThrow({ where: { id } });
         if (current.status !== "OPEN") {
@@ -691,11 +749,17 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
         const existingVote = await tx.vote.findUnique({ where: { questionId_userId: { questionId: id, userId } } });
 
-        await tx.vote.upsert({
+        const hotTake = body.hotTake === undefined ? undefined : body.hotTake || null;
+        const saved = await tx.vote.upsert({
           where: { questionId_userId: { questionId: id, userId } },
-          create: { questionId: id, userId, direction: body.direction, confidence: body.confidence },
-          update: { direction: body.direction, confidence: body.confidence },
+          create: { questionId: id, userId, direction: body.direction, confidence: body.confidence, hotTake: hotTake ?? null },
+          update: {
+            direction: body.direction,
+            confidence: body.confidence,
+            ...(hotTake !== undefined ? { hotTake } : {}),
+          },
         });
+        if (hotTake !== undefined) await syncHotTakeComment(tx, id, userId, hotTake);
 
         // Append-only trail of every actual change — resubmitting the same
         // direction/confidence isn't a "mind change," so it doesn't get a new
@@ -714,6 +778,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
             },
           });
         }
+        return { direction: saved.direction, confidence: saved.confidence, hotTake: saved.hotTake };
       });
     } catch (err) {
       if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
@@ -730,7 +795,8 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       snapshot,
     });
 
-    return reply.send({ aggregate });
+    const commentCount = await prisma.comment.count({ where: { questionId: id, deletedAt: null } });
+    return reply.send({ aggregate, myVote, commentCount });
   });
 
   app.post("/questions/:id/rating", { preHandler: app.authenticate }, async (request, reply) => {
@@ -813,7 +879,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     }
 
     emitQuestionResolved(app.io, { questionId: id, resolution: body.resolution, resolvedAt: resolvedAt.toISOString() });
-    await notifyResolution(id, "QUESTION_RESOLVED", question.title, body.resolution);
+    await notifyResolution(id, "QUESTION_RESOLVED", question, body.resolution);
 
     return reply.send({ id, status: "RESOLVED", resolution: body.resolution });
   });

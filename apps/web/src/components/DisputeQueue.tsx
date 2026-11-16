@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { DisputeDTO, Resolution } from "@predictor/shared";
+import { outcomeLabel, type DisputeDTO, type Resolution } from "@predictor/shared";
 
 const RESOLUTION_OPTIONS: Resolution[] = ["YES", "NO"];
 
@@ -60,7 +60,7 @@ export function DisputeQueue({ load, uphold, dismiss }: DisputeQueueProps) {
               {d.questionTitle}
             </Link>
             <p className="muted-text">
-              Current resolution: {d.currentResolution} · disputed by {d.raisedBy.displayName}
+              Current resolution: {d.currentResolution ? outcomeLabel(d.outcomes, d.currentResolution) : "—"} · disputed by {d.raisedBy.displayName}
             </p>
             <p>{d.reason}</p>
             {upholdingId === d.id ? (
@@ -70,7 +70,7 @@ export function DisputeQueue({ load, uphold, dismiss }: DisputeQueueProps) {
                   <select value={upholdResolution} onChange={(e) => setUpholdResolution(e.target.value as Resolution)}>
                     {RESOLUTION_OPTIONS.map((r) => (
                       <option key={r} value={r}>
-                        {r}
+                        {outcomeLabel(d.outcomes, r)}
                       </option>
                     ))}
                   </select>

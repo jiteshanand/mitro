@@ -47,6 +47,27 @@ describe("createQuestionSchema (lifecycle/deadline shape)", () => {
     expect(createQuestionSchema.safeParse(base).success).toBe(true);
   });
 
+  it("defaults the type to YES_NO", () => {
+    const result = createQuestionSchema.safeParse(base);
+    expect(result.success && result.data.type).toBe("YES_NO");
+  });
+
+  it("accepts an A/B question with two distinct options", () => {
+    expect(createQuestionSchema.safeParse({ ...base, type: "AB", optionA: "India", optionB: "Australia" }).success).toBe(true);
+  });
+
+  it("rejects an A/B question missing an option", () => {
+    expect(createQuestionSchema.safeParse({ ...base, type: "AB", optionA: "India" }).success).toBe(false);
+  });
+
+  it("rejects an A/B question whose options match (case-insensitively)", () => {
+    expect(createQuestionSchema.safeParse({ ...base, type: "AB", optionA: "India", optionB: " india " }).success).toBe(false);
+  });
+
+  it("rejects options on a Yes/No question", () => {
+    expect(createQuestionSchema.safeParse({ ...base, optionA: "India", optionB: "Australia" }).success).toBe(false);
+  });
+
   it("rejects a closesAt that isn't a valid ISO datetime", () => {
     expect(createQuestionSchema.safeParse({ ...base, closesAt: "tomorrow" }).success).toBe(false);
   });

@@ -8,7 +8,7 @@ import {
   ReferenceLine,
   Tooltip,
 } from "recharts";
-import type { AggregateSnapshotDTO } from "@predictor/shared";
+import { outcomeLabel, type AggregateSnapshotDTO, type QuestionOutcomes } from "@predictor/shared";
 
 export type TrendRange = "1h" | "24h" | "7d" | "all";
 
@@ -16,6 +16,7 @@ interface TrendChartProps {
   snapshots: AggregateSnapshotDTO[];
   range: TrendRange;
   onRangeChange: (range: TrendRange) => void;
+  outcomes: QuestionOutcomes;
 }
 
 interface TrendPoint extends AggregateSnapshotDTO {
@@ -48,18 +49,26 @@ function formatPointTimestamp(ts: string): string {
   return `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
-function TrendTooltip({ active, payload }: { active?: boolean; payload?: Array<{ payload: TrendPoint }> }) {
+function TrendTooltip({
+  active,
+  payload,
+  labels,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload: TrendPoint }>;
+  labels: { yes: string; no: string };
+}) {
   if (!active || !payload?.length) return null;
   const point = payload[0].payload;
   return (
     <div className="trend-tooltip">
       <div className="trend-tooltip__row">
         <span className="trend-tooltip__dot" style={{ background: YES_COLOR }} />
-        Yes <strong>{point.yesWeightedPct.toFixed(1)}%</strong>
+        {labels.yes} <strong>{point.yesWeightedPct.toFixed(1)}%</strong>
       </div>
       <div className="trend-tooltip__row">
         <span className="trend-tooltip__dot" style={{ background: NO_COLOR }} />
-        No <strong>{point.noWeightedPct.toFixed(1)}%</strong>
+        {labels.no} <strong>{point.noWeightedPct.toFixed(1)}%</strong>
       </div>
       <div className="trend-tooltip__meta">
         {point.totalVotes} vote{point.totalVotes === 1 ? "" : "s"} · {formatPointTimestamp(point.timestamp)}
@@ -89,7 +98,14 @@ function makeEndLabel(color: string, name: string, lastIndex: number) {
   };
 }
 
-export function TrendChart({ snapshots, range, onRangeChange }: TrendChartProps) {
+/** The end-of-line callout only has ~48px of right margin. */
+function shortLabel(label: string): string {
+  return label.length > 7 ? `${label.slice(0, 6)}…` : label;
+}
+
+export function TrendChart({ snapshots, range, onRangeChange, outcomes }: TrendChartProps) {
+  const labels = { yes: outcomeLabel(outcomes, "YES"), no: outcomeLabel(outcomes, "NO") };
+  const abClass = outcomes.type === "AB" ? " is-ab" : "";
   const rangeTabs = (
     <div className="sort-tabs">
       {RANGE_OPTIONS.map((opt) => (
@@ -107,14 +123,14 @@ export function TrendChart({ snapshots, range, onRangeChange }: TrendChartProps)
 
   if (snapshots.length < 2) {
     return (
-      <div className="trend-chart">
+      <div className={`trend-chart${abClass}`}>
         <div className="trend-chart__header">
           <div className="trend-chart__legend">
             <span className="trend-chart__legend-item">
-              <span className="trend-chart__legend-dot" style={{ background: YES_COLOR }} /> Yes
+              <span className="trend-chart__legend-dot" style={{ background: YES_COLOR }} /> {labels.yes}
             </span>
             <span className="trend-chart__legend-item">
-              <span className="trend-chart__legend-dot" style={{ background: NO_COLOR }} /> No
+              <span className="trend-chart__legend-dot" style={{ background: NO_COLOR }} /> {labels.no}
             </span>
           </div>
           {rangeTabs}
@@ -132,14 +148,14 @@ export function TrendChart({ snapshots, range, onRangeChange }: TrendChartProps)
   const lastIndex = data.length - 1;
 
   return (
-    <div className="trend-chart">
+    <div className={`trend-chart${abClass}`}>
       <div className="trend-chart__header">
         <div className="trend-chart__legend">
           <span className="trend-chart__legend-item">
-            <span className="trend-chart__legend-dot" style={{ background: YES_COLOR }} /> Yes
+            <span className="trend-chart__legend-dot" style={{ background: YES_COLOR }} /> {labels.yes}
           </span>
           <span className="trend-chart__legend-item">
-            <span className="trend-chart__legend-dot" style={{ background: NO_COLOR }} /> No
+            <span className="trend-chart__legend-dot" style={{ background: NO_COLOR }} /> {labels.no}
           </span>
         </div>
         {rangeTabs}
@@ -165,28 +181,28 @@ export function TrendChart({ snapshots, range, onRangeChange }: TrendChartProps)
             width={36}
           />
           <ReferenceLine y={50} stroke="var(--baseline)" strokeDasharray="4 4" />
-          <Tooltip content={<TrendTooltip />} cursor={{ stroke: "var(--baseline)", strokeWidth: 1 }} />
+          <Tooltip content={<TrendTooltip labels={labels} />} cursor={{ stroke: "var(--baseline)", strokeWidth: 1 }} />
           <Line
             type="monotone"
             dataKey="yesWeightedPct"
-            name="Yes"
+            name={labels.yes}
             stroke={YES_COLOR}
             strokeWidth={2}
             dot={false}
             activeDot={{ r: 4, fill: YES_COLOR }}
             isAnimationActive={false}
-            label={makeEndLabel(YES_COLOR, "Yes", lastIndex)}
+            label={makeEndLabel(YES_COLOR, shortLabel(labels.yes), lastIndex)}
           />
           <Line
             type="monotone"
             dataKey="noWeightedPct"
-            name="No"
+            name={labels.no}
             stroke={NO_COLOR}
             strokeWidth={2}
             dot={false}
             activeDot={{ r: 4, fill: NO_COLOR }}
             isAnimationActive={false}
-            label={makeEndLabel(NO_COLOR, "No", lastIndex)}
+            label={makeEndLabel(NO_COLOR, shortLabel(labels.no), lastIndex)}
           />
         </LineChart>
       </ResponsiveContainer>

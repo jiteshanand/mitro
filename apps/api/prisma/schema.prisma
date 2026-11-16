@@ -27,6 +27,12 @@ enum VoteDirection {
   NO
 }
 
+// AB questions store directions/resolutions as YES (= optionA) / NO (= optionB).
+enum QuestionType {
+  YES_NO
+  AB
+}
+
 enum Resolution {
   YES
   NO
@@ -188,6 +194,9 @@ model Question {
   groupId             String?
   group               Group?         @relation(fields: [groupId], references: [id], onDelete: Cascade)
   title               String
+  type                QuestionType   @default(YES_NO)
+  optionA             String?
+  optionB             String?
   description         String
   resolutionCriteria  String
   category            String
@@ -255,6 +264,9 @@ model Vote {
   user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   direction   VoteDirection
   confidence  Int
+  // Optional one-liner cast alongside the vote. Mirrored publicly (to anyone
+  // who can see the question) as the voter's Comment with isHotTake = true.
+  hotTake     String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -366,6 +378,9 @@ model Comment {
   userId     String
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   body       String
+  // The discussion-thread copy of a voter's Vote.hotTake — at most one live
+  // one per voter per question, kept in sync by the vote endpoint.
+  isHotTake  Boolean   @default(false)
   createdAt  DateTime  @default(now())
   deletedAt  DateTime?
 

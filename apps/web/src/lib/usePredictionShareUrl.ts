@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
-import { getPredictionShareUrl } from "./apiBase.js";
+import { getPredictionCardImageUrl, getPredictionShareUrl } from "./apiBase.js";
 import { useAuth } from "./AuthContext.js";
 
-/** The signed, public link to the viewer's own prediction card on one
- * question — null until it loads, or if the viewer hasn't predicted. */
-export function usePredictionShareUrl(questionId: string): string | null {
+export interface PredictionShare {
+  /** The signed public link — unfurls into the card on WhatsApp/X/etc. */
+  url: string;
+  /** The card image itself. */
+  imageUrl: string;
+}
+
+/** The viewer's own prediction card on one question — null until it loads,
+ * or if the viewer hasn't predicted. */
+export function usePredictionShare(questionId: string): PredictionShare | null {
   const { user } = useAuth();
   const [signature, setSignature] = useState<string | null>(null);
 
@@ -22,5 +29,12 @@ export function usePredictionShareUrl(questionId: string): string | null {
   }, [questionId, user]);
 
   if (!user || !signature) return null;
-  return getPredictionShareUrl(questionId, user.id, signature, user.referralCode);
+  return {
+    url: getPredictionShareUrl(questionId, user.id, signature, user.referralCode),
+    imageUrl: getPredictionCardImageUrl(questionId, user.id, signature),
+  };
+}
+
+export function usePredictionShareUrl(questionId: string): string | null {
+  return usePredictionShare(questionId)?.url ?? null;
 }

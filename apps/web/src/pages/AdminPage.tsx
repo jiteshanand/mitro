@@ -156,7 +156,7 @@ function MiniQuestionRow({ q }: { q: QuestionSummaryDTO }) {
         {q.title}
       </p>
       <div className="question-card__row" style={{ marginTop: 0 }}>
-        <YesNoBadges yesWeightedPct={q.aggregate.yesWeightedPct} />
+        <YesNoBadges yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} />
         <span className="muted-text">
           {q.aggregate.totalVotes} vote{q.aggregate.totalVotes === 1 ? "" : "s"}
         </span>

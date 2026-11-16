@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import type { ChallengeComparisonDTO, ChallengePreviewDTO, VoteDirection } from "@predictor/shared";
+import { outcomeLabel, type ChallengeComparisonDTO, type ChallengePreviewDTO, type CastVoteInput } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { VoteWidget } from "../components/VoteWidget.js";
@@ -27,11 +27,11 @@ export function ChallengePage() {
 
   useEffect(load, [code]);
 
-  const handleVote = async (direction: VoteDirection, confidence: number) => {
+  const handleVote = async (input: CastVoteInput) => {
     if (!code || !preview) return;
     setSubmitting(true);
     try {
-      await api.castVote(preview.questionId, { direction, confidence });
+      await api.castVote(preview.questionId, input);
       await api.acceptChallenge(code);
       load();
     } catch (err) {
@@ -61,7 +61,7 @@ export function ChallengePage() {
           {preview.challengerDisplayName} thinks <Link to={`/questions/${preview.questionId}`}>"{preview.questionTitle}"</Link>
         </h2>
         <p className="muted-text" style={{ marginTop: 0 }}>
-          They predicted <strong>{preview.challengerVote.direction}</strong> at{" "}
+          They predicted <strong>{outcomeLabel(preview.outcomes, preview.challengerVote.direction)}</strong> at{" "}
           <strong>{preview.challengerVote.confidence}%</strong> confidence. Do you agree?
         </p>
 
@@ -86,13 +86,13 @@ export function ChallengePage() {
 
         {user && preview.myVote && (
           <p className="muted-text">
-            You already predicted <strong>{preview.myVote.direction}</strong> at {preview.myVote.confidence}%.
+            You already predicted <strong>{outcomeLabel(preview.outcomes, preview.myVote.direction)}</strong> at {preview.myVote.confidence}%.
           </p>
         )}
 
         {user && !preview.myVote && canRespond && !declined && preview.myStatus !== "DECLINED" && (
           <div style={{ maxWidth: 360, margin: "0 auto" }}>
-            <VoteWidget disabled={submitting} onSubmit={handleVote} />
+            <VoteWidget outcomes={preview.outcomes} disabled={submitting} onSubmit={handleVote} />
             <button type="button" className="btn btn--ghost" style={{ marginTop: 8 }} onClick={handleDecline}>
               Not interested
             </button>
@@ -120,7 +120,7 @@ export function ChallengePage() {
               <tr>
                 <td>{comparison.challenger.displayName} (challenger)</td>
                 <td>
-                  {comparison.challenger.direction} {comparison.challenger.confidence}%
+                  {outcomeLabel(comparison.outcomes, comparison.challenger.direction)} {comparison.challenger.confidence}%
                 </td>
                 <td>—</td>
                 {comparison.resolution && (
@@ -131,7 +131,7 @@ export function ChallengePage() {
                 <tr key={p.displayName}>
                   <td>{p.displayName}</td>
                   <td>
-                    {p.direction} {p.confidence}%
+                    {p.direction ? outcomeLabel(comparison.outcomes, p.direction) : "—"} {p.confidence}%
                   </td>
                   <td>{p.agreesWithChallenger === null ? "—" : p.agreesWithChallenger ? "Agrees" : "Disagrees"}</td>
                   {comparison.resolution && <td>{p.correct === null ? "Pending" : p.correct ? "✅" : "❌"}</td>}

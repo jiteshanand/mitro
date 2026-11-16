@@ -7,5 +7,6 @@ build/
 *.log
 *.tsbuildinfo
 .DS_Store
+.tmp/
 apps/api/prisma/dev.db
 apps/api/generated/

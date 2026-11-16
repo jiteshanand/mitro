@@ -3,16 +3,18 @@ import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { getChallengeShareUrl } from "../lib/apiBase.js";
 import { ShareMenu } from "./ShareMenu.js";
+import { outcomeLabel, type QuestionOutcomes } from "@predictor/shared";
 
 interface ChallengeButtonProps {
   questionId: string;
   title: string;
   myVote: { direction: "YES" | "NO"; confidence: number } | null;
+  outcomes: QuestionOutcomes;
 }
 
 /** Only shows once the user has voted — a challenge needs the challenger's
  * own prediction to frame "do you agree with me?" around. */
-export function ChallengeButton({ questionId, title, myVote }: ChallengeButtonProps) {
+export function ChallengeButton({ questionId, title, myVote, outcomes }: ChallengeButtonProps) {
   const { user } = useAuth();
   const [inviteCode, setInviteCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +38,7 @@ export function ChallengeButton({ questionId, title, myVote }: ChallengeButtonPr
 
   if (inviteCode) {
     const url = getChallengeShareUrl(inviteCode, user.referralCode);
-    const summary = `I think ${myVote.direction} at ${myVote.confidence}% — do you agree?`;
+    const summary = `I think ${outcomeLabel(outcomes, myVote.direction)} at ${myVote.confidence}% — do you agree?`;
     return <ShareMenu url={url} title={title} summary={summary} label="Share challenge" />;
   }
 

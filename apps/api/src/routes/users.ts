@@ -81,6 +81,16 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
       ).map((row) => [row.questionId, row._count._all]),
     );
 
+    // Latest score version per question (a dispute correction supersedes the original).
+    const scoreByQuestion = new Map<string, number>();
+    for (const row of await prisma.predictionScore.findMany({
+      where: { userId },
+      orderBy: { version: "asc" },
+      select: { questionId: true, score: true },
+    })) {
+      scoreByQuestion.set(row.questionId, row.score);
+    }
+
     const entries: PredictionHistoryEntryDTO[] = votes.map((v) => {
       const q = v.question;
       let result: PredictionResult;
@@ -95,6 +105,7 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
       return {
         questionId: q.id,
         title: q.title,
+        outcomes: { type: q.type, optionA: q.optionA, optionB: q.optionB },
         category: q.category,
         groupId: q.groupId,
         groupName: q.group?.name ?? null,
@@ -104,6 +115,8 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
         firstCastAt: v.createdAt.toISOString(),
         lastUpdatedAt: v.updatedAt.toISOString(),
         changeCount: Math.max(0, (changeCounts.get(q.id) ?? 1) - 1),
+        hotTake: v.hotTake,
+        score: result === "CORRECT" || result === "INCORRECT" ? (scoreByQuestion.get(q.id) ?? null) : null,
         resolution: q.resolution,
         resolutionNote: q.resolutionNote,
         resolutionSourceUrl: q.resolutionSourceUrl,

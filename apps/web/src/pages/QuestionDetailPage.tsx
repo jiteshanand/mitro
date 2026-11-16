@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import type { AggregateSnapshotDTO, QuestionDetailDTO, VoteDirection } from "@predictor/shared";
+import {
+  consensusSummary,
+  outcomeLabel,
+  type AggregateSnapshotDTO,
+  type QuestionDetailDTO,
+  type CastVoteInput,
+} from "@predictor/shared";
 import { api, getAccessToken } from "../lib/api.js";
 import { getSocket } from "../lib/socket.js";
 import { useAuth } from "../lib/AuthContext.js";
@@ -31,6 +37,7 @@ export function QuestionDetailPage() {
   const { user } = useAuth();
   const [question, setQuestion] = useState<QuestionDetailDTO | null>(null);
   const [snapshots, setSnapshots] = useState<AggregateSnapshotDTO[]>([]);
+  const [commentsVersion, setCommentsVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -97,11 +104,12 @@ export function QuestionDetailPage() {
     };
   }, [id, questionLoaded]);
 
-  const handleVote = async (direction: VoteDirection, confidence: number) => {
+  const handleVote = async (input: CastVoteInput) => {
     if (!id) return;
-    await api.castVote(id, { direction, confidence });
+    await api.castVote(id, input);
     const refreshed = await api.getQuestion(id);
     setQuestion(refreshed);
+    setCommentsVersion((v) => v + 1);
   };
 
   const handleResolve = async (resolution: "YES" | "NO") => {
@@ -188,9 +196,9 @@ export function QuestionDetailPage() {
           <span className="muted-text">{formatCloses(question.closesAt)}</span>
         </div>
         <h2 style={{ marginBottom: 12 }}>{question.title}</h2>
-        <ConsensusGauge yesWeightedPct={question.aggregate.yesWeightedPct} />
+        <ConsensusGauge yesWeightedPct={question.aggregate.yesWeightedPct} outcomes={question} />
         <div className="question-card__row">
-          <YesNoBadges yesWeightedPct={question.aggregate.yesWeightedPct} />
+          <YesNoBadges yesWeightedPct={question.aggregate.yesWeightedPct} outcomes={question} />
           <span className="muted-text">
             {question.aggregate.totalVotes} vote{question.aggregate.totalVotes === 1 ? "" : "s"}
           </span>
@@ -219,6 +227,13 @@ export function QuestionDetailPage() {
   const canSelfResolve = Boolean(question.groupId) && (isAuthor || question.viewerIsGroupOwner) && resolvableStatus;
   const isOwnerOrAdmin = isAuthor || user?.role === "ADMIN";
   const canEdit = isOwnerOrAdmin && EDITABLE_STATUSES.has(question.status);
+  const voidHint =
+    question.type === "AB" ? (
+      <p className="muted-text" style={{ marginBottom: 0 }}>
+        Neither option happened (e.g. a draw or abandoned match)? Use <strong>Withdraw</strong> at the top instead
+        — it voids every prediction, so nobody's rating changes.
+      </p>
+    ) : null;
   const canWithdraw = (isOwnerOrAdmin || question.viewerIsGroupOwner) && WITHDRAWABLE_STATUSES.has(question.status);
   const wasEdited = new Date(question.updatedAt).getTime() - new Date(question.createdAt).getTime() > 2000;
 
@@ -235,11 +250,16 @@ export function QuestionDetailPage() {
           </div>
           <div className="question-card__actions">
             <StarRating readOnly avgRating={question.quality.avgRating} count={question.quality.ratingCount} />
-            {!editing && !question.groupId && (
+            {!editing && (!question.groupId || question.groupInviteCode) && (
               <ShareButton
                 questionId={question.id}
                 title={question.title}
-                summary={`${question.aggregate.yesWeightedPct.toFixed(0)}% say Yes · ${question.aggregate.totalVotes} votes`}
+                summary={`${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`}
+                groupInvite={
+                  question.groupId && question.groupInviteCode
+                    ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }
+                    : null
+                }
               />
             )}
             {user && !editing && (
@@ -316,15 +336,15 @@ export function QuestionDetailPage() {
             <p style={{ color: "var(--muted)", fontSize: 13 }}>
               <strong>Resolves by:</strong> {question.resolutionCriteria}
             </p>
-            <ConsensusGauge yesWeightedPct={question.aggregate.yesWeightedPct} />
+            <ConsensusGauge yesWeightedPct={question.aggregate.yesWeightedPct} outcomes={question} />
             <div className="question-card__row">
-              <YesNoBadges yesWeightedPct={question.aggregate.yesWeightedPct} />
+              <YesNoBadges yesWeightedPct={question.aggregate.yesWeightedPct} outcomes={question} />
               <span className="muted-text">
                 {question.aggregate.totalVotes} vote{question.aggregate.totalVotes === 1 ? "" : "s"} · asked by{" "}
                 {question.author.displayName}
               </span>
             </div>
-            <TrendChart snapshots={snapshots} range={range} onRangeChange={setRange} />
+            <TrendChart snapshots={snapshots} range={range} onRangeChange={setRange} outcomes={question} />
           </>
         )}
       </div>
@@ -334,15 +354,17 @@ export function QuestionDetailPage() {
           questionId={question.id}
           title={question.title}
           myVote={question.myVote}
+          outcomes={question}
           resolution={question.resolution}
           outcome={question.outcome}
+          score={question.myScore}
           shareable={!question.groupId}
         />
       )}
 
       {question.status === "RESOLVED" && (
         <div className="card">
-          <strong>Resolved: {question.resolution}</strong>
+          <strong>Resolved: {question.resolution && outcomeLabel(question, question.resolution)}</strong>
           {question.resolutionNote && <p style={{ color: "var(--text-secondary)" }}>{question.resolutionNote}</p>}
           {question.resolutionSourceUrl && (
             <p>
@@ -402,20 +424,23 @@ export function QuestionDetailPage() {
             <h3 style={{ margin: 0 }}>Your vote</h3>
             {question.myVote && !question.groupId && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <ChallengeButton questionId={question.id} title={question.title} myVote={question.myVote} />
+                <ChallengeButton questionId={question.id} title={question.title} myVote={question.myVote} outcomes={question} />
                 <SharePredictionButton
                   questionId={question.id}
                   title={question.title}
                   direction={question.myVote.direction}
                   confidence={question.myVote.confidence}
                   resolution={question.resolution}
+                  outcomes={question}
                 />
               </div>
             )}
           </div>
           <VoteWidget
+            outcomes={question}
             initialDirection={question.myVote?.direction ?? null}
             initialConfidence={question.myVote?.confidence ?? 60}
+            initialHotTake={question.myVote?.hotTake}
             onSubmit={handleVote}
           />
         </div>
@@ -425,18 +450,19 @@ export function QuestionDetailPage() {
           <div className="question-card__row" style={{ marginTop: 0 }}>
             <h3 style={{ margin: 0 }}>Your prediction</h3>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <ChallengeButton questionId={question.id} title={question.title} myVote={question.myVote} />
+              <ChallengeButton questionId={question.id} title={question.title} myVote={question.myVote} outcomes={question} />
               <SharePredictionButton
                 questionId={question.id}
                 title={question.title}
                 direction={question.myVote.direction}
                 confidence={question.myVote.confidence}
                 resolution={question.resolution}
+                outcomes={question}
               />
             </div>
           </div>
           <p className="muted-text" style={{ marginTop: -4 }}>
-            You predicted <strong>{question.myVote.direction}</strong> at {question.myVote.confidence}% confidence.
+            You predicted <strong>{outcomeLabel(question, question.myVote.direction)}</strong> at {question.myVote.confidence}% confidence.
           </p>
         </div>
       )}
@@ -491,16 +517,17 @@ export function QuestionDetailPage() {
               onClick={() => handleResolveOwn("YES")}
               disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
             >
-              Resolve YES
+              Resolve: {outcomeLabel(question, "YES")}
             </button>
             <button
               className="btn btn--ghost"
               onClick={() => handleResolveOwn("NO")}
               disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
             >
-              Resolve NO
+              Resolve: {outcomeLabel(question, "NO")}
             </button>
           </div>
+          {voidHint}
         </div>
       )}
 
@@ -535,16 +562,17 @@ export function QuestionDetailPage() {
               onClick={() => handleResolve("YES")}
               disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
             >
-              Resolve YES
+              Resolve: {outcomeLabel(question, "YES")}
             </button>
             <button
               className="btn btn--ghost"
               onClick={() => handleResolve("NO")}
               disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
             >
-              Resolve NO
+              Resolve: {outcomeLabel(question, "NO")}
             </button>
           </div>
+          {voidHint}
         </div>
       )}
 
@@ -555,6 +583,8 @@ export function QuestionDetailPage() {
           questionId={question.id}
           allowReports={!question.groupId}
           canModerate={question.viewerIsGroupOwner}
+          outcomes={question}
+          reloadKey={commentsVersion}
         />
       </div>
     </div>

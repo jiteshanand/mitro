@@ -1,5 +1,5 @@
 const VOTING_STEPS = [
-  "Pick Yes or No, then set how confident you are (50–100%).",
+  "Pick a side — Yes or No, or one of two options — then set how confident you are (50–100%).",
   "Your confidence is weighted into the question's live consensus score.",
   "You can change your vote any time before the question closes.",
 ];
@@ -7,7 +7,7 @@ const VOTING_STEPS = [
 const RESOLUTION_POINTS = [
   "Every question states its resolution criteria up front — read it before voting.",
   "New questions sit in a moderation queue until an admin approves them — unless you've earned trusted-asker status (see below), in which case they go live immediately. Questions asked inside a private group skip moderation entirely and go live for the group straight away.",
-  "After the close date, an admin resolves the question Yes or No against that stated criteria (private group questions are resolved by the asker or the group owner).",
+  "After the close date, an admin resolves the question against that stated criteria (private group questions are resolved by the asker or the group owner).",
   "Voters whose confidence matched the outcome build a higher accuracy score over time.",
 ];
 

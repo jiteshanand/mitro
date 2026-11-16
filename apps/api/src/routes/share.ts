@@ -1,9 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../lib/prisma.js";
-import { env } from "../lib/env.js";
+import { publicUrls } from "../lib/publicUrls.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
-import { renderShareCardPng, renderPredictionCardPng } from "../lib/shareCard.js";
+import { renderShareCardPng, renderPredictionCardPng, renderGroupInviteCardPng } from "../lib/shareCard.js";
+import { getGroupInvitePreview } from "./groups.js";
 import { isValidPredictionShareSignature, predictionShareSignature } from "../lib/shareSignature.js";
+import { isScoredStatus } from "../lib/forecastStats.js";
+import { consensusSummary, outcomeLabel } from "@predictor/shared";
 
 function escapeHtml(s: string): string {
   return s
@@ -27,6 +30,15 @@ async function trackReferralClick(ref: unknown): Promise<void> {
   await prisma.user.updateMany({ where: { referralCode: ref }, data: { referralClickCount: { increment: 1 } } }).catch(() => {});
 }
 
+async function latestScore(questionId: string, userId: string): Promise<number | null> {
+  const row = await prisma.predictionScore.findFirst({
+    where: { questionId, userId },
+    orderBy: { version: "desc" },
+    select: { score: true },
+  });
+  return row?.score ?? null;
+}
+
 export async function shareRoutes(app: FastifyInstance): Promise<void> {
   // A crawler-friendly redirector: social platforms (X, WhatsApp, Facebook,
   // etc.) fetch this URL and read the OG/Twitter meta tags below; a real
@@ -44,7 +56,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const { ref } = request.query as { ref?: string };
     const question = await prisma.question.findUnique({
       where: { id },
-      select: { title: true, groupId: true, closesAt: true },
+      select: { title: true, groupId: true, closesAt: true, type: true, optionA: true, optionB: true },
     });
     // Group questions are private — this route is unauthenticated (crawlers
     // can't log in), so there's no way to check membership here. Treat them
@@ -56,14 +68,14 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const aggregate = await getCachedAggregate(id);
     const title = escapeHtml(question.title);
     const description = escapeHtml(
-      `${aggregate.yesWeightedPct.toFixed(0)}% say Yes · ${aggregate.totalVotes} vote${aggregate.totalVotes === 1 ? "" : "s"} · closes ${formatCloseDate(question.closesAt)} · Mitro`,
+      `${consensusSummary(question, aggregate.yesWeightedPct)} · ${aggregate.totalVotes} vote${aggregate.totalVotes === 1 ? "" : "s"} · closes ${formatCloseDate(question.closesAt)} · Mitro`,
     );
-    const shareUrl = escapeHtml(`${env.apiPublicUrl}/share/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
+    const shareUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
     // The ref rides along into the SPA so the frontend can remember it
     // (localStorage) in case this visitor signs up later in the session,
     // rather than only the instant they click through.
-    const targetUrl = `${env.publicWebUrl}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
-    const imageUrl = escapeHtml(`${env.apiPublicUrl}/share/questions/${id}/image.png`);
+    const targetUrl = `${publicUrls(request).web}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
+    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}/image.png`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -91,6 +103,67 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     return reply.type("text/html").send(html);
   });
 
+  // A group question shared by a member. Knowing the invite code is what
+  // grants entry to the group, so the preview may show the group name and
+  // question title — but nothing more (no consensus, no voters).
+  app.get("/share/groups/:code/questions/:id", async (request, reply) => {
+    const { code, id } = request.params as { code: string; id: string };
+    const { ref } = request.query as { ref?: string };
+    const preview = await getGroupInvitePreview(code, id);
+    if (!preview) return reply.code(404).type("text/plain").send("Invite link is invalid or has expired");
+
+    await trackReferralClick(ref);
+
+    const refQuery = ref ? `&ref=${encodeURIComponent(ref)}` : "";
+    const pageTitle = escapeHtml(preview.question ? preview.question.title : `Join ${preview.name} on Mitro`);
+    const description = escapeHtml(
+      `You're invited to the private group “${preview.name}” on Mitro (${preview.memberCount} member${preview.memberCount === 1 ? "" : "s"}). Join to make your call.`,
+    );
+    const shareUrl = escapeHtml(`${publicUrls(request).api}/share/groups/${code}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
+    const targetUrl = `${publicUrls(request).web}/groups/join/${code}?q=${encodeURIComponent(id)}${refQuery}`;
+    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/groups/${code}/questions/${id}/image.png`);
+
+    const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>${pageTitle}</title>
+    <meta property="og:title" content="${pageTitle}" />
+    <meta property="og:description" content="${description}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="${shareUrl}" />
+    <meta property="og:image" content="${imageUrl}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${pageTitle}" />
+    <meta name="twitter:description" content="${description}" />
+    <meta name="twitter:image" content="${imageUrl}" />
+    <script>location.replace(${JSON.stringify(targetUrl)});</script>
+  </head>
+  <body>
+    <p>Redirecting to <a href="${escapeHtml(targetUrl)}">${pageTitle}</a>…</p>
+  </body>
+</html>`;
+
+    return reply.type("text/html").send(html);
+  });
+
+  app.get("/share/groups/:code/questions/:id/image.png", async (request, reply) => {
+    const { code, id } = request.params as { code: string; id: string };
+    const preview = await getGroupInvitePreview(code, id);
+    if (!preview || !preview.question) return reply.code(404).type("text/plain").send("Invite link is invalid or has expired");
+
+    const png = renderGroupInviteCardPng({
+      groupName: preview.name,
+      title: preview.question.title,
+      memberCount: preview.memberCount,
+      totalVotes: preview.question.totalVotes,
+    });
+    reply.header("Cache-Control", "public, max-age=300");
+    return reply.type("image/png").send(png);
+  });
+
   // A static-looking image URL (not JSON) so it can be dropped straight into
   // og:image/twitter:image — crawlers fetch this directly, no HTML involved.
   // Short-lived cache since the consensus % keeps changing as votes come in.
@@ -98,7 +171,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const question = await prisma.question.findUnique({
       where: { id },
-      select: { title: true, category: true, groupId: true, closesAt: true },
+      select: { title: true, category: true, groupId: true, closesAt: true, type: true, optionA: true, optionB: true },
     });
     if (!question || question.groupId) return reply.code(404).type("text/plain").send("Question not found");
 
@@ -109,6 +182,9 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
       yesWeightedPct: aggregate.yesWeightedPct,
       totalVotes: aggregate.totalVotes,
       closesAt: formatCloseDate(question.closesAt),
+      yesLabel: outcomeLabel(question, "YES"),
+      noLabel: outcomeLabel(question, "NO"),
+      neutral: question.type === "AB",
     });
 
     reply.header("Cache-Control", "public, max-age=300");
@@ -128,27 +204,30 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     if (!isValidPredictionShareSignature(id, userId, s)) return reply.code(404).type("text/plain").send("Prediction not found");
 
     const [question, vote] = await Promise.all([
-      prisma.question.findUnique({ where: { id }, select: { title: true, groupId: true, status: true, resolution: true } }),
+      prisma.question.findUnique({ where: { id }, select: { title: true, groupId: true, status: true, resolution: true, type: true, optionA: true, optionB: true } }),
       prisma.vote.findUnique({ where: { questionId_userId: { questionId: id, userId } } }),
     ]);
     if (!question || question.groupId || !vote) return reply.code(404).type("text/plain").send("Prediction not found");
 
     await trackReferralClick(ref);
 
-    const resolved = question.status === "RESOLVED" && question.resolution;
+    const resolved = isScoredStatus(question.status) && Boolean(question.resolution);
     const correct = resolved ? vote.direction === question.resolution : null;
+    const score = resolved ? await latestScore(id, userId) : null;
 
     const title = escapeHtml(question.title);
     const headline = resolved
-      ? `I predicted ${vote.direction} (${vote.confidence}%) — ${correct ? "✅ Correct" : "❌ Incorrect"}`
-      : `I predicted ${vote.direction} at ${vote.confidence}% confidence`;
-    const description = escapeHtml(`${headline} on Mitro`);
+      ? `I predicted ${outcomeLabel(question, vote.direction)} (${vote.confidence}%) — ${correct ? "✅ Called it" : "❌ Missed it"}${
+          score !== null ? `, scored ${Math.round(score)}/100` : ""
+        }`
+      : `I predicted ${outcomeLabel(question, vote.direction)} at ${vote.confidence}% confidence`;
+    const description = escapeHtml(`${headline} on Mitro${vote.hotTake ? `. Hot take: “${vote.hotTake}”` : ""}`);
     const sig = encodeURIComponent(s!);
     const shareUrl = escapeHtml(
-      `${env.apiPublicUrl}/share/questions/${id}/vote/${userId}?s=${sig}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`,
+      `${publicUrls(request).api}/share/questions/${id}/vote/${userId}?s=${sig}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`,
     );
-    const targetUrl = `${env.publicWebUrl}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
-    const imageUrl = escapeHtml(`${env.apiPublicUrl}/share/questions/${id}/vote/${userId}/image.png?s=${sig}`);
+    const targetUrl = `${publicUrls(request).web}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
+    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}/vote/${userId}/image.png?s=${sig}`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -184,23 +263,28 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const [question, vote] = await Promise.all([
       prisma.question.findUnique({
         where: { id },
-        select: { title: true, category: true, groupId: true, status: true, resolution: true },
+        select: { title: true, category: true, groupId: true, status: true, resolution: true, type: true, optionA: true, optionB: true },
       }),
       prisma.vote.findUnique({ where: { questionId_userId: { questionId: id, userId } } }),
     ]);
     if (!question || question.groupId || !vote) return reply.code(404).type("text/plain").send("Prediction not found");
 
-    const resolved = question.status === "RESOLVED" && Boolean(question.resolution);
+    const resolved = isScoredStatus(question.status) && Boolean(question.resolution);
     const correct = resolved ? vote.direction === question.resolution : null;
+    const score = resolved ? await latestScore(id, userId) : null;
 
     const png = renderPredictionCardPng({
       title: question.title,
       category: question.category,
       direction: vote.direction,
+      directionLabel: question.type === "AB" ? outcomeLabel(question, vote.direction) : vote.direction,
+      neutral: question.type === "AB",
       confidence: vote.confidence,
       predictedAt: formatCloseDate(vote.createdAt),
       resolved,
       correct,
+      score,
+      hotTake: vote.hotTake,
     });
 
     reply.header("Cache-Control", "public, max-age=300");
@@ -223,17 +307,17 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const { ref } = request.query as { ref?: string };
     const challenge = await prisma.challenge.findUnique({
       where: { inviteCode: code },
-      include: { question: { select: { title: true, groupId: true } }, challenger: { select: { displayName: true } } },
+      include: { question: { select: { title: true, groupId: true, type: true, optionA: true, optionB: true } }, challenger: { select: { displayName: true } } },
     });
     if (!challenge || challenge.question.groupId) return reply.code(404).type("text/plain").send("Challenge not found");
 
     await trackReferralClick(ref);
 
     const title = escapeHtml(`${challenge.challenger.displayName} challenges you!`);
-    const description = escapeHtml(`"${challenge.question.title}" — do you agree? Predict Yes or No on Mitro.`);
-    const shareUrl = escapeHtml(`${env.apiPublicUrl}/share/challenges/${code}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
-    const targetUrl = `${env.publicWebUrl}/challenges/${code}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
-    const imageUrl = escapeHtml(`${env.apiPublicUrl}/share/questions/${challenge.questionId}/image.png`);
+    const description = escapeHtml(`"${challenge.question.title}" — do you agree? Predict ${outcomeLabel(challenge.question, "YES")} or ${outcomeLabel(challenge.question, "NO")} on Mitro.`);
+    const shareUrl = escapeHtml(`${publicUrls(request).api}/share/challenges/${code}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
+    const targetUrl = `${publicUrls(request).web}/challenges/${code}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
+    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${challenge.questionId}/image.png`);
 
     const html = `<!doctype html>
 <html lang="en">

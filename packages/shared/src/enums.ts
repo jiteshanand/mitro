@@ -15,6 +15,15 @@ export const VoteDirection = {
 } as const;
 export type VoteDirection = (typeof VoteDirection)[keyof typeof VoteDirection];
 
+// AB questions reuse YES/NO everywhere a direction or resolution is stored:
+// YES means Option A, NO means Option B. Only the labels differ, so voting,
+// consensus, scoring and challenges work identically for both types.
+export const QuestionType = {
+  YES_NO: "YES_NO",
+  AB: "AB",
+} as const;
+export type QuestionType = (typeof QuestionType)[keyof typeof QuestionType];
+
 export const Resolution = {
   YES: "YES",
   NO: "NO",

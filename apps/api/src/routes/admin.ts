@@ -129,7 +129,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       resolvedAt: resolvedAt.toISOString(),
     });
 
-    await notifyResolution(id, "QUESTION_RESOLVED", question.title, body.resolution);
+    await notifyResolution(id, "QUESTION_RESOLVED", question, body.resolution);
 
     return reply.send({ id, status: "RESOLVED", resolution: body.resolution });
   });
@@ -278,6 +278,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         isFollowing: false,
         groupId: q.groupId,
         groupName: null,
+        groupInviteCode: null,
+        type: q.type,
+        optionA: q.optionA,
+        optionB: q.optionB,
       };
     }
 

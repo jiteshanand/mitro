@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import type { QuestionSummaryDTO, VoteDirection } from "@predictor/shared";
+import type { QuestionSummaryDTO, CastVoteInput } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { StarRating } from "../components/StarRating.js";
@@ -54,11 +54,9 @@ export function AllQuestionsPage() {
       .finally(() => setLoading(false));
   }, [search, category, sort]);
 
-  const handleVote = async (questionId: string, direction: VoteDirection, confidence: number) => {
-    const { aggregate } = await api.castVote(questionId, { direction, confidence });
-    setQuestions((prev) =>
-      prev.map((q) => (q.id === questionId ? { ...q, aggregate, myVote: { direction, confidence } } : q)),
-    );
+  const handleVote = async (questionId: string, input: CastVoteInput) => {
+    const { aggregate, myVote, commentCount } = await api.castVote(questionId, input);
+    setQuestions((prev) => prev.map((q) => (q.id === questionId ? { ...q, aggregate, myVote, commentCount } : q)));
   };
 
   return (
@@ -145,7 +143,7 @@ export function AllQuestionsPage() {
               question={q}
               loggedIn={Boolean(user)}
               canVote={Boolean(user)}
-              onVote={(direction, confidence) => handleVote(q.id, direction, confidence)}
+              onVote={(input) => handleVote(q.id, input)}
             />
           ))}
         </div>
@@ -165,7 +163,7 @@ export function AllQuestionsPage() {
                   <p className="question-card__title">{q.title}</p>
                 </Link>
 
-                <ConsensusGauge yesWeightedPct={q.aggregate.yesWeightedPct} />
+                <ConsensusGauge yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} />
 
                 <div className="question-card__footer-stats">
                   <span className="muted-text">
@@ -185,7 +183,8 @@ export function AllQuestionsPage() {
                 {user ? (
                   <InlineVoteControl
                     myVote={q.myVote}
-                    onVote={(direction, confidence) => handleVote(q.id, direction, confidence)}
+                    outcomes={q}
+                    onVote={(input) => handleVote(q.id, input)}
                   />
                 ) : (
                   <p className="muted-text question-card__login-hint">Log in to vote</p>

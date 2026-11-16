@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { QuestionStatus, VoteDirection, Resolution, ReportTargetType } from "./enums.js";
+import { QuestionStatus, QuestionType, VoteDirection, Resolution, ReportTargetType } from "./enums.js";
 
 export const registerSchema = z.object({
   email: z.string().email(),
@@ -22,7 +22,22 @@ const questionFieldsSchema = z.object({
   category: z.string().min(2).max(40),
   closesAt: z.string().datetime(),
   groupId: z.string().uuid().optional(),
+  type: z.nativeEnum(QuestionType).default(QuestionType.YES_NO),
+  optionA: z.string().trim().min(1).max(40).optional(),
+  optionB: z.string().trim().min(1).max(40).optional(),
 });
+
+const optionsMatchType = (data: { type?: QuestionType; optionA?: string; optionB?: string }, ctx: z.RefinementCtx) => {
+  if (data.type === QuestionType.AB) {
+    if (!data.optionA) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Option A is required", path: ["optionA"] });
+    if (!data.optionB) ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Option B is required", path: ["optionB"] });
+    if (data.optionA && data.optionB && data.optionA.toLowerCase() === data.optionB.toLowerCase()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Options must be different", path: ["optionB"] });
+    }
+  } else if (data.optionA !== undefined || data.optionB !== undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Options are only for A/B questions", path: ["optionA"] });
+  }
+};
 
 // A valid ISO datetime isn't enough on its own — a closesAt in the past (or
 // right now) would create a question that's effectively already closed, just
@@ -38,10 +53,20 @@ const closesAtMustBeFuture = (data: { closesAt?: string }, ctx: z.RefinementCtx)
   }
 };
 
-export const createQuestionSchema = questionFieldsSchema.superRefine(closesAtMustBeFuture);
-export type CreateQuestionInput = z.infer<typeof createQuestionSchema>;
+export const createQuestionSchema = questionFieldsSchema.superRefine(closesAtMustBeFuture).superRefine(optionsMatchType);
+export type CreateQuestionInput = z.input<typeof createQuestionSchema>;
 
-export const updateQuestionSchema = questionFieldsSchema.partial().superRefine(closesAtMustBeFuture);
+// A question's type is fixed once created; option labels may still be edited
+// on AB questions (the route checks the stored type).
+export const updateQuestionSchema = questionFieldsSchema
+  .omit({ type: true })
+  .partial()
+  .superRefine(closesAtMustBeFuture)
+  .superRefine((data, ctx) => {
+    if (data.optionA && data.optionB && data.optionA.toLowerCase() === data.optionB.toLowerCase()) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Options must be different", path: ["optionB"] });
+    }
+  });
 export type UpdateQuestionInput = z.infer<typeof updateQuestionSchema>;
 
 export const castVoteSchema = z.object({
@@ -53,6 +78,8 @@ export const castVoteSchema = z.object({
   // also assumes this floor; a vote cast at 10 isn't a weak Yes, it's a
   // mislabeled No, and would otherwise skew the aggregate silently.
   confidence: z.number().int().min(50).max(100),
+  // Omitted = leave any existing hot take as-is; "" = remove it.
+  hotTake: z.string().trim().max(280).optional(),
 });
 export type CastVoteInput = z.infer<typeof castVoteSchema>;
 

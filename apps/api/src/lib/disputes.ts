@@ -23,13 +23,14 @@ function toPublic(u: { id: string; displayName: string; role: "USER" | "ADMIN"; 
 export async function listOpenDisputes(scope: DisputeScope): Promise<DisputeDTO[]> {
   const disputes = await prisma.dispute.findMany({
     where: { status: "OPEN", question: scopeWhere(scope) },
-    include: { raisedBy: true, question: { select: { title: true, resolution: true } } },
+    include: { raisedBy: true, question: { select: { title: true, resolution: true, type: true, optionA: true, optionB: true } } },
     orderBy: { createdAt: "asc" },
   });
   return disputes.map((d) => ({
     id: d.id,
     questionId: d.questionId,
     questionTitle: d.question.title,
+    outcomes: { type: d.question.type, optionA: d.question.optionA, optionB: d.question.optionB },
     raisedBy: toPublic(d.raisedBy),
     reason: d.reason,
     status: d.status,
@@ -98,7 +99,7 @@ export async function upholdDispute(
   });
 
   emitQuestionResolved(io, { questionId: dispute.questionId, resolution: body.resolution, resolvedAt: resolvedAt.toISOString() });
-  await notifyResolution(dispute.questionId, "DISPUTE_RESOLVED", dispute.question.title, body.resolution, true);
+  await notifyResolution(dispute.questionId, "DISPUTE_RESOLVED", dispute.question, body.resolution, true);
   return true;
 }
 

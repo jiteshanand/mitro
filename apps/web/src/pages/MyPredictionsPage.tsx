@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { PredictionHistoryEntryDTO, PredictionResult, VoteEventDTO } from "@predictor/shared";
+import {
+  outcomeLabel,
+  type PredictionHistoryEntryDTO,
+  type PredictionResult,
+  type QuestionOutcomes,
+  type VoteEventDTO,
+} from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { SharePredictionButton } from "../components/SharePredictionButton.js";
@@ -34,7 +40,7 @@ function resultBadge(result: PredictionResult): string {
   }
 }
 
-function PredictionTimeline({ questionId }: { questionId: string }) {
+function PredictionTimeline({ questionId, outcomes }: { questionId: string; outcomes: QuestionOutcomes }) {
   const [events, setEvents] = useState<VoteEventDTO[] | null>(null);
 
   useEffect(() => {
@@ -47,7 +53,7 @@ function PredictionTimeline({ questionId }: { questionId: string }) {
     <ul style={{ listStyle: "none", padding: 0, margin: "8px 0 0" }}>
       {events.map((e) => (
         <li key={e.id} style={{ padding: "4px 0", borderTop: "1px solid var(--border)" }}>
-          <strong>{e.direction}</strong> at {e.confidence}%{" "}
+          <strong>{outcomeLabel(outcomes, e.direction)}</strong> at {e.confidence}%{" "}
           <span className="muted-text">
             — {e.type === "CREATED" ? "first prediction" : "changed mind"} · {new Date(e.createdAt).toLocaleString()}
           </span>
@@ -168,13 +174,19 @@ export function MyPredictionsPage() {
             </Link>
             <div className="question-card__row" style={{ marginTop: 0 }}>
               <span>
-                Final prediction: <strong>{e.direction}</strong> at {e.confidence}%
+                Final prediction: <strong>{outcomeLabel(e.outcomes, e.direction)}</strong> at {e.confidence}%
+                {e.score !== null && (
+                  <>
+                    {" · "}score <strong>{Math.round(e.score)}</strong>/100
+                  </>
+                )}
               </span>
               <span className="muted-text">
                 First predicted {formatTimeAgo(e.firstCastAt)}
                 {e.changeCount > 0 && ` · changed mind ${e.changeCount} time${e.changeCount === 1 ? "" : "s"}`}
               </span>
             </div>
+            {e.hotTake && <p className="my-hot-take">🔥 “{e.hotTake}”</p>}
             {!e.groupId && (
               <SharePredictionButton
                 questionId={e.questionId}
@@ -182,6 +194,7 @@ export function MyPredictionsPage() {
                 direction={e.direction}
                 confidence={e.confidence}
                 resolution={e.resolution}
+                outcomes={e.outcomes}
                 compact
               />
             )}
@@ -206,7 +219,7 @@ export function MyPredictionsPage() {
             >
               {expandedId === e.questionId ? "Hide" : "Show"} prediction timeline
             </button>
-            {expandedId === e.questionId && <PredictionTimeline questionId={e.questionId} />}
+            {expandedId === e.questionId && <PredictionTimeline questionId={e.questionId} outcomes={e.outcomes} />}
           </div>
         ))}
       </div>

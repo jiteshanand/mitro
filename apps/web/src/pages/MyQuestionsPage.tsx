@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { MyQuestionDTO, QuestionStatus } from "@predictor/shared";
+import { outcomeLabel, type MyQuestionDTO, type QuestionStatus } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { YesNoBadges } from "../components/YesNoBadges.js";
@@ -24,7 +24,7 @@ function statusNote(q: MyQuestionDTO): string | null {
     return q.groupId
       ? "Voting has closed — you or the group owner can resolve it."
       : "Voting has closed — waiting on an admin to resolve it.";
-  if (q.status === "RESOLVED" && q.resolution) return `Resolved ${q.resolution}${q.resolutionNote ? ` — ${q.resolutionNote}` : ""}`;
+  if (q.status === "RESOLVED" && q.resolution) return `Resolved ${outcomeLabel(q, q.resolution)}${q.resolutionNote ? ` — ${q.resolutionNote}` : ""}`;
   if (q.status === "DISPUTED")
     return q.groupId
       ? "A member disputed this resolution — the group owner is reviewing it."
@@ -97,7 +97,7 @@ export function MyQuestionsPage() {
                 {q.title}
               </p>
               <div className="question-card__row" style={{ marginTop: 0 }}>
-                <YesNoBadges yesWeightedPct={q.aggregate.yesWeightedPct} />
+                <YesNoBadges yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} />
                 <span className="muted-text">
                   {q.aggregate.totalVotes} vote{q.aggregate.totalVotes === 1 ? "" : "s"} · 💬 {q.commentCount} ·{" "}
                   {formatCloses(q.closesAt)}

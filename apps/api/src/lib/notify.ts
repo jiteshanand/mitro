@@ -1,5 +1,5 @@
 import { prisma } from "./prisma.js";
-import type { NotificationType } from "@predictor/shared";
+import { outcomeLabel, type NotificationType, type QuestionOutcomes } from "@predictor/shared";
 
 export async function notifyQuestionFollowers(
   questionId: string,
@@ -24,10 +24,12 @@ export async function notifyQuestionFollowers(
 export async function notifyResolution(
   questionId: string,
   type: NotificationType,
-  title: string,
+  question: QuestionOutcomes & { title: string },
   resolution: "YES" | "NO",
   corrected = false,
 ): Promise<void> {
+  const { title } = question;
+  const label = (d: "YES" | "NO") => outcomeLabel(question, d);
   const [follows, predictions] = await Promise.all([
     prisma.questionFollow.findMany({ where: { questionId }, select: { userId: true } }),
     prisma.finalPrediction.findMany({ where: { questionId }, select: { userId: true, direction: true, confidence: true } }),
@@ -35,7 +37,7 @@ export async function notifyResolution(
 
   const correctCount = predictions.filter((p) => p.direction === resolution).length;
   const pctRight = predictions.length > 0 ? Math.round((100 * correctCount) / predictions.length) : 0;
-  const outcome = corrected ? `was corrected to ${resolution} after a dispute` : `resolved ${resolution}`;
+  const outcome = corrected ? `was corrected to ${label(resolution)} after a dispute` : `resolved ${label(resolution)}`;
 
   const voterIds = new Set(predictions.map((p) => p.userId));
   const data = predictions.map((p) => ({
@@ -44,8 +46,8 @@ export async function notifyResolution(
     type,
     message:
       p.direction === resolution
-        ? `🎯 You called it! "${title}" ${outcome} — you said ${p.direction} at ${p.confidence}%. Only ${pctRight}% got it right. Share your win!`
-        : `"${title}" ${outcome}. You said ${p.direction} at ${p.confidence}% — not this time. ${pctRight}% got it right.`,
+        ? `🎯 You called it! "${title}" ${outcome} — you said ${label(p.direction)} at ${p.confidence}%. Only ${pctRight}% got it right. Share your win!`
+        : `"${title}" ${outcome}. You said ${label(p.direction)} at ${p.confidence}% — not this time. ${pctRight}% got it right.`,
   }));
   for (const f of follows) {
     if (!voterIds.has(f.userId)) data.push({ userId: f.userId, questionId, type, message: `"${title}" ${outcome}.` });

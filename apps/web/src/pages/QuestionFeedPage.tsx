@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import type {
   QuestionSummaryDTO,
-  VoteDirection,
+  CastVoteInput,
   MyKarmaDTO,
   StreakDTO,
   AccuracyLeaderboardEntryDTO,
@@ -25,7 +25,7 @@ const PREVIEW_SORT_OPTIONS: { value: string; label: string }[] = [
 ];
 
 const STEPS = [
-  { n: 1, label: "Pick Yes or No" },
+  { n: 1, label: "Pick a side" },
   { n: 2, label: "Set your confidence" },
   { n: 3, label: "Earn accuracy" },
 ];
@@ -91,15 +91,11 @@ export function QuestionFeedPage() {
       .finally(() => setLoading(false));
   }, [previewSort, category, search]);
 
-  const applyVote = (questionId: string, direction: VoteDirection, confidence: number, aggregate: QuestionSummaryDTO["aggregate"]) => {
-    const patch = (q: QuestionSummaryDTO) => (q.id === questionId ? { ...q, aggregate, myVote: { direction, confidence } } : q);
+  const handleVote = async (questionId: string, input: CastVoteInput) => {
+    const { aggregate, myVote, commentCount } = await api.castVote(questionId, input);
+    const patch = (q: QuestionSummaryDTO) => (q.id === questionId ? { ...q, aggregate, myVote, commentCount } : q);
     setQuestions((prev) => prev.map(patch));
     setFeatured((prev) => (prev ? patch(prev) : prev));
-  };
-
-  const handleVote = async (questionId: string, direction: VoteDirection, confidence: number) => {
-    const { aggregate } = await api.castVote(questionId, { direction, confidence });
-    applyVote(questionId, direction, confidence, aggregate);
   };
 
   // Tied to login state, not to whether the sidebar's data has finished
@@ -136,7 +132,7 @@ export function QuestionFeedPage() {
               loggedIn={Boolean(user)}
               canVote={Boolean(user) && featured.status === "OPEN"}
               large
-              onVote={(direction, confidence) => handleVote(featured.id, direction, confidence)}
+              onVote={(input) => handleVote(featured.id, input)}
             />
           )}
         </div>
@@ -205,7 +201,7 @@ export function QuestionFeedPage() {
                 question={q}
                 loggedIn={Boolean(user)}
                 canVote={Boolean(user)}
-                onVote={(direction, confidence) => handleVote(q.id, direction, confidence)}
+                onVote={(input) => handleVote(q.id, input)}
               />
             ))}
           </div>

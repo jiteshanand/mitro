@@ -1,5 +1,6 @@
 import type {
   QuestionStatus,
+  QuestionType,
   VoteDirection,
   Resolution,
   UserRole,
@@ -9,6 +10,7 @@ import type {
   ReportStatus,
   ChallengeParticipantStatus,
 } from "./enums.js";
+import type { QuestionOutcomes } from "./outcomes.js";
 
 export interface PublicUser {
   id: string;
@@ -39,6 +41,7 @@ export interface QuestionQuality {
 export interface MyVote {
   direction: VoteDirection;
   confidence: number;
+  hotTake: string | null;
 }
 
 export interface QuestionSummaryDTO {
@@ -60,6 +63,12 @@ export interface QuestionSummaryDTO {
   isFollowing: boolean;
   groupId: string | null;
   groupName: string | null;
+  /** The group's invite code — sharing a group question doubles as an invite. */
+  groupInviteCode: string | null;
+  type: QuestionType;
+  /** Set only for AB questions: the labels for YES (A) and NO (B). */
+  optionA: string | null;
+  optionB: string | null;
 }
 
 export interface QuestionDetailDTO extends QuestionSummaryDTO {
@@ -76,6 +85,8 @@ export interface QuestionDetailDTO extends QuestionSummaryDTO {
   viewerIsGroupOwner: boolean;
   /** How many locked-in predictions matched the resolution — null until resolved. */
   outcome: { correctCount: number; totalCount: number } | null;
+  /** The viewer's resolution score (100 × (1 − Brier)) — null until resolved. */
+  myScore: number | null;
 }
 
 export interface MyQuestionDTO extends QuestionSummaryDTO {
@@ -89,6 +100,8 @@ export interface DisputeDTO {
   id: string;
   questionId: string;
   questionTitle: string;
+  /** How to label the stored YES/NO directions and resolution. */
+  outcomes: QuestionOutcomes;
   raisedBy: PublicUser;
   reason: string;
   status: DisputeStatus;
@@ -160,6 +173,8 @@ export interface VoteEventDTO {
 export interface PredictionHistoryEntryDTO {
   questionId: string;
   title: string;
+  /** How to label the stored YES/NO directions and resolution. */
+  outcomes: QuestionOutcomes;
   category: string;
   groupId: string | null;
   groupName: string | null;
@@ -169,6 +184,9 @@ export interface PredictionHistoryEntryDTO {
   firstCastAt: string;
   lastUpdatedAt: string;
   changeCount: number;
+  hotTake: string | null;
+  /** 100 × (1 − Brier) for this prediction — null until resolved. */
+  score: number | null;
   resolution: Resolution | null;
   resolutionNote: string | null;
   resolutionSourceUrl: string | null;
@@ -205,6 +223,8 @@ export interface ChallengeDTO {
 export interface ChallengePreviewDTO {
   questionId: string;
   questionTitle: string;
+  /** How to label the stored YES/NO directions and resolution. */
+  outcomes: QuestionOutcomes;
   questionCategory: string;
   questionStatus: QuestionStatus;
   closesAt: string;
@@ -228,6 +248,8 @@ export interface ChallengeParticipantEntryDTO {
 export interface ChallengeComparisonDTO {
   questionId: string;
   questionTitle: string;
+  /** How to label the stored YES/NO directions and resolution. */
+  outcomes: QuestionOutcomes;
   questionStatus: QuestionStatus;
   resolution: Resolution | null;
   challenger: {
@@ -273,6 +295,8 @@ export interface GroupDetailDTO extends GroupSummaryDTO {
 export interface GroupPreviewDTO {
   name: string;
   memberCount: number;
+  /** Set when the invite was shared from one of the group's questions. */
+  question: { id: string; title: string; totalVotes: number } | null;
 }
 
 export interface CommentDTO {
@@ -281,6 +305,8 @@ export interface CommentDTO {
   author: PublicUser;
   body: string;
   createdAt: string;
+  /** Set when this comment is the author's hot take — the pick it came with. */
+  hotTake: { direction: VoteDirection; confidence: number } | null;
 }
 
 export interface NotificationDTO {

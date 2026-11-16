@@ -1,8 +1,8 @@
 import { io, Socket } from "socket.io-client";
 import type { ClientToServerEvents, ServerToClientEvents } from "@predictor/shared";
-import { resolveApiBase } from "./apiBase.js";
+import { resolveSocketOrigin } from "./apiBase.js";
 
-const SOCKET_URL = resolveApiBase();
+const SOCKET_URL = resolveSocketOrigin();
 
 let socket: Socket<ServerToClientEvents, ClientToServerEvents> | null = null;
 

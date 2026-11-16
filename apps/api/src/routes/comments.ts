@@ -29,13 +29,28 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
       take: 500,
     });
 
-    const dtos: CommentDTO[] = comments.map((c) => ({
-      id: c.id,
-      questionId: c.questionId,
-      author: authorToPublic(c.user),
-      body: c.body,
-      createdAt: c.createdAt.toISOString(),
-    }));
+    // A hot take is shown with the pick it was cast alongside.
+    const hotTakeAuthorIds = comments.filter((c) => c.isHotTake).map((c) => c.userId);
+    const voteByUser = new Map(
+      (
+        await prisma.vote.findMany({
+          where: { questionId: id, userId: { in: hotTakeAuthorIds } },
+          select: { userId: true, direction: true, confidence: true },
+        })
+      ).map((v) => [v.userId, v]),
+    );
+
+    const dtos: CommentDTO[] = comments.map((c) => {
+      const vote = c.isHotTake ? voteByUser.get(c.userId) : undefined;
+      return {
+        id: c.id,
+        questionId: c.questionId,
+        author: authorToPublic(c.user),
+        body: c.body,
+        createdAt: c.createdAt.toISOString(),
+        hotTake: vote ? { direction: vote.direction, confidence: vote.confidence } : null,
+      };
+    });
     return dtos;
   });
 
@@ -61,6 +76,7 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
       author: authorToPublic(comment.user),
       body: comment.body,
       createdAt: comment.createdAt.toISOString(),
+      hotTake: null,
     };
     return reply.code(201).send(dto);
   });
@@ -80,6 +96,11 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
     if (!isOwner && !isAdmin && !isGroupOwner) return reply.code(403).send({ error: "Forbidden" });
 
     await prisma.comment.update({ where: { id: commentId }, data: { deletedAt: new Date() } });
+    // Removing a hot take from the discussion removes it everywhere — the
+    // voter's tile and their share card read Vote.hotTake.
+    if (comment.isHotTake) {
+      await prisma.vote.updateMany({ where: { questionId: comment.questionId, userId: comment.userId }, data: { hotTake: null } });
+    }
     return reply.code(204).send();
   });
 }

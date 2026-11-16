@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { CommentDTO } from "@predictor/shared";
+import { outcomeLabel, type CommentDTO, type QuestionOutcomes } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { formatTimeAgo } from "../lib/time.js";
@@ -10,9 +10,12 @@ interface CommentsSectionProps {
   allowReports?: boolean;
   /** The group owner can delete anyone's comment on their group's questions. */
   canModerate?: boolean;
+  /** Bump to refetch — e.g. after the viewer's vote added or edited their hot take. */
+  reloadKey?: number;
+  outcomes: QuestionOutcomes;
 }
 
-export function CommentsSection({ questionId, allowReports = true, canModerate = false }: CommentsSectionProps) {
+export function CommentsSection({ questionId, allowReports = true, canModerate = false, reloadKey = 0, outcomes }: CommentsSectionProps) {
   const { user } = useAuth();
   const [comments, setComments] = useState<CommentDTO[]>([]);
   const [body, setBody] = useState("");
@@ -27,7 +30,7 @@ export function CommentsSection({ questionId, allowReports = true, canModerate =
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load comments"));
   };
 
-  useEffect(load, [questionId]);
+  useEffect(load, [questionId, reloadKey]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -72,9 +75,14 @@ export function CommentsSection({ questionId, allowReports = true, canModerate =
         {comments.map((c) => {
           const canDelete = user && (user.id === c.author.id || user.role === "ADMIN" || canModerate);
           return (
-            <div key={c.id} className="comment">
+            <div key={c.id} className={`comment ${c.hotTake ? "comment--hot-take" : ""}`}>
               <div className="comment__meta">
                 <strong>{c.author.displayName}</strong>
+                {c.hotTake && (
+                  <span className={`hot-take-badge hot-take-badge--${c.hotTake.direction.toLowerCase()}${outcomes.type === "AB" ? " is-ab" : ""}`}>
+                    🔥 Hot take · {outcomeLabel(outcomes, c.hotTake.direction)} {c.hotTake.confidence}%
+                  </span>
+                )}
                 <span className="muted-text">{formatTimeAgo(c.createdAt)}</span>
                 {allowReports && user && !canDelete && !reportedIds.has(c.id) && (
                   <button className="comment__delete" onClick={() => handleReport(c.id)} aria-label="Report comment">

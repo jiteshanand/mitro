@@ -1,58 +1,92 @@
-import type { MyVote, Resolution } from "@predictor/shared";
-import { usePredictionShareUrl } from "../lib/usePredictionShareUrl.js";
+import { outcomeLabel, type MyVote, type QuestionOutcomes, type Resolution } from "@predictor/shared";
+import { usePredictionShare } from "../lib/usePredictionShareUrl.js";
 import { ShareMenu } from "./ShareMenu.js";
 
 interface CalledItBannerProps {
   questionId: string;
   title: string;
   myVote: MyVote;
+  outcomes: QuestionOutcomes;
   resolution: Resolution;
   outcome: { correctCount: number; totalCount: number } | null;
+  /** 100 × (1 − Brier) for the viewer's prediction. */
+  score: number | null;
   /** Private group questions have no public share card — they share a plain
    * link instead, which only the group's members can open. */
   shareable: boolean;
 }
 
-/** The resolution moment is the most shareable one in the app — a correct
- * call gets a celebration and a one-tap WhatsApp brag; a wrong one gets a
- * light-touch note instead of nothing. */
-export function CalledItBanner({ questionId, title, myVote, resolution, outcome, shareable }: CalledItBannerProps) {
-  const shareUrl = usePredictionShareUrl(questionId);
+/** The resolution moment is the most shareable one in the app — the viewer
+ * gets their result, score, and hot take back as a card they can post. A
+ * correct call gets the celebration and a one-tap WhatsApp brag; a wrong one
+ * stays low-key but can still be shared (owning a bad take is half the fun). */
+export function CalledItBanner({ questionId, title, myVote, outcomes, resolution, outcome, score, shareable }: CalledItBannerProps) {
+  const share = usePredictionShare(questionId);
   const correct = myVote.direction === resolution;
+  const pick = outcomeLabel(outcomes, myVote.direction);
   const pctRight = outcome && outcome.totalCount > 0 ? Math.round((100 * outcome.correctCount) / outcome.totalCount) : null;
-  const crowdLine =
-    pctRight === null ? null : correct ? `Only ${pctRight}% of predictors got this right.` : `${pctRight}% of predictors got this right.`;
+  const beatTheCrowd = correct && pctRight !== null && pctRight < 50;
+  const crowdLine = pctRight === null ? null : `${beatTheCrowd ? "Only " : ""}${pctRight}% of predictors got this right.`;
+  const roundedScore = score === null ? null : Math.round(score);
 
-  if (!correct) {
-    return (
-      <div className="card called-it called-it--miss">
-        <strong>Not this time</strong>
-        <p>
-          You said {myVote.direction} at {myVote.confidence}% and it resolved {resolution}.{crowdLine ? ` ${crowdLine}` : ""}
-        </p>
-      </div>
-    );
-  }
-
-  const brag = `🎯 I called it on Mitro! I predicted ${myVote.direction} at ${myVote.confidence}%${
-    pctRight !== null ? ` — only ${pctRight}% got it right` : ""
-  }.`;
-  const linkToShare = shareable ? shareUrl : `${window.location.origin}/questions/${questionId}`;
-  const whatsappUrl = linkToShare ? `https://wa.me/?text=${encodeURIComponent(`${brag}\n"${title}"\n${linkToShare}`)}` : null;
+  const message = correct
+    ? `🎯 I called it on Mitro! I predicted ${pick} at ${myVote.confidence}%${
+        beatTheCrowd ? ` — only ${pctRight}% got it right` : ""
+      }${roundedScore !== null ? `. Score: ${roundedScore}/100` : ""}.`
+    : `I predicted ${pick} at ${myVote.confidence}% on Mitro and got it wrong${
+        roundedScore !== null ? ` (score ${roundedScore}/100)` : ""
+      }. Can you do better?`;
+  const shareText = myVote.hotTake ? `${message}\nMy hot take: “${myVote.hotTake}”` : message;
+  const linkToShare = shareable ? share?.url : `${window.location.origin}/questions/${questionId}`;
+  const whatsappUrl = linkToShare ? `https://wa.me/?text=${encodeURIComponent(`${shareText}\n"${title}"\n${linkToShare}`)}` : null;
 
   return (
-    <div className="card called-it called-it--win">
-      <div className="called-it__headline">🎯 You called it!</div>
-      <p>
-        You said <strong>{myVote.direction}</strong> at {myVote.confidence}% and it resolved {resolution}.
-        {crowdLine ? ` ${crowdLine}` : ""}
-      </p>
+    <div className={`card called-it ${correct ? "called-it--win" : "called-it--miss"}`}>
+      <div className="called-it__top">
+        <div>
+          {correct ? <div className="called-it__headline">🎯 You called it!</div> : <strong>Not this time</strong>}
+          <p>
+            You said <strong>{pick}</strong> at {myVote.confidence}% and it resolved {outcomeLabel(outcomes, resolution)}.
+            {crowdLine ? ` ${crowdLine}` : ""}
+          </p>
+        </div>
+        {roundedScore !== null && (
+          <div className="called-it__score" title="100 × (1 − Brier score) — higher is better">
+            <span className="called-it__score-value">{roundedScore}</span>
+            <span className="called-it__score-label">score / 100</span>
+          </div>
+        )}
+      </div>
+
+      {myVote.hotTake && (
+        <blockquote className="called-it__hot-take">
+          <span className="called-it__hot-take-label">🔥 Your hot take</span>“{myVote.hotTake}”
+        </blockquote>
+      )}
+
+      {shareable && share && (
+        <a href={share.imageUrl} target="_blank" rel="noreferrer" className="called-it__card-preview">
+          <img src={share.imageUrl} alt="Your shareable prediction card" loading="lazy" />
+        </a>
+      )}
+
       {whatsappUrl && (
         <div className="called-it__actions">
-          <a className="btn called-it__whatsapp" href={whatsappUrl} target="_blank" rel="noreferrer">
-            {shareable ? "Share on WhatsApp" : "Brag in the group chat"}
+          <a
+            className={correct ? "btn called-it__whatsapp" : "btn btn--ghost"}
+            href={whatsappUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {shareable
+              ? correct
+                ? "Share on WhatsApp"
+                : "Share my card anyway"
+              : correct
+                ? "Brag in the group chat"
+                : "Own it in the group chat"}
           </a>
-          {shareable && shareUrl && <ShareMenu url={shareUrl} title={title} summary={brag} label="More ways to share" />}
+          {shareable && share && <ShareMenu url={share.url} title={title} summary={shareText} label="More ways to share" />}
         </div>
       )}
     </div>
