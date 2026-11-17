@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { HowItWorksCard } from "../components/HowItWorksCard.js";
 
 export function AboutPage() {
@@ -22,6 +23,10 @@ export function AboutPage() {
       </div>
 
       <HowItWorksCard />
+
+      <p className="muted-text" style={{ textAlign: "center", fontSize: 13 }}>
+        <Link to="/privacy">Privacy Policy</Link> · <Link to="/terms">Terms of Service</Link>
+      </p>
     </div>
   );
 }

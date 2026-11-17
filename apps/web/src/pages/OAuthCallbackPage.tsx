@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api.js";
-import { useAuth } from "../lib/AuthContext.js";
+import { takeRememberedReturnTo, useFinishSignIn } from "../lib/useFinishSignIn.js";
 
 export function OAuthCallbackPage() {
-  const { completeOAuth } = useAuth();
+  const finishSignIn = useFinishSignIn();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
@@ -22,16 +22,13 @@ export function OAuthCallbackPage() {
 
     api
       .exchangeOAuthCode(code)
-      .then((res) => {
-        completeOAuth(res);
-        navigate("/", { replace: true });
-      })
+      .then((res) => finishSignIn(res, takeRememberedReturnTo()))
       .catch((err) => setError(err instanceof Error ? err.message : "Sign-in failed"));
-  }, [searchParams, completeOAuth, navigate]);
+  }, [searchParams, finishSignIn]);
 
   if (error) {
     return (
-      <div className="card" style={{ maxWidth: 360, margin: "40px auto", textAlign: "center" }}>
+      <div className="card auth-card" style={{ textAlign: "center" }}>
         <p className="error-text">{error}</p>
         <button className="btn" onClick={() => navigate("/login", { replace: true })}>
           Back to log in
@@ -41,7 +38,7 @@ export function OAuthCallbackPage() {
   }
 
   return (
-    <div className="card" style={{ maxWidth: 360, margin: "40px auto", textAlign: "center" }}>
+    <div className="card auth-card" style={{ textAlign: "center" }}>
       <p>Signing you in…</p>
     </div>
   );

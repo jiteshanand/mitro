@@ -4,6 +4,7 @@ import type { MyKarmaDTO, StreakDTO, ForecastStatsDTO, ReferralStatsDTO } from "
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { creatorBadges, forecastBadgeLabels } from "../lib/badges.js";
+import { AccountSettings } from "../components/AccountSettings.js";
 
 const MIN_QUESTIONS_FOR_CREATOR_BOARD = 3;
 const MIN_RESOLVED_VOTES_FOR_MAIN_BOARD = 20;
@@ -157,6 +158,8 @@ export function ProfilePage() {
           </div>
         </div>
       )}
+
+      <AccountSettings />
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
         <button className="btn" onClick={handleShare}>

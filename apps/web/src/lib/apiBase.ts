@@ -62,8 +62,9 @@ export function getChallengeShareUrl(inviteCode: string, ref?: string | null): s
 
 /** A full-page navigation to the API's OAuth initiator — not a fetch, since
  * the browser itself needs to follow the redirect chain to Google/X and back. */
-export function getOAuthStartUrl(provider: "google" | "x"): string {
-  return `${resolveApiBase()}/auth/${provider}`;
+export function getOAuthStartUrl(provider: "google", linkTicket?: string): string {
+  const base = `${resolveApiBase()}/auth/${provider}`;
+  return linkTicket ? `${base}?link=${encodeURIComponent(linkTicket)}` : base;
 }
 
 const REFERRAL_STORAGE_KEY = "predictor.referredByCode";

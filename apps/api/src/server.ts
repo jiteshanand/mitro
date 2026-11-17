@@ -15,7 +15,10 @@ import { userRoutes } from "./routes/users.js";
 import { shareRoutes } from "./routes/share.js";
 import { groupRoutes } from "./routes/groups.js";
 import { challengeRoutes } from "./routes/challenges.js";
+import { accountRoutes } from "./routes/account.js";
 import { createSocketServer } from "./ws/socket.js";
+import { clientIp } from "./lib/clientIp.js";
+import { enforce } from "./lib/rateLimit.js";
 
 async function main() {
   const app = Fastify({ logger: true });
@@ -37,9 +40,24 @@ async function main() {
   app.decorate("io", io);
 
   await app.register(cors, { origin: env.corsOrigins });
+
+  // Broad per-IP ceiling on everything; auth routes add their own tighter limits.
+  app.addHook("onRequest", async (request, reply) => {
+    if (request.method === "OPTIONS" || request.url === "/health") return;
+    const ip = clientIp(request);
+    const write = request.method !== "GET" && request.method !== "HEAD";
+    const rule = write
+      ? { key: `global:write:${ip}`, limit: 120, windowSeconds: 60 }
+      : { key: `global:read:${ip}`, limit: 600, windowSeconds: 60 };
+    if (!(await enforce(reply, [rule], "You're doing that too fast. Please slow down and try again shortly."))) {
+      return reply;
+    }
+  });
+
   await registerAuth(app);
   await app.register(authRoutes);
   await app.register(oauthRoutes);
+  await app.register(accountRoutes);
   await app.register(questionRoutes);
   await app.register(adminRoutes);
   await app.register(leaderboardRoutes);

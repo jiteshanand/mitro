@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { QuestionSummaryDTO, AdminAnalyticsDTO, ReportDTO } from "@predictor/shared";
+import { Link } from "react-router-dom";
+import type { QuestionSummaryDTO, AdminAnalyticsDTO, ReportDTO, SuspiciousSignupDTO } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";
 import { YesNoBadges } from "../components/YesNoBadges.js";
@@ -261,8 +262,66 @@ function AnalyticsTab() {
   );
 }
 
+const RISK_FLAG_LABELS: Record<string, string> = {
+  ip_burst: "Several signups from one network",
+  email_alias: "Email uses a +alias",
+  odd_name: "Random-looking name",
+};
+
+function SignupsTab() {
+  const [rows, setRows] = useState<SuspiciousSignupDTO[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.listSuspiciousSignups().then(setRows).catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
+  }, []);
+
+  if (error) return <p className="error-text">{error}</p>;
+  if (!rows) return <p className="muted-text">Loading…</p>;
+  if (rows.length === 0) return <p className="muted-text">No suspicious signups. 🎉</p>;
+
+  return (
+    <div className="card">
+      <p className="muted-text" style={{ marginTop: 0 }}>
+        Accounts whose signup tripped an abuse signal. Nothing is blocked automatically; this is for review.
+      </p>
+      <div style={{ overflowX: "auto" }}>
+        <table className="leaderboard-table">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Signals</th>
+              <th>Network</th>
+              <th>Activity</th>
+              <th>Joined</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((u) => (
+              <tr key={u.id}>
+                <td>
+                  <Link to={`/u/${u.id}`}>{u.displayName}</Link>
+                  <div className="muted-text" style={{ fontSize: 12 }}>
+                    {u.email} {u.emailVerified ? "✓" : "(unverified)"}
+                  </div>
+                </td>
+                <td>{u.riskFlags.map((f) => RISK_FLAG_LABELS[f] ?? f).join(", ")}</td>
+                <td className="muted-text">{u.signupIp ?? "–"}</td>
+                <td className="muted-text">
+                  {u.voteCount} votes · {u.questionCount} questions
+                </td>
+                <td className="muted-text">{new Date(u.createdAt).toLocaleDateString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export function AdminPage() {
-  const [tab, setTab] = useState<"moderation" | "disputes" | "reports" | "analytics">("moderation");
+  const [tab, setTab] = useState<"moderation" | "disputes" | "reports" | "analytics" | "signups">("moderation");
 
   return (
     <div>
@@ -280,11 +339,15 @@ export function AdminPage() {
         <button className={tab === "analytics" ? "is-active" : ""} onClick={() => setTab("analytics")}>
           Analytics
         </button>
+        <button className={tab === "signups" ? "is-active" : ""} onClick={() => setTab("signups")}>
+          Signups
+        </button>
       </div>
       {tab === "moderation" && <ModerationTab />}
       {tab === "disputes" && <DisputesTab />}
       {tab === "reports" && <ReportsTab />}
       {tab === "analytics" && <AnalyticsTab />}
+      {tab === "signups" && <SignupsTab />}
     </div>
   );
 }

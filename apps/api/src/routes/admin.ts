@@ -9,6 +9,7 @@ import {
   type PublicUser,
   type QuestionSummaryDTO,
   type ReportDTO,
+  type SuspiciousSignupDTO,
 } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
 import { emitQuestionResolved } from "../ws/socket.js";
@@ -224,6 +225,35 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       data: { status: "ACTIONED", reviewedAt: new Date(), reviewedById: adminId },
     });
     return reply.send({ id, status: "ACTIONED" });
+  });
+
+  app.get("/admin/signups/suspicious", guards, async (): Promise<SuspiciousSignupDTO[]> => {
+    const users = await prisma.user.findMany({
+      where: { riskFlags: { isEmpty: false } },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        email: true,
+        displayName: true,
+        createdAt: true,
+        emailVerifiedAt: true,
+        signupIp: true,
+        riskFlags: true,
+        _count: { select: { votes: true, questions: true } },
+      },
+    });
+    return users.map((u) => ({
+      id: u.id,
+      email: u.email,
+      displayName: u.displayName,
+      createdAt: u.createdAt.toISOString(),
+      emailVerified: Boolean(u.emailVerifiedAt),
+      signupIp: u.signupIp,
+      riskFlags: u.riskFlags,
+      voteCount: u._count.votes,
+      questionCount: u._count.questions,
+    }));
   });
 
   app.get("/admin/analytics", guards, async () => {

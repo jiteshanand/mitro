@@ -1,19 +1,91 @@
 import { z } from "zod";
 import { QuestionStatus, QuestionType, VoteDirection, Resolution, ReportTargetType } from "./enums.js";
 
+const emailField = z.string().trim().toLowerCase().pipe(z.string().email().max(254));
+const passwordField = z.string().min(8, "Password must be at least 8 characters").max(128);
+const displayNameField = z.string().trim().min(2).max(40);
+const codeField = z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code");
+
 export const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8).max(128),
-  displayName: z.string().min(2).max(40),
+  email: emailField,
+  password: passwordField,
+  displayName: displayNameField,
   referredByCode: z.string().optional(),
+  turnstileToken: z.string().optional(),
+  // Honeypot: a field real users never see. Anything in it marks the request as a bot.
+  website: z.string().optional(),
 });
-export type RegisterInput = z.infer<typeof registerSchema>;
+export type RegisterInput = z.input<typeof registerSchema>;
 
 export const loginSchema = z.object({
-  email: z.string().email(),
+  email: emailField,
   password: z.string().min(1),
 });
-export type LoginInput = z.infer<typeof loginSchema>;
+export type LoginInput = z.input<typeof loginSchema>;
+
+export const verifyEmailSchema = z.object({ email: emailField, code: codeField });
+export type VerifyEmailInput = z.input<typeof verifyEmailSchema>;
+
+export const emailOnlySchema = z.object({ email: emailField, turnstileToken: z.string().optional() });
+export type EmailOnlyInput = z.input<typeof emailOnlySchema>;
+
+export const resetPasswordSchema = z.object({ email: emailField, code: codeField, password: passwordField });
+export type ResetPasswordInput = z.input<typeof resetPasswordSchema>;
+
+export const INTEREST_OPTIONS = [
+  "Cricket",
+  "Sports",
+  "Politics",
+  "Business",
+  "Finance",
+  "Tech",
+  "Bollywood",
+  "Entertainment",
+  "Science",
+  "Health",
+  "Education",
+  "Environment",
+  "Weather",
+  "Law",
+  "World",
+  "College",
+] as const;
+
+export const LANGUAGE_OPTIONS = [
+  "English",
+  "Hindi",
+  "Bengali",
+  "Marathi",
+  "Telugu",
+  "Tamil",
+  "Gujarati",
+  "Urdu",
+  "Kannada",
+  "Malayalam",
+  "Odia",
+  "Punjabi",
+  "Assamese",
+] as const;
+
+export const MIN_RECOMMENDED_INTERESTS = 3;
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((s) => (s === "" ? null : s))
+    .nullable()
+    .optional();
+
+export const onboardingSchema = z.object({
+  displayName: displayNameField,
+  preferredLanguage: optionalText(40),
+  country: optionalText(60),
+  region: optionalText(80),
+  interests: z.array(z.enum(INTEREST_OPTIONS)).max(INTEREST_OPTIONS.length).default([]),
+});
+export type OnboardingInput = z.input<typeof onboardingSchema>;
 
 const questionFieldsSchema = z.object({
   title: z.string().min(10).max(200),

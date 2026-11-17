@@ -1,50 +1,96 @@
 import { useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "../lib/AuthContext.js";
-import { OAuthButtons } from "../components/OAuthButtons.js";
+import { Link, useSearchParams } from "react-router-dom";
+import { api, ApiError } from "../lib/api.js";
+import { useAuthConfig } from "../lib/useAuthConfig.js";
+import { useFinishSignIn, useReturnTo } from "../lib/useFinishSignIn.js";
+import { GoogleSignInButton } from "../components/OAuthButtons.js";
+import { VerifyEmailStep } from "../components/VerifyEmailStep.js";
 
 export function LoginPage() {
-  const { login } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const config = useAuthConfig();
+  const finishSignIn = useFinishSignIn();
+  const returnTo = useReturnTo();
+  const [searchParams] = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    searchParams.get("oauthError") ? "Google sign-in didn't complete. Please try again." : null,
+  );
   const [submitting, setSubmitting] = useState(false);
+  const [verifying, setVerifying] = useState<{ email: string; wait: number } | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      await login(email, password);
-      const from = (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? "/";
-      navigate(from, { replace: true });
+      finishSignIn(await api.login({ email, password }), returnTo);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      if (err instanceof ApiError && err.body.verificationRequired && err.body.email) {
+        setVerifying({ email: err.body.email, wait: err.body.retryAfter ?? 60 });
+      } else {
+        setError(err instanceof Error ? err.message : "Login failed");
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
+  if (verifying) {
+    return (
+      <div className="card auth-card">
+        <VerifyEmailStep
+          email={verifying.email}
+          initialWait={verifying.wait}
+          onVerified={(res) => finishSignIn(res, returnTo)}
+          onBack={() => setVerifying(null)}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="card" style={{ maxWidth: 360, margin: "40px auto" }}>
-      <h2>Log in</h2>
+    <div className="card auth-card">
+      <h2 className="auth-card__title">Log in to Mitro</h2>
+      {config?.google && (
+        <>
+          <GoogleSignInButton returnTo={returnTo} />
+          <div className="oauth-divider">
+            <span>or log in with email</span>
+          </div>
+        </>
+      )}
       <form className="form-grid" onSubmit={handleSubmit}>
-        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <input
+          type="email"
+          autoComplete="email"
+          placeholder="Email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
         <input
           type="password"
+          autoComplete="current-password"
           placeholder="Password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
         />
+        <Link to="/forgot-password" state={{ email }} className="auth-forgot">
+          Forgot password?
+        </Link>
         {error && <div className="error-text">{error}</div>}
         <button className="btn" type="submit" disabled={submitting}>
           {submitting ? "Logging in…" : "Log in"}
         </button>
       </form>
-      <OAuthButtons />
+      <p className="auth-card__switch">
+        New to Mitro?{" "}
+        <Link to="/register" state={{ from: { pathname: returnTo } }}>
+          Create an account
+        </Link>
+      </p>
     </div>
   );
 }

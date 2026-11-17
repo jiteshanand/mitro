@@ -104,8 +104,28 @@ model User {
   // Null for accounts created purely via Google/X sign-in that never set a
   // password — login-by-password must reject those rather than NPE on compare.
   passwordHash      String?
+  // Null until the user proves they own `email` (a code sent there, or a
+  // Google sign-in that Google itself reports as verified). No session is
+  // ever issued to an account while this is null.
+  emailVerifiedAt   DateTime?
+  // Bumped on password reset so every refresh token issued before it stops working.
+  tokenVersion      Int        @default(0)
   displayName       String
   role              UserRole   @default(USER)
+
+  // Onboarding profile. onboardedAt is set once the user has been through the
+  // welcome step (even if they skipped the optional fields).
+  preferredLanguage String?
+  country           String?
+  region            String?
+  interests         String[]   @default([])
+  onboardedAt       DateTime?
+
+  // Abuse signals captured at signup; non-empty riskFlags surface the account
+  // in the admin "Suspicious signups" list. Nothing is blocked automatically
+  // on a flag alone.
+  signupIp          String?
+  riskFlags         String[]   @default([])
   // Both are full recomputations from scratch on every resolve/correction —
   // never an incremental blend — so a disputed resolution's correction is a
   // clean recalculation, not a permanently-baked-in stale contribution.
@@ -154,14 +174,19 @@ model User {
 // Google and X to the same Mitro account, which is why this isn't just a
 // couple of nullable columns on User.
 model OAuthAccount {
-  id                String   @id @default(uuid())
+  id                String    @id @default(uuid())
+  // e.g. "google"; providerAccountId is that provider's stable subject id (Google's `sub`).
   provider          String
   providerAccountId String
+  // The address the provider reported at link time — may differ from User.email.
+  email             String?
   userId            String
-  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt         DateTime @default(now())
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime  @default(now())
+  lastLoginAt       DateTime?
 
   @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
 }
 
 model Group {

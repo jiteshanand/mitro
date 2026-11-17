@@ -37,6 +37,15 @@ import type {
   ChallengePreviewDTO,
   ChallengeComparisonDTO,
   MyChallengeDTO,
+  VerificationRequiredResponse,
+  VerifyEmailInput,
+  EmailOnlyInput,
+  ResetPasswordInput,
+  AuthConfigDTO,
+  AccountDTO,
+  OnboardingInput,
+  PublicUser,
+  SuspiciousSignupDTO,
 } from "@predictor/shared";
 import { resolveApiBase } from "./apiBase.js";
 
@@ -56,6 +65,16 @@ export function setTokens(tokens: { accessToken: string; refreshToken?: string }
 
 export function getAccessToken(): string | null {
   return accessToken;
+}
+
+/** A non-2xx response; `body` keeps any extra fields (e.g. verificationRequired, retryAfter). */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: { error?: string; verificationRequired?: boolean; email?: string; retryAfter?: number },
+  ) {
+    super(body.error ?? "Request failed");
+  }
 }
 
 async function request<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
@@ -92,7 +111,7 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(body.error ?? "Request failed");
+    throw new ApiError(res.status, body);
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -100,12 +119,27 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
 
 export const api = {
   register: (input: RegisterInput) =>
-    request<AuthResponse>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
+    request<VerificationRequiredResponse>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
   login: (input: LoginInput) =>
     request<AuthResponse>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
-  getOAuthProviders: () => request<{ google: boolean; x: boolean }>("/auth/providers"),
+  verifyEmail: (input: VerifyEmailInput) =>
+    request<AuthResponse>("/auth/verify-email", { method: "POST", body: JSON.stringify(input) }),
+  resendVerification: (email: string) =>
+    request<{ ok: true }>("/auth/verify-email/resend", { method: "POST", body: JSON.stringify({ email }) }),
+  forgotPassword: (input: EmailOnlyInput) =>
+    request<{ ok: true }>("/auth/password/forgot", { method: "POST", body: JSON.stringify(input) }),
+  resetPassword: (input: ResetPasswordInput) =>
+    request<AuthResponse>("/auth/password/reset", { method: "POST", body: JSON.stringify(input) }),
+  getAuthConfig: () => request<AuthConfigDTO>("/auth/providers"),
   exchangeOAuthCode: (code: string) =>
     request<AuthResponse>("/auth/oauth/exchange", { method: "POST", body: JSON.stringify({ code }) }),
+  getAccount: () => request<AccountDTO>("/me/account"),
+  saveProfile: (input: OnboardingInput) =>
+    request<{ account: AccountDTO; user: PublicUser }>("/me/profile", { method: "PUT", body: JSON.stringify(input) }),
+  startGoogleLink: () => request<{ link: string }>("/me/providers/google/link", { method: "POST" }),
+  unlinkProvider: (provider: string) => request<AccountDTO>(`/me/providers/${provider}`, { method: "DELETE" }),
+  sendPasswordCode: () => request<{ email: string }>("/me/password/code", { method: "POST" }),
+  listSuspiciousSignups: () => request<SuspiciousSignupDTO[]>("/admin/signups/suspicious"),
 
   listQuestions: (
     params: { status?: string; category?: string; search?: string; sort?: string; authorId?: string } = {},

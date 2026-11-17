@@ -378,7 +378,7 @@ a {
 }
 
 .feed-layout--full {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 
@@ -389,7 +389,7 @@ a {
 
 @media (max-width: 760px) {
   .feed-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .feed-layout__aside {
     position: static;
@@ -1965,12 +1965,12 @@ select:focus {
   line-height: 1.3;
   font-weight: 700;
   letter-spacing: -0.01em;
-  /* Fixed to 2 lines regardless of content length, so every tile in a grid row
+  /* Fixed to 3 lines regardless of content length, so every tile in a grid row
      starts its gauge/vote/meta at the same vertical offset. */
-  min-height: calc(17px * 1.3 * 2);
+  min-height: calc(1em * 1.3 * 3);
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
 }
 
@@ -3067,4 +3067,232 @@ select:focus {
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: center;
+}
+
+/* ---------- Sign-in, verification, recovery ---------- */
+
+.auth-card {
+  max-width: 400px;
+  margin: 32px auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-card__title {
+  margin: 0;
+}
+
+.auth-card__sub {
+  margin: -6px 0 0;
+}
+
+.auth-card__switch {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.auth-card .oauth-divider {
+  margin: 0;
+}
+
+.auth-card .oauth-btn--google {
+  padding: 12px 16px;
+  font-size: 15px;
+}
+
+.oauth-btn__icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.auth-forgot {
+  align-self: flex-end;
+  margin-top: -4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.auth-links {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
+.auth-links .ask-link:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.code-input {
+  font-size: 28px !important;
+  font-weight: 800;
+  letter-spacing: 0.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  padding: 12px !important;
+}
+
+/* Honeypot: off-screen rather than display:none, which some bots skip. */
+.hp-field {
+  position: absolute !important;
+  left: -10000px !important;
+  width: 1px !important;
+  height: 1px !important;
+  opacity: 0;
+}
+
+.turnstile {
+  min-height: 65px;
+}
+
+/* ---------- Onboarding ---------- */
+
+.welcome {
+  max-width: 560px;
+  margin: 24px auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.welcome__title {
+  margin: 0;
+}
+
+.welcome__sub {
+  margin: -10px 0 0;
+}
+
+.welcome__verified {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.welcome__verified-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--good) 14%, transparent);
+  color: var(--good);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.welcome__interests {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.welcome__interests legend,
+.ask-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.welcome__interests legend {
+  margin-bottom: 10px;
+}
+
+.welcome__count {
+  margin-left: 6px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.welcome__count.is-done {
+  color: var(--good);
+}
+
+.ask-hint {
+  font-size: 12px;
+}
+
+.interest-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.interest-chip {
+  --chip: var(--series-1);
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.interest-chip:hover {
+  border-color: var(--chip);
+}
+
+.interest-chip:active {
+  transform: scale(0.97);
+}
+
+.interest-chip.is-on {
+  background: color-mix(in srgb, var(--chip) 16%, var(--surface-1));
+  border-color: var(--chip);
+  color: var(--chip);
+}
+
+.welcome__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 480px) {
+  .welcome__row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Profile: sign-in methods ---------- */
+
+.account-methods {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-method {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.account-method__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-method__name {
+  font-weight: 700;
+}
+
+.account-method__detail {
+  font-size: 13px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

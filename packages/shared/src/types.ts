@@ -388,6 +388,52 @@ export interface AuthResponse {
   accessToken: string;
   refreshToken: string;
   user: PublicUser;
+  needsOnboarding: boolean;
+}
+
+/** Returned instead of a session when the account's email still needs a code. */
+export interface VerificationRequiredResponse {
+  verificationRequired: true;
+  email: string;
+}
+
+export interface AuthConfigDTO {
+  google: boolean;
+  /** Cloudflare Turnstile site key; null when bot checks are off (local dev). */
+  turnstileSiteKey: string | null;
+}
+
+export interface LinkedProviderDTO {
+  provider: string;
+  email: string | null;
+  linkedAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AccountDTO {
+  id: string;
+  email: string;
+  emailVerified: boolean;
+  hasPassword: boolean;
+  providers: LinkedProviderDTO[];
+  displayName: string;
+  preferredLanguage: string | null;
+  country: string | null;
+  region: string | null;
+  interests: string[];
+  onboarded: boolean;
+}
+
+export interface SuspiciousSignupDTO {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+  emailVerified: boolean;
+  signupIp: string | null;
+  riskFlags: string[];
+  voteCount: number;
+  questionCount: number;
 }
 
 export interface QuestionUpdateEvent {

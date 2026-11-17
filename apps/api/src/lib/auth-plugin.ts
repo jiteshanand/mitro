@@ -6,6 +6,8 @@ import type { UserRole } from "@predictor/shared";
 export interface JwtPayload {
   sub: string;
   role: UserRole;
+  /** On refresh tokens only: the user's tokenVersion when it was issued. */
+  ver?: number;
 }
 
 declare module "fastify" {

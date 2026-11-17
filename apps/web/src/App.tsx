@@ -22,6 +22,9 @@ import { PublicForecastStatsPage } from "./pages/PublicForecastStatsPage.js";
 import { LoginPage } from "./pages/LoginPage.js";
 import { RegisterPage } from "./pages/RegisterPage.js";
 import { OAuthCallbackPage } from "./pages/OAuthCallbackPage.js";
+import { ForgotPasswordPage } from "./pages/ForgotPasswordPage.js";
+import { OnboardingPage } from "./pages/OnboardingPage.js";
+import { PrivacyPage, TermsPage } from "./pages/LegalPages.js";
 import { AdminPage } from "./pages/AdminPage.js";
 import { LeaderboardPage } from "./pages/LeaderboardPage.js";
 import { AboutPage } from "./pages/AboutPage.js";
@@ -154,14 +157,28 @@ function RequireAuth({ children }: { children: JSX.Element }) {
   return children;
 }
 
+/** Login/signup pages make no sense once signed in. */
+function GuestOnly({ children }: { children: JSX.Element }) {
+  const { user } = useAuth();
+  if (user) return <Navigate to="/" replace />;
+  return children;
+}
+
 function RequireAdmin({ children }: { children: JSX.Element }) {
   const { user } = useAuth();
   if (!user || user.role !== "ADMIN") return <Navigate to="/" replace />;
   return children;
 }
 
+// Pages a signed-in user can reach before finishing onboarding.
+const ONBOARDING_EXEMPT = ["/welcome", "/oauth/callback", "/forgot-password", "/privacy", "/terms"];
+
 function AppShell() {
-  const { user } = useAuth();
+  const { user, needsOnboarding } = useAuth();
+  const location = useLocation();
+  if (needsOnboarding && !ONBOARDING_EXEMPT.includes(location.pathname)) {
+    return <Navigate to="/welcome" state={{ from: location }} replace />;
+  }
   return (
     <div className={user ? "app-shell app-shell--wide" : "app-shell"}>
       <Routes>
@@ -219,9 +236,32 @@ function AppShell() {
                 </RequireAuth>
               }
             />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
+            <Route
+              path="/login"
+              element={
+                <GuestOnly>
+                  <LoginPage />
+                </GuestOnly>
+              }
+            />
+            <Route
+              path="/register"
+              element={
+                <GuestOnly>
+                  <RegisterPage />
+                </GuestOnly>
+              }
+            />
             <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route
+              path="/welcome"
+              element={
+                <RequireAuth>
+                  <OnboardingPage />
+                </RequireAuth>
+              }
+            />
             <Route
               path="/leaderboard"
               element={
@@ -231,6 +271,8 @@ function AppShell() {
               }
             />
             <Route path="/about" element={<AboutPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
             <Route
               path="/groups"
               element={

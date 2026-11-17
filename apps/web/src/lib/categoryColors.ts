@@ -11,7 +11,13 @@ export const CATEGORY_ICONS: Record<string, string> = {
   technology: "💻",
   science: "🔬",
   entertainment: "🎬",
+  bollywood: "🎥",
   health: "🩺",
+  education: "📚",
+  college: "🎓",
+  environment: "🌱",
+  law: "⚖️",
+  world: "🌍",
 };
 
 // Hand-picked, same family as the "v2 tiles" mockup's CATEGORIES map (Sports/Politics/
@@ -27,6 +33,12 @@ export const CATEGORY_COLORS: Record<string, string> = {
   tech: "#8B5CF6",
   technology: "#8B5CF6",
   entertainment: "#DB2777",
+  bollywood: "#DB2777",
+  education: "#6366F1",
+  college: "#6366F1",
+  environment: "#16A34A",
+  law: "#78716C",
+  world: "#0891B2",
   weather: "#0EA5E9",
   climate: "#0EA5E9",
   science: "#14B8A6",

@@ -17,10 +17,14 @@ export const env = {
   foundingMemberLimit: Number(process.env.FOUNDING_MEMBER_LIMIT ?? 100),
   publicWebUrl: process.env.PUBLIC_WEB_URL ?? "http://localhost:5173",
   apiPublicUrl: process.env.API_PUBLIC_URL ?? `http://localhost:${Number(process.env.PORT ?? 4000)}`,
-  // Each is optional — a provider with no Client ID/Secret configured is simply
-  // reported as disabled (see GET /auth/providers) rather than crashing startup.
+  // Optional — with no Client ID/Secret, Google sign-in is reported as disabled
+  // (see GET /auth/providers) rather than crashing startup.
   googleClientId: process.env.GOOGLE_CLIENT_ID,
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
-  xClientId: process.env.X_CLIENT_ID,
-  xClientSecret: process.env.X_CLIENT_SECRET,
+  // Without a Resend key, emails (verification/reset codes) are written to the API log instead.
+  resendApiKey: process.env.RESEND_API_KEY,
+  emailFrom: process.env.EMAIL_FROM ?? "Mitro <no-reply@mitro.social>",
+  // Cloudflare Turnstile. Both unset = bot checks off (local dev).
+  turnstileSiteKey: process.env.TURNSTILE_SITE_KEY ?? null,
+  turnstileSecretKey: process.env.TURNSTILE_SECRET_KEY,
 };
