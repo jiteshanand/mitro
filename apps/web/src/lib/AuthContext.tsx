@@ -49,13 +49,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("predictor:session-expired", handleSessionExpired);
   }, []);
 
-  // Onboarding may have been finished on another device, and this also surfaces
-  // a dead session (e.g. an account that must now verify its email) on load.
+  // Onboarding may have been finished on another device or the role changed by an
+  // admin, and this also surfaces a dead session (e.g. an account that must now
+  // verify its email) on load.
   useEffect(() => {
     if (!user) return;
     api
       .getAccount()
-      .then((a) => persistOnboarding(!a.onboarded))
+      .then((a) => {
+        persistUser(a.user);
+        persistOnboarding(!a.onboarded);
+      })
       .catch(() => {});
     // Only on mount / sign-in, not on every user object change.
     // eslint-disable-next-line react-hooks/exhaustive-deps

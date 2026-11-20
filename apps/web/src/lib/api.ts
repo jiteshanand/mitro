@@ -1,4 +1,7 @@
 import type {
+  AiCheckDTO,
+  AiDraftInput,
+  AiEnhanceDTO,
   MyVote,
   AuthResponse,
   QuestionSummaryDTO,
@@ -157,6 +160,10 @@ export const api = {
   getVoteHistory: (id: string) => request<VoteEventDTO[]>(`/questions/${id}/vote-history`),
   createQuestion: (input: CreateQuestionInput & { groupId?: string }) =>
     request<{ id: string; status: string }>("/questions", { method: "POST", body: JSON.stringify(input) }),
+  aiEnhanceQuestion: (draft: AiDraftInput) =>
+    request<AiEnhanceDTO>("/ai/question/enhance", { method: "POST", body: JSON.stringify(draft) }),
+  aiCheckQuestion: (draft: AiDraftInput) =>
+    request<AiCheckDTO>("/ai/question/check", { method: "POST", body: JSON.stringify(draft) }),
   resolveOwnQuestion: (id: string, resolution: Resolution, sourceUrl?: string, note?: string) =>
     request(`/questions/${id}/resolve`, { method: "POST", body: JSON.stringify({ resolution, sourceUrl, note }) }),
   updateQuestion: (id: string, input: Partial<UpdateQuestionInput>) =>
@@ -170,6 +177,8 @@ export const api = {
     }),
 
   approveQuestion: (id: string) => request(`/admin/questions/${id}/approve`, { method: "POST" }),
+  regenerateQuestionImage: (id: string) => request(`/admin/questions/${id}/image/regenerate`, { method: "POST" }),
+  removeQuestionImage: (id: string) => request(`/admin/questions/${id}/image/remove`, { method: "POST" }),
   rejectQuestion: (id: string, reason: string) =>
     request(`/admin/questions/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
   resolveQuestion: (id: string, resolution: Resolution, sourceUrl?: string, note?: string) =>

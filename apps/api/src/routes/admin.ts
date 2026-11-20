@@ -21,6 +21,7 @@ import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
 import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
 import { listOpenDisputes, upholdDispute, dismissDispute } from "../lib/disputes.js";
+import { questionImageUrl } from "../lib/questionImages.js";
 
 // referralCode intentionally omitted — see comments.ts' authorToPublic.
 function authorToPublic(author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null }): PublicUser {
@@ -49,6 +50,24 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     });
     await notifyQuestionFollowers(id, "QUESTION_APPROVED", `Your question "${updated.title}" was approved and is now open for voting.`);
     return reply.send({ id: updated.id, status: updated.status });
+  });
+
+  // Both leave the old file on disk; the worker writes the new one under a
+  // bumped version, so caches never serve the old picture under the new URL.
+  app.post("/admin/questions/:id/image/regenerate", guards, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const question = await prisma.question.findUnique({ where: { id }, select: { id: true } });
+    if (!question) return reply.code(404).send({ error: "Question not found" });
+    await prisma.question.update({ where: { id }, data: { imageStatus: "PENDING", imageAttempts: 0 } });
+    return reply.send({ ok: true });
+  });
+
+  app.post("/admin/questions/:id/image/remove", guards, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const question = await prisma.question.findUnique({ where: { id }, select: { id: true } });
+    if (!question) return reply.code(404).send({ error: "Question not found" });
+    await prisma.question.update({ where: { id }, data: { imageStatus: "REMOVED" } });
+    return reply.send({ ok: true });
   });
 
   app.post("/admin/questions/:id/reject", guards, async (request, reply) => {
@@ -312,6 +331,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         type: q.type,
         optionA: q.optionA,
         optionB: q.optionB,
+        imageUrl: questionImageUrl(q),
       };
     }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type {
   QuestionSummaryDTO,
@@ -11,11 +11,13 @@ import type {
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { QuestionTile } from "../components/QuestionTile.js";
-import { colorForCategory } from "../lib/categoryColors.js";
+import { HomeHero } from "../components/HomeHero.js";
+import { categoryPhotoUrl, photoFallback } from "../lib/apiBase.js";
 
-const PREVIEW_ROWS = 3;
+const PREVIEW_ROWS = 2;
 const PREVIEW_COLUMNS = 3;
 const PREVIEW_COUNT = PREVIEW_ROWS * PREVIEW_COLUMNS;
+const HOT_COUNT = 3;
 
 const PREVIEW_SORT_OPTIONS: { value: string; label: string }[] = [
   { value: "active", label: "Trending" },
@@ -24,16 +26,12 @@ const PREVIEW_SORT_OPTIONS: { value: string; label: string }[] = [
   { value: "quality", label: "Top rated" },
 ];
 
-const STEPS = [
-  { n: 1, label: "Pick a side" },
-  { n: 2, label: "Set your confidence" },
-  { n: 3, label: "Earn accuracy" },
-];
-
 export function QuestionFeedPage() {
   const { user } = useAuth();
   const [questions, setQuestions] = useState<QuestionSummaryDTO[]>([]);
   const [featured, setFeatured] = useState<QuestionSummaryDTO | null>(null);
+  const [featuredLoaded, setFeaturedLoaded] = useState(false);
+  const [hot, setHot] = useState<QuestionSummaryDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,8 +52,12 @@ export function QuestionFeedPage() {
     // the preview's own sort/search/category, so it doesn't flicker as those change below.
     api
       .listQuestions({ status: "OPEN", sort: "active" })
-      .then((rows) => setFeatured(rows[0] ?? null))
-      .catch(() => {});
+      .then((rows) => {
+        setFeatured(rows[0] ?? null);
+        setHot(rows.slice(1, 1 + HOT_COUNT));
+      })
+      .catch(() => {})
+      .finally(() => setFeaturedLoaded(true));
     api.getAccuracyLeaderboard("week").then((rows) => setWeeklyBoard(rows.slice(0, 3))).catch(() => {});
     api.getCategories().then(setCategories).catch(() => {});
   }, []);
@@ -86,7 +88,7 @@ export function QuestionFeedPage() {
     setLoading(true);
     api
       .listQuestions({ status: "OPEN", sort: previewSort, ...(category ? { category } : {}), ...(search ? { search } : {}) })
-      .then((rows) => setQuestions(rows.slice(0, PREVIEW_COUNT)))
+      .then((rows) => setQuestions(rows.slice(0, PREVIEW_COUNT + 1 + HOT_COUNT)))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load questions"))
       .finally(() => setLoading(false));
   }, [previewSort, category, search]);
@@ -95,8 +97,14 @@ export function QuestionFeedPage() {
     const { aggregate, myVote, commentCount } = await api.castVote(questionId, input);
     const patch = (q: QuestionSummaryDTO) => (q.id === questionId ? { ...q, aggregate, myVote, commentCount } : q);
     setQuestions((prev) => prev.map(patch));
+    setHot((prev) => prev.map(patch));
     setFeatured((prev) => (prev ? patch(prev) : prev));
   };
+
+  // The hero and the hot row already show these, so the grid skips them.
+  // A search or category filter shows every match, though.
+  const shownAbove = search || category ? new Set<string | undefined>() : new Set([featured?.id, ...hot.map((q) => q.id)]);
+  const gridQuestions = questions.filter((q) => !shownAbove.has(q.id)).slice(0, PREVIEW_COUNT);
 
   // Tied to login state, not to whether the sidebar's data has finished
   // loading — the page narrows the instant you're logged in, with a loading
@@ -107,38 +115,43 @@ export function QuestionFeedPage() {
   return (
     <div className={showAside ? "feed-layout" : "feed-layout feed-layout--full"}>
       <div className="feed-layout__main">
-        <div className="hero">
-          <div>
-            <span className="hero__brand-chip">🔮 Predict together</span>
-            <h1 className="hero__title">
-              Mitro — Where Indians ask the <span className="hero__accent">real questions</span>.
-            </h1>
-            <p className="hero__subtitle">
-              Engage with trending questions, lock in your take, debate with peers, and see who actually calls
-              it right.
-            </p>
-            <div className="hero__steps">
-              {STEPS.map((s) => (
-                <span key={s.n}>
-                  <b>{s.n}</b>
-                  {s.label}
-                </span>
-              ))}
-            </div>
-          </div>
-          {featured && (
-            <QuestionTile
-              question={featured}
-              loggedIn={Boolean(user)}
-              canVote={Boolean(user) && featured.status === "OPEN"}
-              large
-              onVote={(input) => handleVote(featured.id, input)}
-            />
-          )}
+        <div className="home-intro">
+          <h1>Predict. Discuss. Decide.</h1>
+          <p>Call what happens next in India and the world, and see who gets it right.</p>
         </div>
 
-        <div className="section-head">
-          <h2>Trending questions</h2>
+        {featuredLoaded ? (
+          <HomeHero
+            question={featured}
+            loggedIn={Boolean(user)}
+            onVote={(input) => (featured ? handleVote(featured.id, input) : Promise.resolve())}
+          />
+        ) : (
+          <div className="home-hero home-hero--loading" aria-hidden="true" />
+        )}
+
+        {hot.length > 0 && (
+          <>
+            <div className="section-head section-head--serif">
+              <h2>Hot right now</h2>
+            </div>
+            <div className="tile-grid tile-grid--hot">
+              {hot.map((q) => (
+                <QuestionTile
+                  key={q.id}
+                  question={q}
+                  loggedIn={Boolean(user)}
+                  canVote={Boolean(user)}
+                  ambient
+                  onVote={(input) => handleVote(q.id, input)}
+                />
+              ))}
+            </div>
+          </>
+        )}
+
+        <div className="section-head section-head--serif">
+          <h2>Trending in India</h2>
           <Link to="/questions" className="see-all">
             View all questions →
           </Link>
@@ -177,10 +190,10 @@ export function QuestionFeedPage() {
             <button
               key={c}
               type="button"
-              className={`cat-pill ${category === c ? "is-active" : ""}`}
-              style={{ "--c": colorForCategory(c) } as CSSProperties}
+              className={`cat-pill cat-pill--photo ${category === c ? "is-active" : ""}`}
               onClick={() => setCategory(c)}
             >
+              <img src={categoryPhotoUrl(c)} alt="" loading="lazy" onError={photoFallback(c)} />
               {c}
             </button>
           ))}
@@ -189,13 +202,13 @@ export function QuestionFeedPage() {
         {loading && <p className="muted-text">Loading questions…</p>}
         {error && <p className="error-text">{error}</p>}
 
-        {!loading && !error && questions.length === 0 && (
+        {!loading && !error && gridQuestions.length === 0 && (
           <p className="muted-text">No questions match right now.</p>
         )}
 
-        {!loading && !error && questions.length > 0 && (
+        {!loading && !error && gridQuestions.length > 0 && (
           <div className="tile-grid">
-            {questions.map((q) => (
+            {gridQuestions.map((q) => (
               <QuestionTile
                 key={q.id}
                 question={q}

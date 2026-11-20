@@ -12,9 +12,8 @@ import { getSocket } from "../lib/socket.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { TrendChart } from "../components/TrendChart.js";
 import { VoteWidget } from "../components/VoteWidget.js";
-import { YesNoBadges } from "../components/YesNoBadges.js";
+import { OutcomeRows } from "../components/OutcomeRows.js";
 import { StarRating } from "../components/StarRating.js";
-import { ConsensusGauge } from "../components/ConsensusGauge.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { FollowButton } from "../components/FollowButton.js";
 import { ShareButton } from "../components/ShareButton.js";
@@ -24,7 +23,9 @@ import { ChallengeButton } from "../components/ChallengeButton.js";
 import { CommentsSection } from "../components/CommentsSection.js";
 import { QuestionHistory } from "../components/QuestionHistory.js";
 import { QuestionForm, type QuestionFormValues } from "../components/QuestionForm.js";
-import { formatCloses } from "../lib/time.js";
+import { QuestionHero } from "../components/QuestionHero.js";
+import { CriteriaList } from "../components/CriteriaList.js";
+import { RelatedQuestions } from "../components/RelatedQuestions.js";
 
 const EDITABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
 const WITHDRAWABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
@@ -49,6 +50,8 @@ export function QuestionDetailPage() {
   const [resolveSourceUrl, setResolveSourceUrl] = useState("");
   const [resolveNote, setResolveNote] = useState("");
   const [range, setRange] = useState<"1h" | "24h" | "7d" | "all">("all");
+  const [imageNote, setImageNote] = useState<string | null>(null);
+  const [tab, setTab] = useState<"about" | "discussion" | "history">(location.hash === "#discussion" ? "discussion" : "about");
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -71,6 +74,7 @@ export function QuestionDetailPage() {
     // React Router doesn't auto-scroll to a URL hash, so the feed's comment-count
     // link (/questions/:id#discussion) needs a manual nudge once content has rendered.
     if (location.hash === "#discussion" && question) {
+      setTab("discussion");
       document.getElementById("discussion")?.scrollIntoView({ behavior: "smooth" });
     }
   }, [location.hash, question]);
@@ -187,23 +191,24 @@ export function QuestionDetailPage() {
   // consensus, vote count, closing date. Discussion, who asked it, and
   // resolution evidence stay behind a sign-up/login wall, consistent
   // regardless of how they arrived here.
+  const backLink = (
+    <Link to="/" className="qpage__back">
+      ← Back to Home
+    </Link>
+  );
+
   if (!user) {
     return (
-      <div className="card">
-        <div className="question-card__tags" style={{ marginBottom: 12 }}>
-          <span className="status-pill">{question.status}</span>
-          <CategoryTag category={question.category} />
-          <span className="muted-text">{formatCloses(question.closesAt)}</span>
-        </div>
-        <h2 style={{ marginBottom: 12 }}>{question.title}</h2>
-        <ConsensusGauge yesWeightedPct={question.aggregate.yesWeightedPct} outcomes={question} />
-        <div className="question-card__row">
-          <YesNoBadges yesWeightedPct={question.aggregate.yesWeightedPct} outcomes={question} />
-          <span className="muted-text">
-            {question.aggregate.totalVotes} vote{question.aggregate.totalVotes === 1 ? "" : "s"}
-          </span>
-        </div>
-        <div className="card" style={{ marginTop: 16, background: "var(--page)", textAlign: "center" }}>
+      <div className="qpage">
+        {backLink}
+        <QuestionHero question={question} />
+        {question.status === "OPEN" && (
+          <div className="card qvote">
+            <h3>Your vote</h3>
+            <OutcomeRows outcomes={question} yesWeightedPct={question.aggregate.yesWeightedPct} to="/login" />
+          </div>
+        )}
+        <div className="card" style={{ background: "var(--page)", textAlign: "center" }}>
           <p style={{ marginTop: 0 }}>
             <strong>Log in or sign up</strong> to see who asked this, join the discussion, and cast your vote.
           </p>
@@ -216,6 +221,7 @@ export function QuestionDetailPage() {
             </Link>
           </div>
         </div>
+        {!question.groupId && <RelatedQuestions questionId={question.id} category={question.category} />}
       </div>
     );
   }
@@ -237,55 +243,84 @@ export function QuestionDetailPage() {
   const canWithdraw = (isOwnerOrAdmin || question.viewerIsGroupOwner) && WITHDRAWABLE_STATUSES.has(question.status);
   const wasEdited = new Date(question.updatedAt).getTime() - new Date(question.createdAt).getTime() > 2000;
 
-  return (
-    <div>
-      <div className="card">
-        <div className="question-card__row question-card__row--header" style={{ marginTop: 0 }}>
-          <div className="question-card__tags">
-            <span className="status-pill">{question.status}</span>
-            {wasEdited && <span className="status-pill">Edited</span>}
-            <CategoryTag category={question.category} />
-            {question.groupName && <span className="group-pill">🔒 {question.groupName}</span>}
-            <span className="muted-text">{formatCloses(question.closesAt)}</span>
-          </div>
-          <div className="question-card__actions">
-            <StarRating readOnly avgRating={question.quality.avgRating} count={question.quality.ratingCount} />
-            {!editing && (!question.groupId || question.groupInviteCode) && (
-              <ShareButton
-                questionId={question.id}
-                title={question.title}
-                summary={`${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`}
-                groupInvite={
-                  question.groupId && question.groupInviteCode
-                    ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }
-                    : null
-                }
-              />
-            )}
-            {user && !editing && (
-              <FollowButton key={question.id} questionId={question.id} isFollowing={question.isFollowing} />
-            )}
-            {canEdit && !editing && (
-              <button className="btn btn--ghost" onClick={() => setEditing(true)}>
-                Edit
-              </button>
-            )}
-            {canWithdraw && !editing && (
-              <button className="btn btn--ghost" onClick={handleWithdraw}>
-                Withdraw
-              </button>
-            )}
-            {user && !editing && !reportSent && !question.groupId && (
-              <button className="btn btn--ghost" onClick={() => setReporting((v) => !v)}>
-                ⚑ Report
-              </button>
-            )}
-            {reportSent && <span className="muted-text">Report sent — thanks</span>}
-          </div>
-        </div>
+  const handleImage = async (action: "regenerate" | "remove") => {
+    try {
+      if (action === "regenerate") {
+        await api.regenerateQuestionImage(question.id);
+        setImageNote("New image queued. It usually takes a few minutes; refresh to see it.");
+      } else {
+        await api.removeQuestionImage(question.id);
+        setQuestion({ ...question, imageUrl: null });
+        setImageNote("Image removed. The category photo shows instead.");
+      }
+    } catch (err) {
+      setImageNote(err instanceof Error ? err.message : "Could not update the image.");
+    }
+  };
 
+  const shareable = !question.groupId || Boolean(question.groupInviteCode);
+  const menuItems = [
+    canEdit && { label: "Edit question", onClick: () => setEditing(true) },
+    canWithdraw && { label: "Withdraw", onClick: handleWithdraw },
+    !reportSent && !question.groupId && { label: "⚑ Report", onClick: () => setReporting((v) => !v) },
+    user.role === "ADMIN" && { label: "New image", onClick: () => handleImage("regenerate") },
+    user.role === "ADMIN" && question.imageUrl && { label: "Remove image", onClick: () => handleImage("remove") },
+  ].filter((item): item is { label: string; onClick: () => void } => Boolean(item));
+
+  const heroActions = (
+    <>
+      <FollowButton key={question.id} questionId={question.id} isFollowing={question.isFollowing} />
+      {shareable && (
+        <ShareButton
+          questionId={question.id}
+          title={question.title}
+          summary={`${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`}
+          groupInvite={
+            question.groupId && question.groupInviteCode
+              ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }
+              : null
+          }
+        />
+      )}
+      {menuItems.length > 0 && (
+        <details className="qmenu">
+          <summary aria-label="More actions">⋯</summary>
+          <div className="qmenu__list">
+            {menuItems.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={(e) => {
+                  (e.currentTarget.closest("details") as HTMLDetailsElement).open = false;
+                  item.onClick();
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+    </>
+  );
+
+  return (
+    <div className="qpage">
+      {backLink}
+      <QuestionHero
+        question={question}
+        description={question.description}
+        edited={wasEdited}
+        actions={editing ? undefined : heroActions}
+      />
+      {(imageNote || reportSent) && (
+        <p className="muted-text qpage__note">{reportSent ? "Report sent. Thanks for flagging it." : imageNote}</p>
+      )}
+
+      {(reporting || editing) && (
+        <div className="card">
         {reporting && (
-          <div className="card" style={{ marginTop: 12, background: "var(--page)" }}>
+          <div className="card" style={{ marginTop: 0, background: "var(--page)" }}>
             <label>
               Reason
               <select value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
@@ -313,7 +348,7 @@ export function QuestionDetailPage() {
           </div>
         )}
 
-        {editing ? (
+        {editing && (
           <QuestionForm
             initial={{
               title: question.title,
@@ -329,25 +364,9 @@ export function QuestionDetailPage() {
             onSubmit={handleUpdate}
             onCancel={() => setEditing(false)}
           />
-        ) : (
-          <>
-            <h2 style={{ marginBottom: 4 }}>{question.title}</h2>
-            <p style={{ color: "var(--text-secondary)" }}>{question.description}</p>
-            <p style={{ color: "var(--muted)", fontSize: 13 }}>
-              <strong>Resolves by:</strong> {question.resolutionCriteria}
-            </p>
-            <ConsensusGauge yesWeightedPct={question.aggregate.yesWeightedPct} outcomes={question} />
-            <div className="question-card__row">
-              <YesNoBadges yesWeightedPct={question.aggregate.yesWeightedPct} outcomes={question} />
-              <span className="muted-text">
-                {question.aggregate.totalVotes} vote{question.aggregate.totalVotes === 1 ? "" : "s"} · asked by{" "}
-                {question.author.displayName}
-              </span>
-            </div>
-            <TrendChart snapshots={snapshots} range={range} onRangeChange={setRange} outcomes={question} />
-          </>
         )}
-      </div>
+        </div>
+      )}
 
       {question.status === "RESOLVED" && question.resolution && question.myVote && (
         <CalledItBanner
@@ -419,7 +438,7 @@ export function QuestionDetailPage() {
       )}
 
       {canVote && (
-        <div className="card">
+        <div className="card qvote">
           <div className="question-card__row" style={{ marginTop: 0 }}>
             <h3 style={{ margin: 0 }}>Your vote</h3>
             {question.myVote && !question.groupId && (
@@ -466,25 +485,6 @@ export function QuestionDetailPage() {
           </p>
         </div>
       )}
-      {!user && question.status === "OPEN" && (
-        <p>
-          <Link to="/login" state={{ from: location }}>
-            Log in
-          </Link>{" "}
-          to vote on this question — you'll come right back here.
-        </p>
-      )}
-
-      {user && (
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Rate this question</h3>
-          <p className="muted-text" style={{ marginTop: -8, marginBottom: 12 }}>
-            Is this question clear and well-specified? Your rating helps surface good questions in the feed.
-          </p>
-          <StarRating value={question.myRating} onRate={handleRate} />
-        </div>
-      )}
-
       {canSelfResolve && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Resolve this question</h3>
@@ -576,17 +576,100 @@ export function QuestionDetailPage() {
         </div>
       )}
 
-      <QuestionHistory questionId={question.id} />
+      <div className="qbody">
+        <div className="card qtabs" id="discussion">
+          <div className="qtabs__bar" role="tablist">
+            {(
+              [
+                ["about", "About this question"],
+                ["discussion", `Discussion (${question.commentCount})`],
+                ["history", "History"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                className={`qtabs__tab${tab === key ? " is-active" : ""}`}
+                onClick={() => setTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
-      <div id="discussion">
-        <CommentsSection
-          questionId={question.id}
-          allowReports={!question.groupId}
-          canModerate={question.viewerIsGroupOwner}
-          outcomes={question}
-          reloadKey={commentsVersion}
-        />
+          {tab === "about" && (
+            <div className="qtabs__panel">
+              <h3 className="qabout__head">How this resolves</h3>
+              <CriteriaList criteria={question.resolutionCriteria} />
+              <h3 className="qabout__head">How the crowd moved</h3>
+              <TrendChart snapshots={snapshots} range={range} onRangeChange={setRange} outcomes={question} />
+              <h3 className="qabout__head">Rate this question</h3>
+              <p className="muted-text" style={{ marginTop: -4, marginBottom: 10 }}>
+                Is it clear and well-specified? Ratings help good questions surface in the feed.
+              </p>
+              <StarRating value={question.myRating} onRate={handleRate} />
+            </div>
+          )}
+          {tab === "discussion" && (
+            <div className="qtabs__panel">
+              <CommentsSection
+                questionId={question.id}
+                allowReports={!question.groupId}
+                canModerate={question.viewerIsGroupOwner}
+                outcomes={question}
+                reloadKey={commentsVersion}
+              />
+            </div>
+          )}
+          {tab === "history" && (
+            <div className="qtabs__panel">
+              <QuestionHistory questionId={question.id} />
+            </div>
+          )}
+        </div>
+
+        <aside className="card qdetails">
+          <h3>Details</h3>
+          <dl>
+            <dt>Closes</dt>
+            <dd>{formatIst(question.closesAt)}</dd>
+            <dt>Category</dt>
+            <dd>
+              <CategoryTag category={question.category} />
+            </dd>
+            {question.groupName && (
+              <>
+                <dt>Group</dt>
+                <dd>🔒 {question.groupName}</dd>
+              </>
+            )}
+            <dt>Asked by</dt>
+            <dd>
+              <Link to={`/u/${question.author.id}`}>{question.author.displayName}</Link>
+            </dd>
+            <dt>Asked on</dt>
+            <dd>{formatIst(question.createdAt, false)}</dd>
+            <dt>Rating</dt>
+            <dd>
+              <StarRating readOnly avgRating={question.quality.avgRating} count={question.quality.ratingCount} />
+            </dd>
+          </dl>
+        </aside>
       </div>
+
+      {!question.groupId && <RelatedQuestions questionId={question.id} category={question.category} />}
     </div>
   );
+}
+
+function formatIst(iso: string, withTime = true): string {
+  return new Date(iso).toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
+  }) + (withTime ? " IST" : "");
 }

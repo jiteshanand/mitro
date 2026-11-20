@@ -27,6 +27,7 @@ async function loadAccount(userId: string): Promise<AccountDTO | null> {
     region: user.region,
     interests: user.interests,
     onboarded: Boolean(user.onboardedAt),
+    user: toPublicUser(user),
   };
 }
 

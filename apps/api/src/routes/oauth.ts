@@ -7,6 +7,7 @@ import { env } from "../lib/env.js";
 import { publicUrls } from "../lib/publicUrls.js";
 import { clientIp } from "../lib/clientIp.js";
 import { enforce } from "../lib/rateLimit.js";
+import { aiEnabled } from "../lib/ai.js";
 import { riskFlagsFor, recentSignupsFromIp } from "../lib/signupRisk.js";
 import { generateReferralCode, issueSession } from "./auth.js";
 
@@ -119,6 +120,7 @@ export async function oauthRoutes(app: FastifyInstance): Promise<void> {
   app.get("/auth/providers", async (): Promise<AuthConfigDTO> => ({
     google: googleEnabled(),
     turnstileSiteKey: env.turnstileSecretKey ? env.turnstileSiteKey : null,
+    ai: aiEnabled(),
   }));
 
   /** One-time ticket for the full-page redirect to /auth/google, which can't carry the Authorization header. */

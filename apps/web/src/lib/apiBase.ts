@@ -48,6 +48,34 @@ export function getGroupQuestionShareUrl(inviteCode: string, questionId: string,
   return ref ? `${base}?ref=${encodeURIComponent(ref)}` : base;
 }
 
+const CATEGORY_PHOTOS = new Set([
+  "cricket", "sports", "politics", "business", "finance", "tech", "bollywood", "entertainment", "science",
+  "health", "education", "environment", "weather", "law", "world", "college",
+]);
+const CATEGORY_PHOTO_ALIASES: Record<string, string> = { busienss: "business", technology: "tech", climate: "weather" };
+
+/** A category's stock photo (in public/img/categories), used until a question has its own. */
+export function categoryPhotoUrl(category: string): string {
+  const key = category.trim().toLowerCase();
+  const slug = CATEGORY_PHOTO_ALIASES[key] ?? key;
+  return `/img/categories/${CATEGORY_PHOTOS.has(slug) ? slug : "default"}.jpg`;
+}
+
+/** The cover photo to show for a question. */
+export function questionPhotoUrl(q: { imageUrl: string | null; category: string }): string {
+  return q.imageUrl ? `${resolveApiBase()}${q.imageUrl}` : categoryPhotoUrl(q.category);
+}
+
+/** `onError` for a cover <img>: try the category photo, then leave the placeholder colour. */
+export function photoFallback(category: string) {
+  return (e: { currentTarget: HTMLImageElement }) => {
+    const img = e.currentTarget;
+    const fallback = categoryPhotoUrl(category);
+    if (!img.src.endsWith(fallback)) img.src = fallback;
+    else img.style.visibility = "hidden";
+  };
+}
+
 /** The rendered PNG behind a prediction share link — for previewing the card in-app. */
 export function getPredictionCardImageUrl(questionId: string, userId: string, signature: string): string {
   return `${resolveApiBase()}/share/questions/${questionId}/vote/${userId}/image.png?s=${encodeURIComponent(signature)}`;

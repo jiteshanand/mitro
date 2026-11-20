@@ -7,6 +7,7 @@ import { StarRating } from "../components/StarRating.js";
 import { ConsensusGauge } from "../components/ConsensusGauge.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { InlineVoteControl } from "../components/InlineVoteControl.js";
+import { OutcomeRows } from "../components/OutcomeRows.js";
 import { BookmarkButton } from "../components/BookmarkButton.js";
 import { QuestionTile } from "../components/QuestionTile.js";
 import { colorForCategory } from "../lib/categoryColors.js";
@@ -163,7 +164,7 @@ export function AllQuestionsPage() {
                   <p className="question-card__title">{q.title}</p>
                 </Link>
 
-                <ConsensusGauge yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} />
+                <ConsensusGauge yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} totalVotes={q.aggregate.totalVotes} />
 
                 <div className="question-card__footer-stats">
                   <span className="muted-text">
@@ -184,10 +185,11 @@ export function AllQuestionsPage() {
                   <InlineVoteControl
                     myVote={q.myVote}
                     outcomes={q}
+                    yesWeightedPct={q.aggregate.yesWeightedPct}
                     onVote={(input) => handleVote(q.id, input)}
                   />
                 ) : (
-                  <p className="muted-text question-card__login-hint">Log in to vote</p>
+                  <OutcomeRows outcomes={q} yesWeightedPct={q.aggregate.yesWeightedPct} to="/login" />
                 )}
                 <Link to={`/questions/${q.id}`} className="view-details-link">
                   View details →

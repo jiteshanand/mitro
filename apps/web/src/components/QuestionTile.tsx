@@ -1,12 +1,13 @@
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { consensusSummary, outcomeLabel, type CastVoteInput, type QuestionSummaryDTO } from "@predictor/shared";
-import { colorForCategory } from "../lib/categoryColors.js";
+import { consensusSummary, type CastVoteInput, type QuestionSummaryDTO } from "@predictor/shared";
+import { colorForCategory, iconForCategory } from "../lib/categoryColors.js";
+import { photoFallback, questionPhotoUrl } from "../lib/apiBase.js";
 import { daysUntilClose } from "../lib/time.js";
 import { ConsensusGauge } from "./ConsensusGauge.js";
 import { InlineVoteControl } from "./InlineVoteControl.js";
+import { OutcomeRows } from "./OutcomeRows.js";
 import { BookmarkButton } from "./BookmarkButton.js";
-import { CategoryTag } from "./CategoryTag.js";
 import { ShareButton } from "./ShareButton.js";
 import { AskFriendsPrompt } from "./AskFriendsPrompt.js";
 
@@ -14,13 +15,14 @@ interface QuestionTileProps {
   question: QuestionSummaryDTO;
   loggedIn: boolean;
   canVote: boolean;
-  large?: boolean;
   /** Not-yet-published question on the Ask page: same look, nothing clickable. */
   preview?: boolean;
+  /** Featured look: the photo fills the card behind a category tint, with the full gauge. */
+  ambient?: boolean;
   onVote: (input: CastVoteInput) => Promise<void>;
 }
 
-export function QuestionTile({ question: q, loggedIn, canVote, large, preview = false, onVote }: QuestionTileProps) {
+export function QuestionTile({ question: q, loggedIn, canVote, preview = false, ambient = false, onVote }: QuestionTileProps) {
   const closesInDays = daysUntilClose(q.closesAt);
   const closesLabel = closesInDays <= 0 ? "Closed" : `Closes in ${closesInDays}d`;
   // A private group question is shared as an invite to its group.
@@ -33,82 +35,115 @@ export function QuestionTile({ question: q, loggedIn, canVote, large, preview = 
     setJustVoted(true);
   };
 
+  const cover = (
+    <img
+      className="tile__cover-img"
+      src={questionPhotoUrl(q)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={photoFallback(q.category)}
+    />
+  );
+
   return (
     <article
-      className={`tile ${large ? "tile--lg" : ""}`}
-      style={{ "--c": colorForCategory(q.category) } as CSSProperties}
+      className={`tile${ambient ? " tile--ambient" : ""}`}
+      style={ambient ? ({ "--c": colorForCategory(q.category) } as CSSProperties) : undefined}
     >
-      <div className="tile__top">
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <CategoryTag category={q.category} />
-          {q.groupName && <span className="group-pill">🔒 {q.groupName}</span>}
+      {ambient && (
+        <div className="tile__ambient" aria-hidden="true">
+          {cover}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          {loggedIn && !preview && <BookmarkButton questionId={q.id} isFollowing={q.isFollowing} />}
+      )}
+      <div className="tile__cover">
+        {!ambient && (preview ? cover : <Link to={`/questions/${q.id}`} tabIndex={-1} aria-hidden="true">{cover}</Link>)}
+        <div className="tile__cover-top">
+          <span className="glass-chip">
+            <span aria-hidden="true">{iconForCategory(q.category)}</span> {q.category}
+          </span>
+          {q.groupName && <span className="glass-chip">🔒 {q.groupName}</span>}
+          {loggedIn && !preview && (
+            <span className="glass-chip glass-chip--icon">
+              <BookmarkButton questionId={q.id} isFollowing={q.isFollowing} />
+            </span>
+          )}
         </div>
       </div>
 
-      <h3 className="tile__title">
-        {preview ? (
-          <span title={q.title}>{q.title}</span>
-        ) : (
-          <Link to={`/questions/${q.id}`} title={q.title}>
-            {q.title}
-          </Link>
-        )}
-      </h3>
-
-      <ConsensusGauge yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} large={large} />
-
-      {preview ? (
-        <div className="vote-pills" aria-hidden="true">
-          {(["YES", "NO"] as const).map((d) => (
-            <span key={d} className={`vote-pill vote-pill--${d.toLowerCase()}${q.type === "AB" ? " is-ab" : ""}`}>
-              {outcomeLabel(q, d)}
-            </span>
-          ))}
-        </div>
-      ) : canVote ? (
-        <InlineVoteControl myVote={q.myVote} outcomes={q} onVote={handleVote} />
-      ) : (
-        <p className="muted-text tile__login-hint">Log in to vote</p>
-      )}
-
-      {justVoted && shareable && q.myVote && (
-        <AskFriendsPrompt
-          questionId={q.id}
-          title={q.title}
-          myVote={q.myVote}
-          outcomes={q}
-          yesWeightedPct={q.aggregate.yesWeightedPct}
-          totalVotes={q.aggregate.totalVotes}
-          groupInvite={groupInvite}
-          onDismiss={() => setJustVoted(false)}
-        />
-      )}
-
-      <div className="tile__meta">
-        <span>
-          {q.aggregate.totalVotes} vote{q.aggregate.totalVotes === 1 ? "" : "s"} ·{" "}
+      <div className="tile__body">
+        <h3 className="tile__title">
           {preview ? (
-            <>0 comments</>
+            <span title={q.title}>{q.title}</span>
           ) : (
-            <Link to={`/questions/${q.id}#discussion`} className="comment-count-link">
-              {q.commentCount} comment{q.commentCount === 1 ? "" : "s"}
+            <Link to={`/questions/${q.id}`} title={q.title}>
+              {q.title}
             </Link>
-          )}{" "}
-          · <span className={closesInDays <= 7 ? "tile__meta-soon" : ""}>{closesLabel}</span>
-        </span>
-        {shareable && (
-          <ShareButton
-            pill
-            dropUp
-            questionId={q.id}
-            title={q.title}
-            summary={`${consensusSummary(q, q.aggregate.yesWeightedPct)} · ${q.aggregate.totalVotes} votes`}
-            groupInvite={groupInvite}
+          )}
+        </h3>
+
+        <ConsensusGauge
+          yesWeightedPct={q.aggregate.yesWeightedPct}
+          outcomes={q}
+          totalVotes={q.aggregate.totalVotes}
+          sentenceOnly={!ambient}
+        />
+
+        {preview ? (
+          <OutcomeRows outcomes={q} yesWeightedPct={q.aggregate.yesWeightedPct} fill={!ambient} />
+        ) : canVote ? (
+          <InlineVoteControl
+            myVote={q.myVote}
+            outcomes={q}
+            yesWeightedPct={q.aggregate.yesWeightedPct}
+            fill={!ambient}
+            onVote={handleVote}
+          />
+        ) : (
+          <OutcomeRows
+            outcomes={q}
+            yesWeightedPct={q.aggregate.yesWeightedPct}
+            to={loggedIn ? undefined : "/login"}
+            fill={!ambient}
           />
         )}
+
+        {justVoted && shareable && q.myVote && (
+          <AskFriendsPrompt
+            questionId={q.id}
+            title={q.title}
+            myVote={q.myVote}
+            outcomes={q}
+            yesWeightedPct={q.aggregate.yesWeightedPct}
+            totalVotes={q.aggregate.totalVotes}
+            groupInvite={groupInvite}
+            onDismiss={() => setJustVoted(false)}
+          />
+        )}
+
+        <div className="tile__meta">
+          <span>
+            {q.aggregate.totalVotes} vote{q.aggregate.totalVotes === 1 ? "" : "s"} ·{" "}
+            {preview ? (
+              <>0 comments</>
+            ) : (
+              <Link to={`/questions/${q.id}#discussion`} className="comment-count-link">
+                {q.commentCount} comment{q.commentCount === 1 ? "" : "s"}
+              </Link>
+            )}{" "}
+            · <span className={closesInDays <= 7 ? "tile__meta-soon" : ""}>{closesLabel}</span>
+          </span>
+          {shareable && (
+            <ShareButton
+              pill
+              dropUp
+              questionId={q.id}
+              title={q.title}
+              summary={`${consensusSummary(q, q.aggregate.yesWeightedPct)} · ${q.aggregate.totalVotes} votes`}
+              groupInvite={groupInvite}
+            />
+          )}
+        </div>
       </div>
     </article>
   );

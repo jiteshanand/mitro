@@ -27,4 +27,14 @@ export const env = {
   // Cloudflare Turnstile. Both unset = bot checks off (local dev).
   turnstileSiteKey: process.env.TURNSTILE_SITE_KEY ?? null,
   turnstileSecretKey: process.env.TURNSTILE_SECRET_KEY,
+  // Google Gemini, for AI help in the Ask wizard. Unset = the AI buttons are hidden.
+  geminiApiKey: process.env.GEMINI_API_KEY,
+  geminiModel: process.env.GEMINI_MODEL ?? "gemini-flash-lite-latest",
+  // Question cover photos, written by the image worker and served at /media/q/*.
+  questionImageDir: process.env.QUESTION_IMAGE_DIR ?? "data/question-images",
+  // The worker shells out to mflux; the defaults match `uv tool install mflux`.
+  mfluxCommand: process.env.MFLUX_COMMAND ?? `${process.env.HOME}/.local/bin/mflux-generate-z-image-turbo`,
+  mfluxModel: process.env.MFLUX_MODEL ?? "mflux-community/z-image-turbo-mflux-q8",
+  // On battery, generation stops below this charge so the Mac isn't drained.
+  mfluxBatteryStop: Number(process.env.MFLUX_BATTERY_STOP ?? 20),
 };

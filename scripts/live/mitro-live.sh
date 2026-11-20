@@ -4,6 +4,7 @@
 #
 #   com.mitro.postgres / com.mitro.redis  Homebrew Postgres 16 and Redis
 #   com.mitro.api     API server          http://localhost:4000  (restart after API code changes)
+#   com.mitro.images  question cover photos, one at a time with local mflux (logs: `logs images`)
 #   com.mitro.web     web dev server      http://localhost:5173  (for development; hot reload)
 #   com.mitro.site    built web app       http://localhost:4173  (what the public sees; `release` after web changes)
 #   com.mitro.tunnel  Cloudflare tunnel -> localhost:4173
@@ -16,7 +17,7 @@
 #
 # Each is restarted by launchd if it exits. If the tunnel drops, localhost keeps working.
 #
-# Usage: scripts/live/mitro-live.sh install [svc…]|uninstall|status|url|restart [svc…]|logs [svc]|release|domain <name>
+# Usage: scripts/live/mitro-live.sh install [svc…]|uninstall|status|url|restart [svc…]|logs [svc]|release|domain <name>|admin list|grant <email>|revoke <email>
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,7 +27,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 AGENTS="$HOME/Library/Application Support/Mitro/launchd"
 LOGS="$HOME/Library/Logs/Mitro"
 DOMAIN="gui/$(id -u)"
-SERVICES=(postgres redis api web site tunnel)
+SERVICES=(postgres redis api images web site tunnel)
 TUNNEL_NAME=mitro
 TUNNEL_CONFIG="$AGENTS/cloudflared.yml"
 PATH_VALUE="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -42,6 +43,7 @@ program_args() {
     # No `tsx watch` for the API: its watcher outlives a crashed server, so
     # launchd would never see the exit. After API code changes: `restart api`.
     api) printf '<string>%s</string><string>--env-file=.env</string><string>src/server.ts</string>' "$ROOT/node_modules/.bin/tsx" ;;
+    images) printf '<string>%s</string><string>--env-file=.env</string><string>src/imageWorker.ts</string>' "$ROOT/node_modules/.bin/tsx" ;;
     web) printf '<string>%s</string><string>run</string><string>dev</string>' "$(command -v npm)" ;;
     site) printf '<string>%s</string><string>preview</string><string>--port</string><string>4173</string><string>--strictPort</string>' "$ROOT/node_modules/.bin/vite" ;;
     # Run from $AGENTS: macOS blocks launchd's bash from reading scripts under ~/Desktop.
@@ -52,7 +54,7 @@ program_args() {
 workdir() {
   case "$1" in
     postgres|redis) echo "/opt/homebrew/var" ;;
-    api) echo "$ROOT/apps/api" ;;
+    api|images) echo "$ROOT/apps/api" ;;
     web|site) echo "$ROOT/apps/web" ;;
     tunnel) echo "$AGENTS" ;;
   esac
@@ -169,6 +171,26 @@ EOF
     done
     "$0" install site tunnel
     ;;
+  admin)
+    # Role changes reach the user's session within 15 minutes (on the next token refresh).
+    db_url="$(sed -n 's/^DATABASE_URL=//p' "$ROOT/apps/api/.env" | tr -d '"' | sed 's/?.*//')"
+    psql_db() { /opt/homebrew/opt/postgresql@16/bin/psql "$db_url" -v ON_ERROR_STOP=1 -X -q "$@"; }
+    case "${2:-list}" in
+      list)
+        psql_db -c 'SELECT email, "displayName", "createdAt"::date AS since FROM "User" WHERE role = '\''ADMIN'\'' ORDER BY "createdAt"'
+        ;;
+      grant|revoke)
+        [ -n "${3:-}" ] || { echo "usage: $0 admin $2 <email>" >&2; exit 1; }
+        role=$([ "$2" = grant ] && echo ADMIN || echo USER)
+        updated="$(psql_db -tA -v email="$3" -v role="$role" <<'SQL'
+UPDATE "User" SET role = :'role'::"UserRole" WHERE email = lower(trim(:'email')) RETURNING email || ' is now ' || role;
+SQL
+)"
+        [ -n "$updated" ] && echo "$updated" || { echo "No account with email $3 (they need to sign up first)." >&2; exit 1; }
+        ;;
+      *) echo "usage: $0 admin list|grant <email>|revoke <email>" >&2; exit 1 ;;
+    esac
+    ;;
   url)
     tunnel_url
     ;;
@@ -189,7 +211,7 @@ EOF
     if [ -n "$url" ]; then check public "$url/"; check public-api "$url/api/health"; else echo "  public   (no tunnel URL yet)"; fi
     ;;
   *)
-    echo "usage: $0 install [svc…]|uninstall|status|url|restart [svc…]|logs [svc]|release|domain <name>" >&2
+    echo "usage: $0 install [svc…]|uninstall|status|url|restart [svc…]|logs [svc]|release|domain <name>|admin list|grant <email>|revoke <email>" >&2
     exit 1
     ;;
 esac

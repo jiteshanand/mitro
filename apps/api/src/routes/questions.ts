@@ -25,6 +25,7 @@ import { logQuestionEvent } from "../lib/questionEvents.js";
 import { optionalViewer, optionalViewerId, canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
 import { lockFinalPredictions } from "../lib/finalPrediction.js";
 import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
+import { questionImageUrl } from "../lib/questionImages.js";
 
 const DISPUTE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PENDING_QUESTIONS_PER_DAY = 5;
@@ -75,6 +76,8 @@ type QuestionWithAuthor = {
   closesAt: Date;
   createdAt: Date;
   updatedAt: Date;
+  imageStatus: "PENDING" | "READY" | "FAILED" | "REMOVED";
+  imageVersion: number;
   author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null };
   group: { name: string; inviteCode: string } | null;
 };
@@ -168,6 +171,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     viewerIsGroupOwner,
     outcome,
     myScore,
+    imageUrl: questionImageUrl(question),
   };
 }
 
@@ -318,6 +322,7 @@ export async function listQuestionSummaries(
         type: q.type,
         optionA: q.optionA,
         optionB: q.optionB,
+        imageUrl: questionImageUrl(q),
       };
     }),
   );
@@ -415,6 +420,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
           type: q.type,
           optionA: q.optionA,
           optionB: q.optionB,
+          imageUrl: questionImageUrl(q),
         };
       }),
     );
@@ -622,6 +628,10 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         ...(body.optionB !== undefined ? { optionB: body.optionB } : {}),
         ...(body.resolutionCriteria !== undefined ? { resolutionCriteria: body.resolutionCriteria } : {}),
         ...(body.closesAt !== undefined ? { closesAt: new Date(body.closesAt) } : {}),
+        // A new title may need a different picture; an admin-removed one stays removed.
+        ...(body.title !== undefined && body.title !== question.title && question.imageStatus !== "REMOVED"
+          ? { imageStatus: "PENDING" as const, imageAttempts: 0 }
+          : {}),
       },
       include: { author: true, group: { select: { name: true, inviteCode: true } } },
     })) as QuestionWithAuthor;

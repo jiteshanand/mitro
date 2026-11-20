@@ -126,6 +126,19 @@ const closesAtMustBeFuture = (data: { closesAt?: string }, ctx: z.RefinementCtx)
 };
 
 export const createQuestionSchema = questionFieldsSchema.superRefine(closesAtMustBeFuture).superRefine(optionsMatchType);
+
+/** A question as it stands mid-wizard, sent for AI help — any field may still be rough or empty. */
+export const aiDraftSchema = z.object({
+  type: z.nativeEnum(QuestionType),
+  title: z.string().trim().min(5).max(300),
+  description: z.string().trim().max(2000).default(""),
+  optionA: z.string().trim().max(60).optional(),
+  optionB: z.string().trim().max(60).optional(),
+  resolutionCriteria: z.string().trim().max(1000).optional(),
+  category: z.string().trim().max(40).optional(),
+  closesAt: z.string().datetime().optional(),
+});
+export type AiDraftInput = z.input<typeof aiDraftSchema>;
 export type CreateQuestionInput = z.input<typeof createQuestionSchema>;
 
 // A question's type is fixed once created; option labels may still be edited

@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { outcomeLabel, type CastVoteInput, type MyVote, type QuestionOutcomes, type VoteDirection } from "@predictor/shared";
 import { HotTakeInput } from "./HotTakeInput.js";
+import { OutcomeRows } from "./OutcomeRows.js";
 
 interface InlineVoteControlProps {
   myVote: MyVote | null;
   outcomes: QuestionOutcomes;
+  yesWeightedPct: number;
+  fill?: boolean;
   onVote: (input: CastVoteInput) => Promise<void>;
 }
 
 const DEFAULT_CONFIDENCE = 70;
 
-export function InlineVoteControl({ myVote, outcomes, onVote }: InlineVoteControlProps) {
+export function InlineVoteControl({ myVote, outcomes, yesWeightedPct, fill, onVote }: InlineVoteControlProps) {
   const [open, setOpen] = useState(false);
   const ab = outcomes.type === "AB" ? " is-ab" : "";
   const [direction, setDirection] = useState<VoteDirection>("YES");
@@ -54,24 +57,13 @@ export function InlineVoteControl({ myVote, outcomes, onVote }: InlineVoteContro
   if (!open) {
     return (
       <div onClick={stop}>
-        <div className="vote-pills">
-          <button
-            type="button"
-            className={`vote-pill vote-pill--yes${ab} ${myVote?.direction === "YES" ? "is-voted" : ""}`}
-            onClick={() => openFor("YES")}
-          >
-            {outcomeLabel(outcomes, "YES")}
-            {myVote?.direction === "YES" && " ✓"}
-          </button>
-          <button
-            type="button"
-            className={`vote-pill vote-pill--no${ab} ${myVote?.direction === "NO" ? "is-voted" : ""}`}
-            onClick={() => openFor("NO")}
-          >
-            {outcomeLabel(outcomes, "NO")}
-            {myVote?.direction === "NO" && " ✓"}
-          </button>
-        </div>
+        <OutcomeRows
+          outcomes={outcomes}
+          yesWeightedPct={yesWeightedPct}
+          myDirection={myVote?.direction}
+          onPick={openFor}
+          fill={fill}
+        />
         {myVote?.hotTake && (
           <p className="my-hot-take" title="Your hot take">
             🔥 “{myVote.hotTake}”

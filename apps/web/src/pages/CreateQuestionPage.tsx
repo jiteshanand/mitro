@@ -1,10 +1,19 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { outcomeLabel, type GroupSummaryDTO, type QuestionSummaryDTO, type QuestionType } from "@predictor/shared";
+import {
+  outcomeLabel,
+  type AiCheckField,
+  type AiDraftInput,
+  type GroupSummaryDTO,
+  type QuestionSummaryDTO,
+  type QuestionType,
+} from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
+import { useAuthConfig } from "../lib/useAuthConfig.js";
 import { QuestionTile } from "../components/QuestionTile.js";
 import { CategoryTag } from "../components/CategoryTag.js";
+import { AiButton, AiCheckBox, AiEditedTag } from "../components/AskAi.js";
 
 type Step = "type" | "question" | "settings" | "preview";
 
@@ -62,6 +71,9 @@ interface Draft {
 
 type DraftErrors = Partial<Record<keyof Draft, string>>;
 
+/** Fields the one-tap AI enhance may rewrite. */
+type AiFieldKey = "title" | "optionA" | "optionB" | "description" | "closeDate" | "closeTime" | "resolutionCriteria" | "category";
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const toDateValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const toTimeValue = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -96,6 +108,12 @@ function validateQuestion(type: QuestionType, d: Draft): DraftErrors {
   }
   if (len(d.description) < 10) errors.description = "At least 10 characters.";
   else if (len(d.description) > LIMITS.description) errors.description = `At most ${LIMITS.description} characters.`;
+  if (!d.closeDate) errors.closeDate = "Pick a closing date.";
+  if (!d.closeTime) errors.closeTime = "Pick a closing time.";
+  const closesAt = closesAtOf(d);
+  if (closesAt && closesAt.getTime() <= Date.now()) errors.closeDate = "Closing time must be in the future.";
+  if (len(d.resolutionCriteria) < 10) errors.resolutionCriteria = "At least 10 characters.";
+  else if (len(d.resolutionCriteria) > LIMITS.resolutionCriteria) errors.resolutionCriteria = `At most ${LIMITS.resolutionCriteria} characters.`;
   return errors;
 }
 
@@ -103,12 +121,6 @@ function validateSettings(d: Draft, groups: GroupSummaryDTO[] | null): DraftErro
   const errors: DraftErrors = {};
   if (len(d.category) < 2) errors.category = "Pick or type a category.";
   if (d.groupId && groups && !groups.some((g) => g.id === d.groupId)) errors.groupId = "Choose one of your groups.";
-  if (!d.closeDate) errors.closeDate = "Pick a closing date.";
-  if (!d.closeTime) errors.closeTime = "Pick a closing time.";
-  const closesAt = closesAtOf(d);
-  if (closesAt && closesAt.getTime() <= Date.now()) errors.closeDate = "Closing time must be in the future.";
-  if (len(d.resolutionCriteria) < 10) errors.resolutionCriteria = "At least 10 characters.";
-  else if (len(d.resolutionCriteria) > LIMITS.resolutionCriteria) errors.resolutionCriteria = `At most ${LIMITS.resolutionCriteria} characters.`;
   return errors;
 }
 
@@ -155,18 +167,113 @@ export function CreateQuestionPage() {
     api.getCategories().then(setCategories).catch(() => setCategories([]));
   }, []);
 
+  /** The asker's own text for each field the AI rewrote, kept from the first rewrite so Undo always restores it. */
+  const [aiBefore, setAiBefore] = useState<Partial<Record<AiFieldKey, string>>>({});
+  const [altTitles, setAltTitles] = useState<string[]>([]);
+  const [enhancing, setEnhancing] = useState(false);
+  const [enhanceError, setEnhanceError] = useState<string | null>(null);
+  const questionTopRef = useRef<HTMLDivElement>(null);
+
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
     setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
+    // Typing over an AI rewrite makes it the asker's own text.
+    if (key in aiBefore) {
+      setAiBefore((b) => {
+        const next = { ...b };
+        delete next[key as AiFieldKey];
+        if (key === "optionA") delete next.optionB;
+        if (key === "optionB") delete next.optionA;
+        if (key === "closeDate") delete next.closeTime;
+        if (key === "closeTime") delete next.closeDate;
+        return next;
+      });
+    }
   };
 
   const applyPreset = (at: Date) => {
     setDraft((d) => ({ ...d, closeDate: toDateValue(at), closeTime: toTimeValue(at) }));
     setErrors((e) => ({ ...e, closeDate: undefined, closeTime: undefined }));
+    setAiBefore((b) => {
+      const next = { ...b };
+      delete next.closeDate;
+      delete next.closeTime;
+      return next;
+    });
   };
 
   const selectedGroup = groups?.find((g) => g.id === draft.groupId) ?? null;
   const closesAt = closesAtOf(draft);
+  const aiOn = Boolean(useAuthConfig()?.ai);
+
+  const aiDraft = (): AiDraftInput => ({
+    type: type ?? "YES_NO",
+    title: draft.title.trim(),
+    description: draft.description.trim(),
+    ...(type === "AB" ? { optionA: draft.optionA.trim(), optionB: draft.optionB.trim() } : {}),
+    ...(draft.resolutionCriteria.trim() ? { resolutionCriteria: draft.resolutionCriteria.trim() } : {}),
+    ...(draft.category.trim() ? { category: draft.category.trim() } : {}),
+    ...(closesAt && !Number.isNaN(closesAt.getTime()) ? { closesAt: closesAt.toISOString() } : {}),
+  });
+
+  const enhance = async () => {
+    setEnhancing(true);
+    setEnhanceError(null);
+    try {
+      const r = await api.aiEnhanceQuestion(aiDraft());
+      const next: Partial<Record<AiFieldKey, string>> = {
+        title: r.title,
+        description: r.description,
+        resolutionCriteria: r.resolutionCriteria,
+      };
+      if (type === "AB" && r.optionA && r.optionB) {
+        next.optionA = r.optionA;
+        next.optionB = r.optionB;
+      }
+      if (r.closesAt) {
+        const at = new Date(r.closesAt);
+        next.closeDate = toDateValue(at);
+        next.closeTime = toTimeValue(at);
+      }
+      if (!draft.category.trim()) next.category = r.category;
+      const changed = (Object.keys(next) as AiFieldKey[]).filter((k) => next[k] !== draft[k]);
+      setAiBefore((b) => {
+        const kept = { ...b };
+        for (const k of changed) if (!(k in kept)) kept[k] = draft[k];
+        return kept;
+      });
+      setDraft((d) => ({ ...d, ...next }));
+      setErrors((e) => {
+        const cleared = { ...e };
+        for (const k of changed) delete cleared[k];
+        return cleared;
+      });
+      setAltTitles(r.altTitles.filter((t) => t !== r.title));
+      questionTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      setEnhanceError(err instanceof Error ? err.message : "AI help failed. Please try again.");
+    } finally {
+      setEnhancing(false);
+    }
+  };
+
+  const undoAi = (keys: AiFieldKey[]) => {
+    setDraft((d) => {
+      const restored = { ...d };
+      for (const k of keys) if (k in aiBefore) restored[k] = aiBefore[k]!;
+      return restored;
+    });
+    setAiBefore((b) => {
+      const next = { ...b };
+      for (const k of keys) delete next[k];
+      return next;
+    });
+    if (keys.includes("title")) setAltTitles([]);
+  };
+
+  const aiEditedCount = Object.keys(aiBefore).filter((k) => k !== "optionB" && k !== "closeTime" && k !== "category").length;
+
+  const editField = (field: AiCheckField) => goTo(field === "category" ? "settings" : "question");
 
   const goTo = (next: Step) => {
     setErrors({});
@@ -228,6 +335,7 @@ export function CreateQuestionPage() {
       type,
       optionA: type === "AB" ? draft.optionA.trim() : null,
       optionB: type === "AB" ? draft.optionB.trim() : null,
+      imageUrl: null,
     };
   }, [type, user, draft, selectedGroup, closesAt]);
 
@@ -308,7 +416,7 @@ export function CreateQuestionPage() {
 
       {step === "question" && type && (
         <form className="form-grid" onSubmit={(e) => submitStep(e, validateQuestion(type, draft), "settings")} noValidate>
-          <div>
+          <div ref={questionTopRef}>
             <h2 className="ask-heading">Frame your question</h2>
             <p className="ask-sub">
               {typeName} question ·{" "}
@@ -319,11 +427,21 @@ export function CreateQuestionPage() {
           </div>
 
           <label className="ask-field">
-            <span>Your question *</span>
-            <input
+            <span className="ask-field__label">
+              Your question *{"title" in aiBefore && <AiEditedTag onUndo={() => undoAi(["title"])} />}
+            </span>
+            <textarea
+              className="ask-title-input"
+              rows={2}
               placeholder={placeholders.title}
               value={draft.title}
-              onChange={(e) => set("title", e.target.value)}
+              onChange={(e) => set("title", e.target.value.replace(/\n/g, " "))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
               maxLength={LIMITS.title}
               autoFocus
             />
@@ -332,10 +450,28 @@ export function CreateQuestionPage() {
               <Counter value={draft.title} max={LIMITS.title} />
             </span>
           </label>
+          {"title" in aiBefore && altTitles.length > 0 && (
+            <div className="ai-alts">
+              <small>Other wordings:</small>
+              {altTitles.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={`ask-chip ai-chip${draft.title === t ? " is-on" : ""}`}
+                  onClick={() => setDraft((d) => ({ ...d, title: t }))}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          )}
 
           {type === "AB" && (
             <div className="ask-options-box">
-              <p className="ask-options-box__hint">Add the two options people will choose between.</p>
+              <p className="ask-options-box__hint">
+                Add the two options people will choose between.
+                {"optionA" in aiBefore && <AiEditedTag onUndo={() => undoAi(["optionA", "optionB"])} />}
+              </p>
               <div className="ask-options">
                 <label className="ask-field ask-option ask-option--a">
                   <span>Option A *</span>
@@ -355,9 +491,11 @@ export function CreateQuestionPage() {
           )}
 
           <label className="ask-field">
-            <span>Description *</span>
+            <span className="ask-field__label">
+              Description *{"description" in aiBefore && <AiEditedTag onUndo={() => undoAi(["description"])} />}
+            </span>
             <textarea
-              rows={3}
+              rows={"description" in aiBefore ? 5 : 3}
               placeholder="Context people need to make a call — what's at stake, key facts, links."
               value={draft.description}
               onChange={(e) => set("description", e.target.value)}
@@ -368,6 +506,80 @@ export function CreateQuestionPage() {
               <Counter value={draft.description} max={LIMITS.description} />
             </span>
           </label>
+
+          <div className="ask-field">
+            <span className="ask-field__label">
+              Voting closes *
+              {("closeDate" in aiBefore || "closeTime" in aiBefore) && (
+                <AiEditedTag onUndo={() => undoAi(["closeDate", "closeTime"])} />
+              )}
+            </span>
+            <div className="ask-presets">
+              {CLOSE_PRESETS.map((p) => (
+                <button key={p.label} type="button" className="ask-chip" onClick={() => applyPreset(p.at())}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="ask-datetime">
+              <label>
+                <small>Date</small>
+                <input type="date" value={draft.closeDate} min={toDateValue(new Date())} onChange={(e) => set("closeDate", e.target.value)} />
+              </label>
+              <label>
+                <small>Time</small>
+                <input type="time" value={draft.closeTime} onChange={(e) => set("closeTime", e.target.value)} />
+              </label>
+            </div>
+            {(errors.closeDate || errors.closeTime) && <small className="error-text">{errors.closeDate ?? errors.closeTime}</small>}
+          </div>
+
+          <label className="ask-field">
+            <span className="ask-field__label">
+              Resolution criteria *
+              {"resolutionCriteria" in aiBefore && <AiEditedTag onUndo={() => undoAi(["resolutionCriteria"])} />}
+            </span>
+            <textarea
+              rows={"resolutionCriteria" in aiBefore ? 8 : 3}
+              placeholder={placeholders.criteria}
+              value={draft.resolutionCriteria}
+              onChange={(e) => set("resolutionCriteria", e.target.value)}
+              maxLength={LIMITS.resolutionCriteria}
+            />
+            <span className="ask-field__foot">
+              {errors.resolutionCriteria ? <small className="error-text">{errors.resolutionCriteria}</small> : <span />}
+              <Counter value={draft.resolutionCriteria} max={LIMITS.resolutionCriteria} />
+            </span>
+          </label>
+
+          {aiOn && (
+            <div className="ai-box ai-enhance">
+              <div className="ai-box__head">
+                <div>
+                  <strong>{aiEditedCount > 0 ? "AI has polished your question" : "Make it great with AI"}</strong>
+                  <small>
+                    {aiEditedCount > 0
+                      ? "Review the fields marked ✨ above. Next keeps them; Undo any you don't like."
+                      : "One tap fixes grammar, sharpens the question, writes the description and resolution criteria, and suggests when voting should close."}
+                  </small>
+                </div>
+                <AiButton onClick={enhance} loading={enhancing} disabled={len(draft.title) < 5}>
+                  {aiEditedCount > 0 ? "Enhance again" : "Enhance with AI"}
+                </AiButton>
+              </div>
+              {len(draft.title) < 5 && <small className="muted-text">Type your question first, even roughly.</small>}
+              {enhanceError && <small className="error-text">{enhanceError}</small>}
+              {aiEditedCount > 0 && (
+                <button
+                  type="button"
+                  className="ask-link ai-enhance__revert"
+                  onClick={() => undoAi(Object.keys(aiBefore) as AiFieldKey[])}
+                >
+                  Keep my original for everything
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="ask-actions ask-actions--split">
             <button type="button" className="btn btn--ghost" onClick={() => goTo("type")}>
@@ -384,11 +596,13 @@ export function CreateQuestionPage() {
         <form className="form-grid" onSubmit={(e) => submitStep(e, validateSettings(draft, groups), "preview")} noValidate>
           <div>
             <h2 className="ask-heading">Question settings</h2>
-            <p className="ask-sub">Who can take part, when it closes, and how it's decided.</p>
+            <p className="ask-sub">Where it's filed and who can take part.</p>
           </div>
 
           <label className="ask-field">
-            <span>Category *</span>
+            <span className="ask-field__label">
+              Category *{"category" in aiBefore && <AiEditedTag onUndo={() => undoAi(["category"])} />}
+            </span>
             <input list="ask-categories" placeholder="e.g. Sports" value={draft.category} onChange={(e) => set("category", e.target.value)} maxLength={LIMITS.category} />
             <datalist id="ask-categories">
               {categories.map((c) => (
@@ -439,43 +653,6 @@ export function CreateQuestionPage() {
             {errors.groupId && <small className="error-text">{errors.groupId}</small>}
           </fieldset>
 
-          <div className="ask-field">
-            <span>Closes *</span>
-            <div className="ask-presets">
-              {CLOSE_PRESETS.map((p) => (
-                <button key={p.label} type="button" className="ask-chip" onClick={() => applyPreset(p.at())}>
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            <div className="ask-datetime">
-              <label>
-                <small>Date</small>
-                <input type="date" value={draft.closeDate} min={toDateValue(new Date())} onChange={(e) => set("closeDate", e.target.value)} />
-              </label>
-              <label>
-                <small>Time</small>
-                <input type="time" value={draft.closeTime} onChange={(e) => set("closeTime", e.target.value)} />
-              </label>
-            </div>
-            {(errors.closeDate || errors.closeTime) && <small className="error-text">{errors.closeDate ?? errors.closeTime}</small>}
-          </div>
-
-          <label className="ask-field">
-            <span>Resolution criteria *</span>
-            <textarea
-              rows={3}
-              placeholder={placeholders.criteria}
-              value={draft.resolutionCriteria}
-              onChange={(e) => set("resolutionCriteria", e.target.value)}
-              maxLength={LIMITS.resolutionCriteria}
-            />
-            <span className="ask-field__foot">
-              {errors.resolutionCriteria ? <small className="error-text">{errors.resolutionCriteria}</small> : <span />}
-              <Counter value={draft.resolutionCriteria} max={LIMITS.resolutionCriteria} />
-            </span>
-          </label>
-
           <div className="ask-actions ask-actions--split">
             <button type="button" className="btn btn--ghost" onClick={() => goTo("question")}>
               ← Back
@@ -524,11 +701,12 @@ export function CreateQuestionPage() {
             <dt>Resolution criteria</dt>
             <dd className="ask-summary__text">
               {draft.resolutionCriteria.trim()}{" "}
-              <button type="button" className="ask-link" onClick={() => goTo("settings")}>
+              <button type="button" className="ask-link" onClick={() => goTo("question")}>
                 Edit
               </button>
             </dd>
           </dl>
+          {aiOn && <AiCheckBox buildDraft={aiDraft} onEdit={editField} />}
           {!draft.groupId && <p className="muted-text">Public questions are checked by a moderator before they appear in the feed.</p>}
           {publishError && <div className="error-text">{publishError}</div>}
           <div className="ask-actions ask-actions--split">

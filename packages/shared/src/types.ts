@@ -69,6 +69,8 @@ export interface QuestionSummaryDTO {
   /** Set only for AB questions: the labels for YES (A) and NO (B). */
   optionA: string | null;
   optionB: string | null;
+  /** The question's own cover photo; null until it's generated (show the category photo). */
+  imageUrl: string | null;
 }
 
 export interface QuestionDetailDTO extends QuestionSummaryDTO {
@@ -401,6 +403,36 @@ export interface AuthConfigDTO {
   google: boolean;
   /** Cloudflare Turnstile site key; null when bot checks are off (local dev). */
   turnstileSiteKey: string | null;
+  /** AI writing help in the Ask wizard is configured. */
+  ai: boolean;
+}
+
+/** One AI pass over the question page; options are null for Yes/No questions. */
+export interface AiEnhanceDTO {
+  title: string;
+  /** Other wordings of the same question (more specific, more engaging). */
+  altTitles: string[];
+  description: string;
+  optionA: string | null;
+  optionB: string | null;
+  /** Always in Mitro's fixed "Resolves … if / Source / Void if" format. */
+  resolutionCriteria: string;
+  /** Suggested voting close (ISO); null when nothing in the question pins a date. */
+  closesAt: string | null;
+  category: string;
+}
+
+export type AiCheckField = "title" | "description" | "options" | "resolutionCriteria" | "closesAt" | "category";
+
+export interface AiCheckIssueDTO {
+  field: AiCheckField;
+  /** "warning" = likely to cause disputes or rejection; "suggestion" = would make it better. */
+  severity: "warning" | "suggestion";
+  message: string;
+}
+
+export interface AiCheckDTO {
+  issues: AiCheckIssueDTO[];
 }
 
 export interface LinkedProviderDTO {
@@ -422,6 +454,8 @@ export interface AccountDTO {
   region: string | null;
   interests: string[];
   onboarded: boolean;
+  /** Current public profile, so clients can refresh a cached copy (e.g. after a role change). */
+  user: PublicUser;
 }
 
 export interface SuspiciousSignupDTO {

@@ -10,3 +10,4 @@ build/
 .tmp/
 apps/api/prisma/dev.db
 apps/api/generated/
+apps/api/data/
