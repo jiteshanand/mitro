@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { warmShareCard } from "../lib/apiBase.js";
 import { usePredictionShare } from "../lib/usePredictionShareUrl.js";
 import { ShareMenu } from "./ShareMenu.js";
+import { whatsappShareUrl } from "./ShareIcons.js";
 
 interface CalledItBannerProps {
   questionId: string;
@@ -41,7 +42,8 @@ export function CalledItBanner({ questionId, title, myVote, outcomes, resolution
   const shareText = myVote.hotTake ? `${message}\nMy hot take: “${myVote.hotTake}”` : message;
   const linkToShare = shareable ? share?.url : `${window.location.origin}/questions/${questionId}`;
   useEffect(() => warmShareCard(share?.url), [share?.url]);
-  const whatsappUrl = linkToShare ? `https://wa.me/?text=${encodeURIComponent(`${shareText}\n"${title}"\n${linkToShare}`)}` : null;
+  // A shareable link previews with the question; the plain fallback link doesn't, so it names it.
+  const whatsappUrl = linkToShare ? whatsappShareUrl(linkToShare, shareable ? shareText : `${shareText}\n"${title}"`) : null;
 
   return (
     <div className={`card called-it ${correct ? "called-it--win" : "called-it--miss"}`}>

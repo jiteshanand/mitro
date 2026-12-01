@@ -34,5 +34,15 @@ export function ShareButton({ questionId, title, summary, groupInvite, compact, 
     );
   }
   const url = getShareUrl(questionId, user?.referralCode);
-  return <ShareMenu url={url} title={title} summary={summary} compact={compact} pill={pill} dropUp={dropUp} />;
+  return (
+    <ShareMenu
+      url={url}
+      title={title}
+      summary={summary}
+      whatsappText="What's your call? Vote on Mitro 👇"
+      compact={compact}
+      pill={pill}
+      dropUp={dropUp}
+    />
+  );
 }

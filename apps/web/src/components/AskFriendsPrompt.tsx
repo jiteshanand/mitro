@@ -37,10 +37,11 @@ export function AskFriendsPrompt({ questionId, title, myVote, outcomes, yesWeigh
       ? `Only ${agreePct}% agree with you. Can your friends back you up?`
       : `${agreePct}% agree with you. What would your friends say?`;
   const crowdLine = first ? "I'm the first to call it on Mitro" : minority ? `Only ${agreePct}% on Mitro agree with me` : `${agreePct}% on Mitro agree`;
-  const message = groupInvite
-    ? `I said ${pick} (${myVote.confidence}% sure) 🤔\n“${title}”\nJoin our group “${groupInvite.groupName}” on Mitro and make your call 👇`
-    : `I said ${pick} (${myVote.confidence}% sure) 🤔\n“${title}”\n${crowdLine}. What's your call? 👇`;
-  const links = shareLinks(url, message);
+  const callout = groupInvite
+    ? `Join our group “${groupInvite.groupName}” on Mitro and make your call 👇`
+    : `${crowdLine}. What's your call? 👇`;
+  const message = `I said ${pick} (${myVote.confidence}% sure) 🤔\n“${title}”\n${callout}`;
+  const links = shareLinks(url, message, `I said ${pick} (${myVote.confidence}% sure) 🤔\n${callout}`);
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(url);

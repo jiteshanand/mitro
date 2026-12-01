@@ -55,11 +55,16 @@ export function MoreIcon({ size = 14 }: IconProps) {
   );
 }
 
-/** Per-channel share intents. `text` is the message body; WhatsApp gets the
- * link appended inline since it has no separate URL parameter. */
-export function shareLinks(url: string, text: string) {
+/** WhatsApp has no separate URL parameter, so the link rides at the end of the message. */
+export function whatsappShareUrl(url: string, text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`;
+}
+
+/** Per-channel share intents. `text` is the message body. WhatsApp's link preview already
+ * shows the question as its title and on the card, so `whatsappText` should leave it out. */
+export function shareLinks(url: string, text: string, whatsappText = text) {
   return {
-    whatsapp: `https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`,
+    whatsapp: whatsappShareUrl(url, whatsappText),
     x: `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`,
     linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
   };

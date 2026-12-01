@@ -14,12 +14,14 @@ interface ShareMenuProps {
   label?: string;
   /** Shown at the top of the menu — e.g. that the link is also a group invite. */
   note?: string;
+  /** WhatsApp message, when `summary` would repeat what the link preview already shows. */
+  whatsappText?: string;
 }
 
 /** The actual dropdown UI, shared by ShareButton (a question) and
  * SharePredictionButton (one user's own vote on a question) — they only
  * differ in which URL/title/summary they hand in. */
-export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = "Share", note }: ShareMenuProps) {
+export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = "Share", note, whatsappText }: ShareMenuProps) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -55,7 +57,7 @@ export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = 
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const links = shareLinks(url, `${title} — ${summary}`);
+  const links = shareLinks(url, `${title} — ${summary}`, whatsappText ?? summary);
   const canNativeShare = typeof navigator !== "undefined" && "share" in navigator;
 
   const triggerClass = pill ? "share-pill" : compact ? "share-button__icon" : "btn btn--ghost";
