@@ -97,6 +97,9 @@ const questionFieldsSchema = z.object({
   type: z.nativeEnum(QuestionType).default(QuestionType.YES_NO),
   optionA: z.string().trim().min(1).max(40).optional(),
   optionB: z.string().trim().min(1).max(40).optional(),
+  // null clears it on edit.
+  leagueId: z.string().uuid().nullable().optional(),
+  matchFixture: z.string().trim().max(80).nullable().optional(),
 });
 
 const optionsMatchType = (data: { type?: QuestionType; optionA?: string; optionB?: string }, ctx: z.RefinementCtx) => {
@@ -125,7 +128,20 @@ const closesAtMustBeFuture = (data: { closesAt?: string }, ctx: z.RefinementCtx)
   }
 };
 
-export const createQuestionSchema = questionFieldsSchema.superRefine(closesAtMustBeFuture).superRefine(optionsMatchType);
+/** Flash room lengths, in minutes. */
+export const FLASH_ROOM_MINUTES = [60, 180] as const;
+
+export const createQuestionSchema = questionFieldsSchema
+  .extend({
+    // The server sets closesAt from this, so the client's closesAt is only a fallback.
+    flashMinutes: z
+      .number()
+      .int()
+      .refine((m) => (FLASH_ROOM_MINUTES as readonly number[]).includes(m), "Flash rooms last 1 or 3 hours")
+      .optional(),
+  })
+  .superRefine(closesAtMustBeFuture)
+  .superRefine(optionsMatchType);
 
 /** A question as it stands mid-wizard, sent for AI help — any field may still be rough or empty. */
 export const aiDraftSchema = z.object({
@@ -237,8 +253,39 @@ export const listQuestionsQuerySchema = z.object({
   search: z.string().optional(),
   sort: z.enum(["quality", "active", "closing", "newest"]).default("quality"),
   authorId: z.string().uuid().optional(),
+  /** A league slug, e.g. "ipl". */
+  league: z.string().max(40).optional(),
 });
 export type ListQuestionsQuery = z.infer<typeof listQuestionsQuerySchema>;
+
+const optionalLeagueText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((s) => s || null)
+    .nullable()
+    .optional();
+
+export const leagueSchema = z.object({
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lowercase letters, numbers and dashes")
+    .min(2)
+    .max(30),
+  shortName: z.string().trim().min(2).max(12),
+  name: z.string().trim().min(3).max(60),
+  category: z.string().trim().min(2).max(40),
+  season: optionalLeagueText(20),
+  tagline: optionalLeagueText(200),
+  isActive: z.boolean().default(true),
+  sortOrder: z.number().int().min(0).max(999).default(0),
+});
+export type LeagueInput = z.input<typeof leagueSchema>;
+export const updateLeagueSchema = leagueSchema.partial();
+export type UpdateLeagueInput = z.input<typeof updateLeagueSchema>;
 
 export const historyQuerySchema = z.object({
   range: z.enum(["1h", "24h", "7d", "all"]).default("24h"),

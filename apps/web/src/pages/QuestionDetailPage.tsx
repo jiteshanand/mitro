@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   consensusSummary,
@@ -10,27 +10,29 @@ import {
 import { api, getAccessToken } from "../lib/api.js";
 import { getSocket } from "../lib/socket.js";
 import { useAuth } from "../lib/AuthContext.js";
-import { TrendChart } from "../components/TrendChart.js";
-import { VoteWidget } from "../components/VoteWidget.js";
-import { OutcomeRows } from "../components/OutcomeRows.js";
+import type { TrendRange } from "../components/TrendChart.js";
 import { StarRating } from "../components/StarRating.js";
-import { CategoryTag } from "../components/CategoryTag.js";
 import { FollowButton } from "../components/FollowButton.js";
 import { ShareButton } from "../components/ShareButton.js";
 import { SharePredictionButton } from "../components/SharePredictionButton.js";
 import { CalledItBanner } from "../components/CalledItBanner.js";
 import { ChallengeButton } from "../components/ChallengeButton.js";
-import { CommentsSection } from "../components/CommentsSection.js";
-import { QuestionHistory } from "../components/QuestionHistory.js";
 import { QuestionForm, type QuestionFormValues } from "../components/QuestionForm.js";
-import { QuestionHero } from "../components/QuestionHero.js";
 import { CriteriaList } from "../components/CriteriaList.js";
 import { RelatedQuestions } from "../components/RelatedQuestions.js";
+import { CategoryTag } from "../components/CategoryTag.js";
+import { QuestionHeader } from "../components/question/QuestionHeader.js";
+import { CrowdCard } from "../components/question/CrowdCard.js";
+import { ForecastForm, ForecastGuest, ForecastResult } from "../components/question/ForecastRail.js";
+import { TakesPanel } from "../components/question/TakesPanel.js";
+import { ActivityPanel } from "../components/question/ActivityPanel.js";
 
 const EDITABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
 const WITHDRAWABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
 const DISPUTE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const REPORT_REASONS = ["Spam", "Misinformation", "Abuse or harassment", "Duplicate", "Other"];
+
+type Tab = "discussion" | "rules" | "activity";
 
 export function QuestionDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -39,6 +41,7 @@ export function QuestionDetailPage() {
   const [question, setQuestion] = useState<QuestionDetailDTO | null>(null);
   const [snapshots, setSnapshots] = useState<AggregateSnapshotDTO[]>([]);
   const [commentsVersion, setCommentsVersion] = useState(0);
+  const [commentCount, setCommentCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -47,16 +50,17 @@ export function QuestionDetailPage() {
   const [reportSent, setReportSent] = useState(false);
   const [disputing, setDisputing] = useState(false);
   const [disputeReason, setDisputeReason] = useState("");
+  const [resolving, setResolving] = useState(false);
   const [resolveSourceUrl, setResolveSourceUrl] = useState("");
   const [resolveNote, setResolveNote] = useState("");
-  const [range, setRange] = useState<"1h" | "24h" | "7d" | "all">("all");
+  const [range, setRange] = useState<TrendRange>("all");
   const [imageNote, setImageNote] = useState<string | null>(null);
-  const [tab, setTab] = useState<"about" | "discussion" | "history">(location.hash === "#discussion" ? "discussion" : "about");
+  const [tab, setTab] = useState<Tab>(location.hash === "#rules" ? "rules" : "discussion");
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
-    const detail = await api.getQuestion(id);
-    setQuestion(detail);
+    setQuestion(await api.getQuestion(id));
   }, [id]);
 
   useEffect(() => {
@@ -65,14 +69,12 @@ export function QuestionDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    // Defaults to "all" so a question's trend is visible even if its last vote
-    // was more than a day ago — a 24h-only window was hiding real history.
     api.getHistory(id, range).then(setSnapshots).catch(() => {});
   }, [id, range]);
 
   useEffect(() => {
-    // React Router doesn't auto-scroll to a URL hash, so the feed's comment-count
-    // link (/questions/:id#discussion) needs a manual nudge once content has rendered.
+    // React Router doesn't scroll to a URL hash on its own, so the feed's
+    // "jump into the thread" links (/questions/:id#discussion) need a nudge.
     if (location.hash === "#discussion" && question) {
       setTab("discussion");
       document.getElementById("discussion")?.scrollIntoView({ behavior: "smooth" });
@@ -92,10 +94,8 @@ export function QuestionDetailPage() {
       setQuestion((prev) => (prev ? { ...prev, aggregate: { yesWeightedPct: payload.yesWeightedPct, totalVotes: payload.totalVotes } } : prev));
       setSnapshots((prev) => [...prev, payload.snapshot]);
     };
-    const onResolved = (payload: { questionId: string; resolution: "YES" | "NO"; resolvedAt: string }) => {
+    const onResolved = (payload: { questionId: string }) => {
       if (payload.questionId !== id) return;
-      setQuestion((prev) => (prev ? { ...prev, status: "RESOLVED", resolution: payload.resolution, resolvedAt: payload.resolvedAt } : prev));
-      // Pull the full detail too, so the "x% got it right" outcome is filled in.
       api.getQuestion(id).then(setQuestion).catch(() => {});
     };
 
@@ -111,30 +111,26 @@ export function QuestionDetailPage() {
   const handleVote = async (input: CastVoteInput) => {
     if (!id) return;
     await api.castVote(id, input);
-    const refreshed = await api.getQuestion(id);
-    setQuestion(refreshed);
+    setQuestion(await api.getQuestion(id));
     setCommentsVersion((v) => v + 1);
   };
 
   const handleResolve = async (resolution: "YES" | "NO") => {
-    if (!id) return;
-    await api.resolveQuestion(id, resolution, resolveSourceUrl.trim() || undefined, resolveNote.trim() || undefined);
+    if (!id || !question) return;
+    const source = resolveSourceUrl.trim() || undefined;
+    const note = resolveNote.trim() || undefined;
+    if (question.groupId) await api.resolveOwnQuestion(id, resolution, source, note);
+    else await api.resolveQuestion(id, resolution, source, note);
     setResolveSourceUrl("");
     setResolveNote("");
-    await load();
-  };
-
-  const handleResolveOwn = async (resolution: "YES" | "NO") => {
-    if (!id) return;
-    await api.resolveOwnQuestion(id, resolution, resolveSourceUrl.trim() || undefined, resolveNote.trim() || undefined);
-    setResolveSourceUrl("");
-    setResolveNote("");
+    setResolving(false);
     await load();
   };
 
   const handleReportSubmit = async () => {
     if (!id) return;
-    const reason = reportReason === "Other" ? reportNote.trim() || "Other" : `${reportReason}${reportNote.trim() ? `: ${reportNote.trim()}` : ""}`;
+    const reason =
+      reportReason === "Other" ? reportNote.trim() || "Other" : `${reportReason}${reportNote.trim() ? `: ${reportNote.trim()}` : ""}`;
     await api.submitReport("QUESTION", id, reason);
     setReporting(false);
     setReportNote("");
@@ -162,6 +158,8 @@ export function QuestionDetailPage() {
     const updated = await api.updateQuestion(id, {
       ...(wordingLocked ? {} : { title: values.title, description: values.description }),
       category: values.category,
+      leagueId: values.leagueId,
+      matchFixture: values.matchFixture.trim() || null,
       // Locked fields are disabled in the form (see lockCriteriaAndClose below) — omit
       // them entirely rather than resubmit the pre-filled values, since the API treats
       // their mere presence in the request as an attempt to change them.
@@ -183,65 +181,83 @@ export function QuestionDetailPage() {
     await load();
   };
 
+  const openPanel = (open: () => void) => {
+    open();
+    window.setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+  };
+
   if (error) return <p className="error-text">{error}</p>;
   if (!question) return <p>Loading…</p>;
 
-  // Logged-out visitors (whether they clicked a home-page card or opened a
-  // shared link) only ever see what a card already shows — title, category,
-  // consensus, vote count, closing date. Discussion, who asked it, and
-  // resolution evidence stay behind a sign-up/login wall, consistent
-  // regardless of how they arrived here.
   const backLink = (
     <Link to="/" className="qpage__back">
       ← Back to Home
     </Link>
   );
 
+  // Logged-out visitors (whether they clicked a home-page card or opened a
+  // shared link) only ever see what a card already shows — title, category,
+  // consensus, vote count, closing date. Discussion, who asked it, and
+  // resolution evidence stay behind a sign-up/login wall, consistent
+  // regardless of how they arrived here.
   if (!user) {
     return (
       <div className="qpage">
         {backLink}
-        <QuestionHero question={question} />
-        {question.status === "OPEN" && (
-          <div className="card qvote">
-            <h3>Your vote</h3>
-            <OutcomeRows outcomes={question} yesWeightedPct={question.aggregate.yesWeightedPct} to="/login" />
+        <div className="qlayout">
+          <div className="qlayout__main">
+            <QuestionHeader question={question} />
+            <div className="card qwall">
+              <p>
+                <strong>Log in or sign up</strong> to see who asked this, read the debate, and make your call.
+              </p>
+              <div className="qwall__actions">
+                <Link className="btn" to="/login" state={{ from: location }}>
+                  Log in
+                </Link>
+                <Link className="btn btn--ghost" to="/register" state={{ from: location }}>
+                  Sign up
+                </Link>
+              </div>
+            </div>
           </div>
-        )}
-        <div className="card" style={{ background: "var(--page)", textAlign: "center" }}>
-          <p style={{ marginTop: 0 }}>
-            <strong>Log in or sign up</strong> to see who asked this, join the discussion, and cast your vote.
-          </p>
-          <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
-            <Link className="btn" to="/login" state={{ from: location }}>
-              Log in
-            </Link>
-            <Link className="btn btn--ghost" to="/register" state={{ from: location }}>
-              Sign up
-            </Link>
-          </div>
+          <aside className="qlayout__rail">
+            <div className="card frail">
+              {question.status === "OPEN" ? (
+                <ForecastGuest question={question} />
+              ) : (
+                <div className="frail__form">
+                  <div className="frail__head">
+                    <h2>Voting closed</h2>
+                  </div>
+                  <p className="frail__note">Log in to see how this one turned out.</p>
+                </div>
+              )}
+            </div>
+          </aside>
         </div>
         {!question.groupId && <RelatedQuestions questionId={question.id} category={question.category} />}
       </div>
     );
   }
 
-  const canVote = Boolean(user) && question.status === "OPEN";
+  const canVote = question.status === "OPEN";
   const resolvableStatus = question.status === "OPEN" || question.status === "CLOSED";
-  const isAuthor = Boolean(user) && user!.id === question.author.id;
-  const canResolve = user?.role === "ADMIN" && !question.groupId && resolvableStatus;
-  const canSelfResolve = Boolean(question.groupId) && (isAuthor || question.viewerIsGroupOwner) && resolvableStatus;
-  const isOwnerOrAdmin = isAuthor || user?.role === "ADMIN";
+  const isAuthor = user.id === question.author.id;
+  const canResolve =
+    resolvableStatus && (question.groupId ? isAuthor || question.viewerIsGroupOwner : user.role === "ADMIN");
+  const isOwnerOrAdmin = isAuthor || user.role === "ADMIN";
   const canEdit = isOwnerOrAdmin && EDITABLE_STATUSES.has(question.status);
-  const voidHint =
-    question.type === "AB" ? (
-      <p className="muted-text" style={{ marginBottom: 0 }}>
-        Neither option happened (e.g. a draw or abandoned match)? Use <strong>Withdraw</strong> at the top instead
-        — it voids every prediction, so nobody's rating changes.
-      </p>
-    ) : null;
   const canWithdraw = (isOwnerOrAdmin || question.viewerIsGroupOwner) && WITHDRAWABLE_STATUSES.has(question.status);
+  const canReport = !reportSent && !question.groupId && !isAuthor;
   const wasEdited = new Date(question.updatedAt).getTime() - new Date(question.createdAt).getTime() > 2000;
+  const scored = question.status === "RESOLVED" || question.status === "DISPUTED";
+  const canDispute =
+    question.status === "RESOLVED" &&
+    question.resolvedAt !== null &&
+    Date.now() - new Date(question.resolvedAt).getTime() <= DISPUTE_WINDOW_MS;
+  const shareable = !question.groupId || Boolean(question.groupInviteCode);
+  const takesCount = commentCount ?? question.commentCount;
 
   const handleImage = async (action: "regenerate" | "remove") => {
     try {
@@ -258,30 +274,16 @@ export function QuestionDetailPage() {
     }
   };
 
-  const shareable = !question.groupId || Boolean(question.groupInviteCode);
   const menuItems = [
-    canEdit && { label: "Edit question", onClick: () => setEditing(true) },
+    canEdit && { label: "Edit question", onClick: () => openPanel(() => setEditing(true)) },
     canWithdraw && { label: "Withdraw", onClick: handleWithdraw },
-    !reportSent && !question.groupId && { label: "⚑ Report", onClick: () => setReporting((v) => !v) },
     user.role === "ADMIN" && { label: "New image", onClick: () => handleImage("regenerate") },
     user.role === "ADMIN" && question.imageUrl && { label: "Remove image", onClick: () => handleImage("remove") },
   ].filter((item): item is { label: string; onClick: () => void } => Boolean(item));
 
-  const heroActions = (
+  const headerActions = (
     <>
       <FollowButton key={question.id} questionId={question.id} isFollowing={question.isFollowing} />
-      {shareable && (
-        <ShareButton
-          questionId={question.id}
-          title={question.title}
-          summary={`${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`}
-          groupInvite={
-            question.groupId && question.groupInviteCode
-              ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }
-              : null
-          }
-        />
-      )}
       {menuItems.length > 0 && (
         <details className="qmenu">
           <summary aria-label="More actions">⋯</summary>
@@ -304,358 +306,343 @@ export function QuestionDetailPage() {
     </>
   );
 
-  return (
-    <div className="qpage">
-      {backLink}
-      <QuestionHero
-        question={question}
-        description={question.description}
-        edited={wasEdited}
-        actions={editing ? undefined : heroActions}
-      />
-      {(imageNote || reportSent) && (
-        <p className="muted-text qpage__note">{reportSent ? "Report sent. Thanks for flagging it." : imageNote}</p>
-      )}
+  const voidHint =
+    question.type === "AB" ? (
+      <p className="muted-text" style={{ marginBottom: 0 }}>
+        Neither option happened (e.g. a draw or abandoned match)? Use <strong>Withdraw</strong> in the ⋯ menu instead — it
+        voids every prediction, so nobody's points change.
+      </p>
+    ) : null;
 
-      {(reporting || editing) && (
-        <div className="card">
-        {reporting && (
-          <div className="card" style={{ marginTop: 0, background: "var(--page)" }}>
-            <label>
-              Reason
-              <select value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
-                {REPORT_REASONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </label>
+  const socialActions = (
+    <div className="frail__social">
+      {question.myVote && !question.groupId ? (
+        <>
+          <ChallengeButton questionId={question.id} title={question.title} myVote={question.myVote} outcomes={question} />
+          <SharePredictionButton
+            questionId={question.id}
+            title={question.title}
+            direction={question.myVote.direction}
+            confidence={question.myVote.confidence}
+            resolution={question.resolution}
+            outcomes={question}
+          />
+        </>
+      ) : (
+        shareable && (
+          <ShareButton
+            questionId={question.id}
+            title={question.title}
+            summary={`${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`}
+            groupInvite={
+              question.groupId && question.groupInviteCode
+                ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }
+                : null
+            }
+          />
+        )
+      )}
+    </div>
+  );
+
+  let railBody;
+  if (canVote) {
+    railBody = <ForecastForm question={question} onVote={handleVote} />;
+  } else if (scored) {
+    railBody = (
+      <ForecastResult question={question}>
+        {canDispute && !disputing && (
+          <button type="button" className="frail__dispute" onClick={() => setDisputing(true)}>
+            ⚠ Dispute outcome
+          </button>
+        )}
+        {disputing && (
+          <div className="frail__dispute-form">
             <textarea
-              placeholder="Optional details"
-              value={reportNote}
-              onChange={(e) => setReportNote(e.target.value)}
-              style={{ width: "100%", marginTop: 8 }}
+              rows={3}
+              placeholder="Paste a counter-source or explain why the outcome should flip…"
+              value={disputeReason}
+              onChange={(e) => setDisputeReason(e.target.value)}
             />
-            <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-              <button className="btn" onClick={handleReportSubmit}>
-                Submit report
+            <div className="frail__row">
+              <button type="button" className="btn" disabled={!disputeReason.trim()} onClick={handleDisputeSubmit}>
+                Submit dispute
               </button>
-              <button className="btn btn--ghost" onClick={() => setReporting(false)}>
+              <button type="button" className="btn btn--ghost" onClick={() => setDisputing(false)}>
                 Cancel
               </button>
             </div>
           </div>
         )}
-
-        {editing && (
-          <QuestionForm
-            initial={{
-              title: question.title,
-              description: question.description,
-              resolutionCriteria: question.resolutionCriteria,
-              category: question.category,
-              closesAtIso: question.closesAt,
-            }}
-            lockCriteriaAndClose={question.aggregate.totalVotes > 0}
-            lockTitleAndDescription={question.aggregate.totalVotes > 0 && user?.role !== "ADMIN"}
-            submitLabel="Save changes"
-            submittingLabel="Saving…"
-            onSubmit={handleUpdate}
-            onCancel={() => setEditing(false)}
-          />
+      </ForecastResult>
+    );
+  } else {
+    const closedCopy: Record<string, string> = {
+      PENDING: "This question is waiting for a moderator to review it. Voting opens once it's approved.",
+      CLOSED: "Voting has closed. Points are settled when the outcome is confirmed.",
+      REJECTED: question.rejectionReason ? `Rejected: ${question.rejectionReason}` : "This question was rejected.",
+      WITHDRAWN: "This question was withdrawn. Every prediction on it is void.",
+    };
+    railBody = (
+      <div className="frail__form">
+        <div className="frail__head">
+          <h2>{question.status === "PENDING" ? "Awaiting review" : "Voting closed"}</h2>
+        </div>
+        <p className="frail__note">{closedCopy[question.status]}</p>
+        {question.myVote && (
+          <div className="frail__mine">
+            <span>
+              You called {outcomeLabel(question, question.myVote.direction)} at {question.myVote.confidence}%
+            </span>
+          </div>
         )}
-        </div>
-      )}
+      </div>
+    );
+  }
 
-      {question.status === "RESOLVED" && question.resolution && question.myVote && (
-        <CalledItBanner
-          questionId={question.id}
-          title={question.title}
-          myVote={question.myVote}
-          outcomes={question}
-          resolution={question.resolution}
-          outcome={question.outcome}
-          score={question.myScore}
-          shareable={!question.groupId}
-        />
-      )}
+  return (
+    <div className="qpage">
+      {backLink}
+      <div className="qlayout">
+        <div className="qlayout__main">
+          <QuestionHeader question={question} description={question.description} edited={wasEdited} actions={headerActions} />
 
-      {question.status === "RESOLVED" && (
-        <div className="card">
-          <strong>Resolved: {question.resolution && outcomeLabel(question, question.resolution)}</strong>
-          {question.resolutionNote && <p style={{ color: "var(--text-secondary)" }}>{question.resolutionNote}</p>}
-          {question.resolutionSourceUrl && (
-            <p>
-              <a href={question.resolutionSourceUrl} target="_blank" rel="noreferrer">
-                Source
-              </a>
-            </p>
+          {(imageNote || reportSent) && (
+            <p className="muted-text qpage__note">{reportSent ? "Report sent. Thanks for flagging it." : imageNote}</p>
           )}
-          {user &&
-            question.resolvedAt &&
-            Date.now() - new Date(question.resolvedAt).getTime() <= DISPUTE_WINDOW_MS &&
-            !disputing && (
-              <button className="btn btn--ghost" onClick={() => setDisputing(true)}>
-                Dispute this resolution
-              </button>
-            )}
-          {disputing && (
-            <div style={{ marginTop: 8 }}>
-              <textarea
-                placeholder="Why do you think this resolution is wrong?"
-                value={disputeReason}
-                onChange={(e) => setDisputeReason(e.target.value)}
-                style={{ width: "100%" }}
-              />
-              <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                <button className="btn" onClick={handleDisputeSubmit}>
-                  Submit dispute
-                </button>
-                <button className="btn btn--ghost" onClick={() => setDisputing(false)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {question.status === "DISPUTED" && (
-        <div className="card">
-          <strong>Under review — a member disputed this resolution.</strong>
-          <p className="muted-text">An admin will review the evidence and either confirm or change the outcome.</p>
-        </div>
-      )}
-      {question.status === "REJECTED" && question.rejectionReason && (
-        <div className="card">
-          <strong>Rejected:</strong> <span className="muted-text">{question.rejectionReason}</span>
-        </div>
-      )}
-      {question.status === "WITHDRAWN" && (
-        <div className="card">
-          <strong>This question was withdrawn and is no longer open for voting.</strong>
-        </div>
-      )}
 
-      {canVote && (
-        <div className="card qvote">
-          <div className="question-card__row" style={{ marginTop: 0 }}>
-            <h3 style={{ margin: 0 }}>Your vote</h3>
-            {question.myVote && !question.groupId && (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <ChallengeButton questionId={question.id} title={question.title} myVote={question.myVote} outcomes={question} />
-                <SharePredictionButton
-                  questionId={question.id}
-                  title={question.title}
-                  direction={question.myVote.direction}
-                  confidence={question.myVote.confidence}
-                  resolution={question.resolution}
-                  outcomes={question}
+          <div ref={panelRef}>
+            {editing && (
+              <div className="card">
+                <QuestionForm
+                  initial={{
+                    title: question.title,
+                    description: question.description,
+                    resolutionCriteria: question.resolutionCriteria,
+                    category: question.category,
+                    closesAtIso: question.closesAt,
+                    league: question.league,
+                    matchFixture: question.matchFixture ?? "",
+                  }}
+                  lockCriteriaAndClose={question.aggregate.totalVotes > 0}
+                  lockTitleAndDescription={question.aggregate.totalVotes > 0 && user.role !== "ADMIN"}
+                  submitLabel="Save changes"
+                  submittingLabel="Saving…"
+                  onSubmit={handleUpdate}
+                  onCancel={() => setEditing(false)}
                 />
               </div>
             )}
-          </div>
-          <VoteWidget
-            outcomes={question}
-            initialDirection={question.myVote?.direction ?? null}
-            initialConfidence={question.myVote?.confidence ?? 60}
-            initialHotTake={question.myVote?.hotTake}
-            onSubmit={handleVote}
-          />
-        </div>
-      )}
-      {!canVote && question.myVote && !question.groupId && (question.status === "RESOLVED" || question.status === "CLOSED") && (
-        <div className="card">
-          <div className="question-card__row" style={{ marginTop: 0 }}>
-            <h3 style={{ margin: 0 }}>Your prediction</h3>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <ChallengeButton questionId={question.id} title={question.title} myVote={question.myVote} outcomes={question} />
-              <SharePredictionButton
-                questionId={question.id}
-                title={question.title}
-                direction={question.myVote.direction}
-                confidence={question.myVote.confidence}
-                resolution={question.resolution}
-                outcomes={question}
-              />
-            </div>
-          </div>
-          <p className="muted-text" style={{ marginTop: -4 }}>
-            You predicted <strong>{outcomeLabel(question, question.myVote.direction)}</strong> at {question.myVote.confidence}% confidence.
-          </p>
-        </div>
-      )}
-      {canSelfResolve && (
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Resolve this question</h3>
-          <p className="muted-text" style={{ marginTop: -8, marginBottom: 12 }}>
-            Group questions resolve directly — no admin review needed. You must provide a source URL or a note
-            explaining the evidence, so anyone looking back can see why it was decided this way.
-          </p>
-          <label>
-            Source URL
-            <input
-              type="url"
-              placeholder="https://…"
-              value={resolveSourceUrl}
-              onChange={(e) => setResolveSourceUrl(e.target.value)}
-              style={{ width: "100%" }}
-            />
-          </label>
-          <label style={{ display: "block", marginTop: 8 }}>
-            Note {!resolveSourceUrl.trim() && "(required if no source URL)"}
-            <textarea
-              placeholder="Evidence or context for this resolution"
-              value={resolveNote}
-              onChange={(e) => setResolveNote(e.target.value)}
-              style={{ width: "100%" }}
-            />
-          </label>
-          <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-            <button
-              className="btn"
-              onClick={() => handleResolveOwn("YES")}
-              disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
-            >
-              Resolve: {outcomeLabel(question, "YES")}
-            </button>
-            <button
-              className="btn btn--ghost"
-              onClick={() => handleResolveOwn("NO")}
-              disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
-            >
-              Resolve: {outcomeLabel(question, "NO")}
-            </button>
-          </div>
-          {voidHint}
-        </div>
-      )}
 
-      {canResolve && (
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Admin: resolve this question</h3>
-          <p className="muted-text" style={{ marginTop: -8, marginBottom: 12 }}>
-            A source URL or a note is required — every resolution needs recorded evidence.
-          </p>
-          <label>
-            Source URL
-            <input
-              type="url"
-              placeholder="https://…"
-              value={resolveSourceUrl}
-              onChange={(e) => setResolveSourceUrl(e.target.value)}
-              style={{ width: "100%" }}
-            />
-          </label>
-          <label style={{ display: "block", marginTop: 8 }}>
-            Note {!resolveSourceUrl.trim() && "(required if no source URL)"}
-            <textarea
-              placeholder="Evidence or context for this resolution"
-              value={resolveNote}
-              onChange={(e) => setResolveNote(e.target.value)}
-              style={{ width: "100%" }}
-            />
-          </label>
-          <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-            <button
-              className="btn"
-              onClick={() => handleResolve("YES")}
-              disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
-            >
-              Resolve: {outcomeLabel(question, "YES")}
-            </button>
-            <button
-              className="btn btn--ghost"
-              onClick={() => handleResolve("NO")}
-              disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
-            >
-              Resolve: {outcomeLabel(question, "NO")}
-            </button>
-          </div>
-          {voidHint}
-        </div>
-      )}
-
-      <div className="qbody">
-        <div className="card qtabs" id="discussion">
-          <div className="qtabs__bar" role="tablist">
-            {(
-              [
-                ["about", "About this question"],
-                ["discussion", `Discussion (${question.commentCount})`],
-                ["history", "History"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={tab === key}
-                className={`qtabs__tab${tab === key ? " is-active" : ""}`}
-                onClick={() => setTab(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {tab === "about" && (
-            <div className="qtabs__panel">
-              <h3 className="qabout__head">How this resolves</h3>
-              <CriteriaList criteria={question.resolutionCriteria} />
-              <h3 className="qabout__head">How the crowd moved</h3>
-              <TrendChart snapshots={snapshots} range={range} onRangeChange={setRange} outcomes={question} />
-              <h3 className="qabout__head">Rate this question</h3>
-              <p className="muted-text" style={{ marginTop: -4, marginBottom: 10 }}>
-                Is it clear and well-specified? Ratings help good questions surface in the feed.
-              </p>
-              <StarRating value={question.myRating} onRate={handleRate} />
-            </div>
-          )}
-          {tab === "discussion" && (
-            <div className="qtabs__panel">
-              <CommentsSection
-                questionId={question.id}
-                allowReports={!question.groupId}
-                canModerate={question.viewerIsGroupOwner}
-                outcomes={question}
-                reloadKey={commentsVersion}
-              />
-            </div>
-          )}
-          {tab === "history" && (
-            <div className="qtabs__panel">
-              <QuestionHistory questionId={question.id} />
-            </div>
-          )}
-        </div>
-
-        <aside className="card qdetails">
-          <h3>Details</h3>
-          <dl>
-            <dt>Closes</dt>
-            <dd>{formatIst(question.closesAt)}</dd>
-            <dt>Category</dt>
-            <dd>
-              <CategoryTag category={question.category} />
-            </dd>
-            {question.groupName && (
-              <>
-                <dt>Group</dt>
-                <dd>🔒 {question.groupName}</dd>
-              </>
+            {reporting && (
+              <div className="card qpanel">
+                <h3>Flag this question</h3>
+                <label>
+                  Reason
+                  <select value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
+                    {REPORT_REASONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <textarea placeholder="Optional details" value={reportNote} onChange={(e) => setReportNote(e.target.value)} />
+                <div className="frail__row">
+                  <button className="btn" onClick={handleReportSubmit}>
+                    Submit report
+                  </button>
+                  <button className="btn btn--ghost" onClick={() => setReporting(false)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
             )}
-            <dt>Asked by</dt>
-            <dd>
-              <Link to={`/u/${question.author.id}`}>{question.author.displayName}</Link>
-            </dd>
-            <dt>Asked on</dt>
-            <dd>{formatIst(question.createdAt, false)}</dd>
-            <dt>Rating</dt>
-            <dd>
-              <StarRating readOnly avgRating={question.quality.avgRating} count={question.quality.ratingCount} />
-            </dd>
-          </dl>
+
+            {resolving && canResolve && (
+              <div className="card qpanel">
+                <h3>{question.groupId ? "Resolve this question" : "Moderator: resolve this question"}</h3>
+                <p className="muted-text">
+                  {question.groupId
+                    ? "Group questions resolve directly. Add a source or a note so anyone looking back can see why."
+                    : "A source URL or a note is required: every resolution needs recorded evidence."}
+                </p>
+                <label>
+                  Source URL
+                  <input type="url" placeholder="https://…" value={resolveSourceUrl} onChange={(e) => setResolveSourceUrl(e.target.value)} />
+                </label>
+                <label>
+                  Note {!resolveSourceUrl.trim() && "(required if no source URL)"}
+                  <textarea
+                    placeholder="Evidence or context for this resolution"
+                    value={resolveNote}
+                    onChange={(e) => setResolveNote(e.target.value)}
+                  />
+                </label>
+                <div className="frail__row">
+                  {(["YES", "NO"] as const).map((d) => (
+                    <button
+                      key={d}
+                      className={d === "YES" ? "btn" : "btn btn--ghost"}
+                      onClick={() => handleResolve(d)}
+                      disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
+                    >
+                      Resolve: {outcomeLabel(question, d)}
+                    </button>
+                  ))}
+                  <button className="btn btn--ghost" onClick={() => setResolving(false)}>
+                    Cancel
+                  </button>
+                </div>
+                {voidHint}
+              </div>
+            )}
+          </div>
+
+          {question.status === "RESOLVED" && question.resolution && question.myVote && (
+            <CalledItBanner
+              questionId={question.id}
+              title={question.title}
+              myVote={question.myVote}
+              outcomes={question}
+              resolution={question.resolution}
+              outcome={question.outcome}
+              points={question.myPoints}
+              shareable={!question.groupId}
+            />
+          )}
+
+          <CrowdCard question={question} snapshots={snapshots} range={range} onRangeChange={setRange} />
+
+          <section className="card qtabs" id="discussion" aria-label="Debate, rules and activity">
+            <div className="qtabs__bar" role="tablist">
+              {(
+                [
+                  ["discussion", `Hot takes & Debate (${takesCount})`],
+                  ["rules", "Rules & Clarity"],
+                  ["activity", "Activity"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  className={`qtabs__tab${tab === key ? " is-active" : ""}`}
+                  onClick={() => setTab(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="qtabs__panel">
+              {tab === "discussion" && (
+                <TakesPanel
+                  questionId={question.id}
+                  outcomes={question}
+                  myVote={question.myVote}
+                  allowReports={!question.groupId}
+                  canModerate={question.viewerIsGroupOwner}
+                  upvotesOpen={question.status === "OPEN" || question.status === "CLOSED"}
+                  reloadKey={commentsVersion}
+                  onCountChange={setCommentCount}
+                />
+              )}
+              {tab === "rules" && (
+                <div className="qrules">
+                  <h3>How this resolves</h3>
+                  <CriteriaList criteria={question.resolutionCriteria} />
+                  <div className="qrules__rate">
+                    <div>
+                      <h4>Rate question clarity</h4>
+                      <p className="muted-text">Clear, well-defined criteria help good questions surface.</p>
+                    </div>
+                    <div className="qrules__stars">
+                      {isAuthor ? (
+                        <span className="muted-text">You can't rate your own question</span>
+                      ) : (
+                        <StarRating value={question.myRating} onRate={handleRate} />
+                      )}
+                      <span className="num muted-text">
+                        {question.quality.avgRating.toFixed(1)} ({question.quality.ratingCount})
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {tab === "activity" && <ActivityPanel questionId={question.id} reloadKey={commentsVersion} />}
+            </div>
+          </section>
+        </div>
+
+        <aside className="qlayout__rail">
+          <div className="card frail">
+            {railBody}
+            {socialActions}
+          </div>
+
+          <div className="card qfacts">
+            <h3>Question details</h3>
+            <dl>
+              <div>
+                <dt>Closes</dt>
+                <dd className="num">{formatIst(question.closesAt)}</dd>
+              </div>
+              <div>
+                <dt>Category</dt>
+                <dd>
+                  <CategoryTag category={question.category} />
+                </dd>
+              </div>
+              {question.league && (
+                <div>
+                  <dt>League</dt>
+                  <dd>
+                    <Link to={`/leagues/${question.league.slug}`}>{question.league.shortName} Arena</Link>
+                  </dd>
+                </div>
+              )}
+              {question.groupName && (
+                <div>
+                  <dt>Circle</dt>
+                  <dd>🔒 {question.groupName}</dd>
+                </div>
+              )}
+              <div>
+                <dt>Asked by</dt>
+                <dd>
+                  <Link to={`/u/${question.author.id}`}>{question.author.displayName}</Link>
+                </dd>
+              </div>
+              <div>
+                <dt>Asked on</dt>
+                <dd className="num">{formatIst(question.createdAt, false)}</dd>
+              </div>
+              <div>
+                <dt>Clarity</dt>
+                <dd>
+                  <StarRating readOnly avgRating={question.quality.avgRating} count={question.quality.ratingCount} />
+                </dd>
+              </div>
+            </dl>
+            {(canResolve || canReport) && (
+              <div className="qfacts__tools">
+                {canResolve ? (
+                  <button type="button" onClick={() => openPanel(() => setResolving(true))}>
+                    🛡 {question.groupId ? "Resolve question" : "Moderator: resolve question"}
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {canReport && (
+                  <button type="button" className="qfacts__flag" onClick={() => openPanel(() => setReporting(true))}>
+                    ⚑ Flag
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </aside>
       </div>
 
@@ -665,11 +652,13 @@ export function QuestionDetailPage() {
 }
 
 function formatIst(iso: string, withTime = true): string {
-  return new Date(iso).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
-  }) + (withTime ? " IST" : "");
+  return (
+    new Date(iso).toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
+    }) + (withTime ? " IST" : "")
+  );
 }

@@ -1,0 +1,78 @@
+/**
+ * Mitro points: a Brier-style reward for calibration, multiplied up for
+ * calling against the crowd.
+ *
+ * - Base: 200 × (0.25 − error²), floored at ±5, so a wrong call at 100%
+ *   costs far more than a right one earns, which stops people spamming 100%.
+ * - Beat-the-crowd: ×1.0 when 70%+ of the crowd already agreed with you at
+ *   the time you voted, rising smoothly to ×2.0 for lonely, early calls.
+ *   Only correct calls are multiplied.
+ * - Receipts: +2 per upvote on your hot take, capped at +10, correct calls only.
+ */
+export interface PointsBreakdown {
+  baseIfRight: number;
+  baseIfWrong: number;
+  /** Share of the crowd on your side when you voted, 1–99. */
+  crowdPct: number;
+  crowdMultiplier: number;
+  receiptBonus: number;
+  ifRight: number;
+  ifWrong: number;
+}
+
+export function forecastPoints({
+  confidence,
+  crowdPct,
+  receiptUpvotes = 0,
+}: {
+  confidence: number;
+  crowdPct: number;
+  receiptUpvotes?: number;
+}): PointsBreakdown {
+  const c = Math.min(100, Math.max(50, Math.round(confidence)));
+  const p = c / 100;
+  const crowd = Math.min(99, Math.max(1, Math.round(crowdPct)));
+
+  const rawRight = Math.round(200 * (0.25 - (1 - p) ** 2));
+  const rawWrong = Math.round(200 * (0.25 - p ** 2));
+  const baseIfRight = c === 50 ? 5 : Math.max(5, rawRight);
+  const baseIfWrong = c === 50 ? -5 : Math.min(-5, rawWrong);
+
+  const crowdMultiplier = Number(Math.min(2, Math.max(1, 1 + (70 - crowd) / 55)).toFixed(2));
+  const receiptBonus = Math.min(10, Math.max(0, receiptUpvotes) * 2);
+
+  return {
+    baseIfRight,
+    baseIfWrong,
+    crowdPct: crowd,
+    crowdMultiplier,
+    receiptBonus,
+    ifRight: Math.round(baseIfRight * crowdMultiplier) + receiptBonus,
+    ifWrong: baseIfWrong,
+  };
+}
+
+/** Points actually earned by one resolved prediction. A missing crowd share
+ * (no record of the crowd at vote time) scores as an even 50/50 crowd. */
+export function resolvedPoints({
+  direction,
+  confidence,
+  resolution,
+  crowdPct,
+  receiptUpvotes = 0,
+}: {
+  direction: "YES" | "NO";
+  confidence: number;
+  resolution: "YES" | "NO";
+  crowdPct: number | null;
+  receiptUpvotes?: number;
+}): { points: number; crowdMultiplier: number; correct: boolean } {
+  const b = forecastPoints({ confidence, crowdPct: crowdPct ?? 50, receiptUpvotes });
+  const correct = direction === resolution;
+  return { points: correct ? b.ifRight : b.ifWrong, crowdMultiplier: correct ? b.crowdMultiplier : 1, correct };
+}
+
+/** The share of the crowd currently backing `direction`, from the Yes-weighted %. */
+export function crowdShareFor(direction: "YES" | "NO", yesWeightedPct: number): number {
+  return direction === "YES" ? yesWeightedPct : 100 - yesWeightedPct;
+}

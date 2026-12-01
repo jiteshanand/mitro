@@ -14,9 +14,12 @@ import {
   type MyQuestionDTO,
   type PublicUser,
   type MyVote,
+  type QuestionActivityDTO,
+  crowdShareFor,
+  outcomeLabel,
 } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
-import { computeAggregate, getCachedAggregate, maybeRecordSnapshot } from "../lib/aggregate.js";
+import { computeAggregate, getCachedAggregate, maybeRecordSnapshot, weighTally } from "../lib/aggregate.js";
 import { computeQualityRating, getCachedQualityRating } from "../lib/rating.js";
 import { notifyQuestionFollowers, notifyAdmins, notifyUser, notifyResolution } from "../lib/notify.js";
 import { emitQuestionUpdate, emitQuestionResolved } from "../ws/socket.js";
@@ -26,6 +29,9 @@ import { optionalViewer, optionalViewerId, canAccessQuestion, isGroupOwnerOf } f
 import { lockFinalPredictions } from "../lib/finalPrediction.js";
 import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
 import { questionImageUrl } from "../lib/questionImages.js";
+import { loadSocial, KEY_TO_KIND, REACTION_KEYS } from "../lib/social.js";
+import type { QuestionLeagueDTO, ReactionKey } from "@predictor/shared";
+import { assertActiveLeague, leagueToQuestionDto, questionSummaryInclude } from "../lib/leagues.js";
 
 const DISPUTE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PENDING_QUESTIONS_PER_DAY = 5;
@@ -76,10 +82,14 @@ type QuestionWithAuthor = {
   closesAt: Date;
   createdAt: Date;
   updatedAt: Date;
+  flashMinutes: number | null;
+  leagueId: string | null;
+  matchFixture: string | null;
   imageStatus: "PENDING" | "READY" | "FAILED" | "REMOVED";
   imageVersion: number;
   author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null };
   group: { name: string; inviteCode: string } | null;
+  league: QuestionLeagueDTO | null;
 };
 
 // referralCode intentionally omitted — see comments.ts' authorToPublic.
@@ -115,16 +125,29 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     const correctCount = byDirection.find((row) => row.direction === question.resolution)?._count._all ?? 0;
     outcome = { correctCount, totalCount };
   }
-  const myScore =
+  const latestScore =
     outcome && authUserId
-      ? ((
-          await prisma.predictionScore.findFirst({
-            where: { questionId: question.id, userId: authUserId },
-            orderBy: { version: "desc" },
-            select: { score: true },
-          })
-        )?.score ?? null)
+      ? await prisma.predictionScore.findFirst({
+          where: { questionId: question.id, userId: authUserId },
+          orderBy: { version: "desc" },
+          select: { score: true, points: true },
+        })
       : null;
+  const myScore = latestScore?.score ?? null;
+  const myPoints = latestScore?.points ?? null;
+  let myCrowdPct: number | null = null;
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const weekAgoSnapshot =
+    (await prisma.aggregateSnapshot.findFirst({
+      where: { questionId: question.id, timestamp: { lte: weekAgo } },
+      orderBy: { timestamp: "desc" },
+      select: { yesWeightedPct: true },
+    })) ??
+    (await prisma.aggregateSnapshot.findFirst({
+      where: { questionId: question.id },
+      orderBy: { timestamp: "asc" },
+      select: { yesWeightedPct: true },
+    }));
   if (authUserId) {
     const [vote, rating, follow] = await Promise.all([
       prisma.vote.findUnique({ where: { questionId_userId: { questionId: question.id, userId: authUserId } } }),
@@ -135,7 +158,10 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
         where: { questionId_userId: { questionId: question.id, userId: authUserId } },
       }),
     ]);
-    if (vote) myVote = { direction: vote.direction, confidence: vote.confidence, hotTake: vote.hotTake };
+    if (vote) {
+      myVote = { direction: vote.direction, confidence: vote.confidence, hotTake: vote.hotTake };
+      myCrowdPct = vote.crowdPctAtVote;
+    }
     if (rating) myRating = rating.rating;
     isFollowing = Boolean(follow);
   }
@@ -171,7 +197,14 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     viewerIsGroupOwner,
     outcome,
     myScore,
+    myPoints,
+    myCrowdPct,
+    weekAgoYesPct: weekAgoSnapshot ? weekAgoSnapshot.yesWeightedPct : null,
     imageUrl: questionImageUrl(question),
+    flashMinutes: question.flashMinutes,
+    league: leagueToQuestionDto(question.league),
+    matchFixture: question.matchFixture,
+    ...(await loadSocial([question.id], authUserId)).get(question.id)!,
   };
 }
 
@@ -214,6 +247,25 @@ async function closeQuestionIfExpired(questionId: string): Promise<void> {
   });
 }
 
+/** The confidence-weighted share of everyone else backing `direction` right now. */
+async function crowdPctExcluding(
+  tx: Prisma.TransactionClient,
+  questionId: string,
+  userId: string,
+  direction: "YES" | "NO",
+): Promise<number> {
+  const grouped = await tx.vote.groupBy({
+    by: ["direction"],
+    where: { questionId, userId: { not: userId } },
+    _sum: { confidence: true },
+    _count: { _all: true },
+  });
+  const { yesWeightedPct } = weighTally(
+    grouped.map((g) => ({ direction: g.direction, confidenceSum: g._sum.confidence ?? 0, voteCount: g._count._all })),
+  );
+  return Math.round(crowdShareFor(direction, yesWeightedPct));
+}
+
 /** Keeps the voter's single hot-take comment in the discussion matching
  * Vote.hotTake: creates it, edits it in place, or removes it. */
 async function syncHotTakeComment(
@@ -242,6 +294,7 @@ interface QuestionListFilter {
   category?: string;
   search?: string;
   authorId?: string;
+  leagueSlug?: string;
 }
 
 /** Shared by the public feed (`groupId: null`) and a group's own feed
@@ -259,8 +312,9 @@ export async function listQuestionSummaries(
       ...(filter.category ? { category: filter.category } : {}),
       ...(filter.search ? { title: { contains: filter.search, mode: "insensitive" } } : {}),
       ...(filter.authorId ? { authorId: filter.authorId } : {}),
+      ...(filter.leagueSlug ? { league: { slug: filter.leagueSlug } } : {}),
     },
-    include: { author: true, group: { select: { name: true, inviteCode: true } } },
+    include: questionSummaryInclude,
     orderBy: { createdAt: "desc" },
     take: 100,
   })) as QuestionWithAuthor[];
@@ -299,6 +353,8 @@ export async function listQuestionSummaries(
       )
     : new Set<string>();
 
+  const social = await loadSocial(questionIds, viewerId);
+
   const summaries: QuestionSummaryDTO[] = await Promise.all(
     questions.map(async (q) => {
       const [aggregate, quality] = await Promise.all([getCachedAggregate(q.id), getCachedQualityRating(q.id)]);
@@ -323,6 +379,10 @@ export async function listQuestionSummaries(
         optionA: q.optionA,
         optionB: q.optionB,
         imageUrl: questionImageUrl(q),
+        flashMinutes: q.flashMinutes,
+        league: leagueToQuestionDto(q.league),
+        matchFixture: q.matchFixture,
+        ...social.get(q.id)!,
       };
     }),
   );
@@ -372,6 +432,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         category: query.category,
         search: query.search,
         authorId: query.authorId,
+        leagueSlug: query.league,
       },
       viewerId,
       query.sort,
@@ -384,11 +445,15 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
     const questions = (await prisma.question.findMany({
       where: { authorId },
-      include: { author: true, group: { select: { name: true, inviteCode: true } } },
+      include: questionSummaryInclude,
       orderBy: { createdAt: "desc" },
       take: 200,
     })) as QuestionWithAuthor[];
 
+    const social = await loadSocial(
+      questions.map((q) => q.id),
+      authorId,
+    );
     const dtos: MyQuestionDTO[] = await Promise.all(
       questions.map(async (q) => {
         const [aggregate, quality, commentCount] = await Promise.all([
@@ -421,6 +486,10 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
           optionA: q.optionA,
           optionB: q.optionB,
           imageUrl: questionImageUrl(q),
+          flashMinutes: q.flashMinutes,
+          league: leagueToQuestionDto(q.league),
+          matchFixture: q.matchFixture,
+          ...social.get(q.id)!,
         };
       }),
     );
@@ -441,7 +510,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     let question = (await prisma.question.findUnique({
       where: { id },
-      include: { author: true, group: { select: { name: true, inviteCode: true } } },
+      include: questionSummaryInclude,
     })) as QuestionWithAuthor | null;
 
     if (!question) return reply.code(404).send({ error: "Question not found" });
@@ -455,7 +524,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       await closeQuestionIfExpired(id);
       question = (await prisma.question.findUniqueOrThrow({
         where: { id },
-        include: { author: true, group: { select: { name: true, inviteCode: true } } },
+        include: questionSummaryInclude,
       })) as QuestionWithAuthor;
     }
 
@@ -501,6 +570,9 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       });
       if (!member) return reply.code(403).send({ error: "You're not a member of that group" });
     }
+    if (!(await assertActiveLeague(body.leagueId))) {
+      return reply.code(400).send({ error: "That league isn't open for new questions" });
+    }
 
     // The daily cap protects the public moderation queue, so group questions
     // (which never enter it) neither count toward it nor are limited by it.
@@ -527,7 +599,10 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         description: body.description,
         resolutionCriteria: body.resolutionCriteria,
         category: body.category,
-        closesAt: new Date(body.closesAt),
+        closesAt: body.flashMinutes ? new Date(Date.now() + body.flashMinutes * 60_000) : new Date(body.closesAt),
+        flashMinutes: body.flashMinutes ?? null,
+        leagueId: body.leagueId ?? null,
+        matchFixture: body.matchFixture || null,
         authorId,
         groupId: body.groupId,
         type: body.type,
@@ -578,13 +653,36 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ isFollowing: false });
   });
 
+  // Toggles one emoji reaction for the viewer and returns the fresh counts.
+  app.post("/questions/:id/reactions/:kind", { preHandler: app.authenticate }, async (request, reply) => {
+    const { id, kind } = request.params as { id: string; kind: string };
+    const userId = request.authUser!.sub;
+    if (!REACTION_KEYS.includes(kind as ReactionKey)) return reply.code(400).send({ error: "Unknown reaction" });
+
+    const question = await prisma.question.findUnique({ where: { id } });
+    if (!question) return reply.code(404).send({ error: "Question not found" });
+    if (!(await canAccessQuestion(question, userId))) return reply.code(404).send({ error: "Question not found" });
+
+    const where = { questionId_userId_kind: { questionId: id, userId, kind: KEY_TO_KIND[kind as ReactionKey] } };
+    const existing = await prisma.questionReaction.findUnique({ where });
+    if (existing) await prisma.questionReaction.delete({ where });
+    else {
+      await prisma.questionReaction
+        .create({ data: { questionId: id, userId, kind: KEY_TO_KIND[kind as ReactionKey] } })
+        .catch(() => {});
+    }
+
+    const social = (await loadSocial([id], userId)).get(id)!;
+    return reply.send({ reactions: social.reactions, myReactions: social.myReactions });
+  });
+
   app.patch("/questions/:id", { preHandler: app.authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const { sub: userId, role } = request.authUser!;
 
     const question = (await prisma.question.findUnique({
       where: { id },
-      include: { author: true, group: { select: { name: true, inviteCode: true } } },
+      include: questionSummaryInclude,
     })) as QuestionWithAuthor | null;
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
@@ -618,6 +716,13 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(400).send({ error: "Title, description and options are locked once a question has votes" });
     }
 
+    if (body.leagueId !== undefined && body.leagueId !== question.leagueId && !(await assertActiveLeague(body.leagueId))) {
+      return reply.code(400).send({ error: "That league isn't open for new questions" });
+    }
+
+    const movesDeadline =
+      body.closesAt !== undefined && Math.abs(new Date(body.closesAt).getTime() - question.closesAt.getTime()) >= 60_000;
+
     const updated = (await prisma.question.update({
       where: { id },
       data: {
@@ -627,13 +732,17 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         ...(body.optionA !== undefined ? { optionA: body.optionA } : {}),
         ...(body.optionB !== undefined ? { optionB: body.optionB } : {}),
         ...(body.resolutionCriteria !== undefined ? { resolutionCriteria: body.resolutionCriteria } : {}),
-        ...(body.closesAt !== undefined ? { closesAt: new Date(body.closesAt) } : {}),
+        ...(body.leagueId !== undefined ? { leagueId: body.leagueId } : {}),
+        ...(body.matchFixture !== undefined ? { matchFixture: body.matchFixture || null } : {}),
+        // A hand-picked deadline turns a flash room back into an ordinary question. The edit form
+        // resends the deadline at minute precision, so a sub-minute difference isn't a change.
+        ...(movesDeadline ? { closesAt: new Date(body.closesAt!), flashMinutes: null } : {}),
         // A new title may need a different picture; an admin-removed one stays removed.
         ...(body.title !== undefined && body.title !== question.title && question.imageStatus !== "REMOVED"
           ? { imageStatus: "PENDING" as const, imageAttempts: 0 }
           : {}),
       },
-      include: { author: true, group: { select: { name: true, inviteCode: true } } },
+      include: questionSummaryInclude,
     })) as QuestionWithAuthor;
 
     return buildDetailDto(updated, userId);
@@ -760,12 +869,15 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         const existingVote = await tx.vote.findUnique({ where: { questionId_userId: { questionId: id, userId } } });
 
         const hotTake = body.hotTake === undefined ? undefined : body.hotTake || null;
+        const keepsSide = existingVote?.direction === body.direction && existingVote.crowdPctAtVote !== null;
+        const crowdPctAtVote = keepsSide ? existingVote.crowdPctAtVote! : await crowdPctExcluding(tx, id, userId, body.direction);
         const saved = await tx.vote.upsert({
           where: { questionId_userId: { questionId: id, userId } },
-          create: { questionId: id, userId, direction: body.direction, confidence: body.confidence, hotTake: hotTake ?? null },
+          create: { questionId: id, userId, direction: body.direction, confidence: body.confidence, hotTake: hotTake ?? null, crowdPctAtVote },
           update: {
             direction: body.direction,
             confidence: body.confidence,
+            crowdPctAtVote,
             ...(hotTake !== undefined ? { hotTake } : {}),
           },
         });
@@ -917,6 +1029,102 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       detail: e.detail,
       createdAt: e.createdAt.toISOString(),
     }));
+  });
+
+  // Public timeline for the Activity tab. Individual votes stay anonymous —
+  // only a hot take (which already shows its author's side) carries a name.
+  app.get("/questions/:id/activity", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const question = await prisma.question.findUnique({
+      where: { id },
+      select: { id: true, groupId: true, status: true, authorId: true, type: true, optionA: true, optionB: true },
+    });
+    if (!question) return reply.code(404).send({ error: "Question not found" });
+    const viewerId = await optionalViewerId(request);
+    if (!(await canAccessQuestion(question, viewerId))) return reply.code(404).send({ error: "Question not found" });
+
+    const [events, votes, takes] = await Promise.all([
+      prisma.questionEvent.findMany({
+        where: { questionId: id },
+        include: { actor: { select: { displayName: true } } },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+      }),
+      prisma.voteEvent.findMany({
+        where: { questionId: id },
+        select: { id: true, userId: true, direction: true, confidence: true, type: true, version: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 80,
+      }),
+      prisma.comment.findMany({
+        where: { questionId: id, isHotTake: true, deletedAt: null },
+        select: { id: true, body: true, createdAt: true, userId: true, user: { select: { displayName: true } } },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+      }),
+    ]);
+
+    const label = (d: "YES" | "NO") => outcomeLabel(question, d);
+    const takeSide = new Map(
+      (
+        await prisma.vote.findMany({
+          where: { questionId: id, userId: { in: takes.map((t) => t.userId) } },
+          select: { userId: true, direction: true },
+        })
+      ).map((v) => [v.userId, v.direction]),
+    );
+
+    // The previous event for the same voter tells a side switch from a confidence tweak.
+    const priorByVoter = new Map<string, (typeof votes)[number][]>();
+    for (const v of votes) priorByVoter.set(v.userId, [...(priorByVoter.get(v.userId) ?? []), v]);
+
+    const STATUS_TEXT: Record<string, string> = {
+      CREATED: "asked this question",
+      APPROVED: "Question went live",
+      REJECTED: "Question was rejected",
+      AUTO_CLOSED: "Voting closed",
+      RESOLVED: "Question resolved",
+      DISPUTE_RAISED: "Resolution disputed",
+      DISPUTE_UPHELD: "Dispute upheld, outcome corrected",
+      DISPUTE_DISMISSED: "Dispute dismissed, outcome stands",
+      WITHDRAWN: "Question withdrawn",
+    };
+
+    const items: QuestionActivityDTO[] = [
+      ...events.map((e) => ({
+        id: e.id,
+        kind: "STATUS" as const,
+        actorName: e.type === "CREATED" ? (e.actor?.displayName ?? null) : null,
+        text: STATUS_TEXT[e.type] ?? e.type,
+        detail: e.detail,
+        createdAt: e.createdAt.toISOString(),
+      })),
+      ...votes.map((v) => {
+        const earlier = (priorByVoter.get(v.userId) ?? []).find((p) => p.version === v.version - 1);
+        const text =
+          v.type === "CREATED" || !earlier
+            ? `Someone called ${label(v.direction)} at ${v.confidence}%`
+            : earlier.direction !== v.direction
+              ? `Someone switched to ${label(v.direction)} at ${v.confidence}%`
+              : `Someone moved to ${v.confidence}% on ${label(v.direction)}`;
+        return { id: v.id, kind: "VOTE" as const, actorName: null, text, detail: null, createdAt: v.createdAt.toISOString() };
+      }),
+      ...takes.map((t) => {
+        const side = takeSide.get(t.userId);
+        return {
+          id: t.id,
+          kind: "HOT_TAKE" as const,
+          actorName: t.user.displayName,
+          text: side ? `posted a hot take backing ${label(side)}` : "posted a hot take",
+          detail: t.body.length > 140 ? `${t.body.slice(0, 139)}…` : t.body,
+          createdAt: t.createdAt.toISOString(),
+        };
+      }),
+    ]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 60);
+
+    return items;
   });
 
   // Self-only, like /users/me/predictions — this is "how did MY prediction on

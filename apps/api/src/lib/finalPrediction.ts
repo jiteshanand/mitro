@@ -9,7 +9,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * tomorrow) without ever overwriting an existing snapshot. */
 export async function lockFinalPredictions(db: Db, questionId: string): Promise<void> {
   const [votes, existing] = await Promise.all([
-    db.vote.findMany({ where: { questionId }, select: { userId: true, direction: true, confidence: true } }),
+    db.vote.findMany({ where: { questionId }, select: { userId: true, direction: true, confidence: true, crowdPctAtVote: true } }),
     db.finalPrediction.findMany({ where: { questionId }, select: { userId: true } }),
   ]);
   if (votes.length === 0) return;
@@ -19,7 +19,13 @@ export async function lockFinalPredictions(db: Db, questionId: string): Promise<
   if (toLock.length === 0) return;
 
   await db.finalPrediction.createMany({
-    data: toLock.map((v) => ({ questionId, userId: v.userId, direction: v.direction, confidence: v.confidence })),
+    data: toLock.map((v) => ({
+      questionId,
+      userId: v.userId,
+      direction: v.direction,
+      confidence: v.confidence,
+      crowdPctAtVote: v.crowdPctAtVote,
+    })),
     skipDuplicates: true,
   });
 }
@@ -28,6 +34,7 @@ export interface LockedPrediction {
   userId: string;
   direction: "YES" | "NO";
   confidence: number;
+  crowdPctAtVote: number | null;
 }
 
 /** The scoring source of truth for a resolved question — locks any
@@ -38,6 +45,6 @@ export async function getLockedPredictions(db: Db, questionId: string): Promise<
   await lockFinalPredictions(db, questionId);
   return db.finalPrediction.findMany({
     where: { questionId },
-    select: { userId: true, direction: true, confidence: true },
+    select: { userId: true, direction: true, confidence: true, crowdPctAtVote: true },
   });
 }

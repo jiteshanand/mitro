@@ -9,8 +9,8 @@ interface CalledItBannerProps {
   outcomes: QuestionOutcomes;
   resolution: Resolution;
   outcome: { correctCount: number; totalCount: number } | null;
-  /** 100 × (1 − Brier) for the viewer's prediction. */
-  score: number | null;
+  /** Forecast points the viewer earned (negative for a miss). */
+  points: number | null;
   /** Private group questions have no public share card — they share a plain
    * link instead, which only the group's members can open. */
   shareable: boolean;
@@ -20,21 +20,21 @@ interface CalledItBannerProps {
  * gets their result, score, and hot take back as a card they can post. A
  * correct call gets the celebration and a one-tap WhatsApp brag; a wrong one
  * stays low-key but can still be shared (owning a bad take is half the fun). */
-export function CalledItBanner({ questionId, title, myVote, outcomes, resolution, outcome, score, shareable }: CalledItBannerProps) {
+export function CalledItBanner({ questionId, title, myVote, outcomes, resolution, outcome, points, shareable }: CalledItBannerProps) {
   const share = usePredictionShare(questionId);
   const correct = myVote.direction === resolution;
   const pick = outcomeLabel(outcomes, myVote.direction);
   const pctRight = outcome && outcome.totalCount > 0 ? Math.round((100 * outcome.correctCount) / outcome.totalCount) : null;
   const beatTheCrowd = correct && pctRight !== null && pctRight < 50;
   const crowdLine = pctRight === null ? null : `${beatTheCrowd ? "Only " : ""}${pctRight}% of predictors got this right.`;
-  const roundedScore = score === null ? null : Math.round(score);
+  const pointsLabel = points === null ? null : `${points >= 0 ? "+" : ""}${points} pts`;
 
   const message = correct
     ? `🎯 I called it on Mitro! I predicted ${pick} at ${myVote.confidence}%${
         beatTheCrowd ? ` — only ${pctRight}% got it right` : ""
-      }${roundedScore !== null ? `. Score: ${roundedScore}/100` : ""}.`
+      }${pointsLabel ? `. ${pointsLabel}` : ""}.`
     : `I predicted ${pick} at ${myVote.confidence}% on Mitro and got it wrong${
-        roundedScore !== null ? ` (score ${roundedScore}/100)` : ""
+        pointsLabel ? ` (${pointsLabel})` : ""
       }. Can you do better?`;
   const shareText = myVote.hotTake ? `${message}\nMy hot take: “${myVote.hotTake}”` : message;
   const linkToShare = shareable ? share?.url : `${window.location.origin}/questions/${questionId}`;
@@ -50,10 +50,13 @@ export function CalledItBanner({ questionId, title, myVote, outcomes, resolution
             {crowdLine ? ` ${crowdLine}` : ""}
           </p>
         </div>
-        {roundedScore !== null && (
-          <div className="called-it__score" title="100 × (1 − Brier score) — higher is better">
-            <span className="called-it__score-value">{roundedScore}</span>
-            <span className="called-it__score-label">score / 100</span>
+        {points !== null && (
+          <div className="called-it__score" title="Forecast points: confidence, multiplied for beating the crowd, plus hot-take receipts">
+            <span className="called-it__score-value num">
+              {points >= 0 ? "+" : ""}
+              {points}
+            </span>
+            <span className="called-it__score-label">points</span>
           </div>
         )}
       </div>

@@ -10,8 +10,10 @@ const onLocalhost = () => typeof window !== "undefined" && LOCAL_HOSTNAMES.has(w
  *   proxy — same origin, so one public URL serves both and nothing needs
  *   reconfiguring when that URL changes.
  */
+const LOCAL_API = import.meta.env.VITE_LOCAL_API_URL || "http://localhost:4000";
+
 export function resolveApiBase(): string {
-  if (onLocalhost()) return "http://localhost:4000";
+  if (onLocalhost()) return LOCAL_API;
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   return typeof window !== "undefined" ? `${window.location.origin}/api` : "http://localhost:4000";
 }

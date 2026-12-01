@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Link, NavLink, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext.js";
 import { captureReferralCodeFromUrl } from "./lib/apiBase.js";
+import { api } from "./lib/api.js";
 import { initTheme } from "./lib/theme.js";
+import { SiteSettingsProvider } from "./lib/SiteSettingsContext.js";
 
 // Applied at module load, before first render, so a previously-chosen theme
 // is in place for the very first paint instead of flashing light-then-dark.
@@ -31,6 +33,7 @@ import { AboutPage } from "./pages/AboutPage.js";
 import { GroupsPage } from "./pages/GroupsPage.js";
 import { GroupDetailPage } from "./pages/GroupDetailPage.js";
 import { JoinGroupPage } from "./pages/JoinGroupPage.js";
+import { LeaguePage, LeaguesIndexPage } from "./pages/LeaguesPage.js";
 import { NotificationBell } from "./components/NotificationBell.js";
 import { ThemeToggle } from "./components/ThemeToggle.js";
 import { UserMenu } from "./components/UserMenu.js";
@@ -40,6 +43,15 @@ function TopBar() {
   const { user } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+
+  useEffect(() => {
+    if (user?.role !== "ADMIN") return;
+    api
+      .listQuestions({ status: "PENDING" })
+      .then((rows) => setPendingCount(rows.length))
+      .catch(() => {});
+  }, [user?.role, location.pathname]);
 
   // Close the mobile menu automatically whenever the route changes, so
   // navigating from a link doesn't leave the panel stuck open underneath.
@@ -53,12 +65,20 @@ function TopBar() {
     <div className="topbar-outer">
       <div className={user ? "topbar topbar--wide" : "topbar"}>
         <Link className="topbar__brand" to="/">
-          <span className="topbar__brand-mark" />
+          <span className="topbar__brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 17l5-5 4 4 7-8" />
+              <path d="M16 8h4v4" />
+            </svg>
+          </span>
           Mitro
         </Link>
         <nav className="topbar__primary-nav">
           <NavLink to="/" end className={({ isActive }) => (isActive ? "is-active" : "")}>
             Home
+          </NavLink>
+          <NavLink to="/leagues" className={({ isActive }) => (isActive ? "is-active" : "")}>
+            Leagues
           </NavLink>
           {user && (
             <NavLink to="/leaderboard" className={({ isActive }) => (isActive ? "is-active" : "")}>
@@ -67,17 +87,22 @@ function TopBar() {
           )}
           {user && (
             <NavLink to="/groups" className={({ isActive }) => (isActive ? "is-active" : "")}>
-              Groups
+              Circles
             </NavLink>
           )}
           <NavLink to="/about" className={({ isActive }) => (isActive ? "is-active" : "")}>
             About
           </NavLink>
+          {user?.role === "ADMIN" && (
+            <NavLink to="/admin" className={({ isActive }) => (isActive ? "is-active" : "")}>
+              Moderation
+              {pendingCount > 0 && <span className="nav-count">{pendingCount}</span>}
+            </NavLink>
+          )}
         </nav>
         <div className="topbar__nav">
-          {user?.role === "ADMIN" && <Link to="/admin">Moderation</Link>}
           <Link className="btn" to="/new">
-            <span aria-hidden="true">+</span> Ask a question
+            <span aria-hidden="true">+</span> Ask question
           </Link>
           <ThemeToggle />
           {user ? (
@@ -111,6 +136,9 @@ function TopBar() {
           <NavLink to="/" end className={({ isActive }) => (isActive ? "is-active" : "")}>
             Home
           </NavLink>
+          <NavLink to="/leagues" className={({ isActive }) => (isActive ? "is-active" : "")}>
+            Leagues
+          </NavLink>
           {user && (
             <NavLink to="/leaderboard" className={({ isActive }) => (isActive ? "is-active" : "")}>
               Leaderboard
@@ -118,15 +146,19 @@ function TopBar() {
           )}
           {user && (
             <NavLink to="/groups" className={({ isActive }) => (isActive ? "is-active" : "")}>
-              Groups
+              Circles
             </NavLink>
           )}
           <NavLink to="/about" className={({ isActive }) => (isActive ? "is-active" : "")}>
             About
           </NavLink>
-          {user?.role === "ADMIN" && <Link to="/admin">Moderation</Link>}
+          {user?.role === "ADMIN" && (
+            <Link to="/admin">
+              Moderation{pendingCount > 0 ? ` (${pendingCount})` : ""}
+            </Link>
+          )}
           <Link className="btn" to="/new">
-            <span aria-hidden="true">+</span> Ask a question
+            <span aria-hidden="true">+</span> Ask question
           </Link>
           <div className="topbar__mobile-panel-row">
             <ThemeToggle />
@@ -185,6 +217,8 @@ function AppShell() {
             <Route path="/" element={<QuestionFeedPage />} />
             <Route path="/questions" element={<AllQuestionsPage />} />
             <Route path="/questions/:id" element={<QuestionDetailPage />} />
+            <Route path="/leagues" element={<LeaguesIndexPage />} />
+            <Route path="/leagues/:slug" element={<LeaguePage />} />
             <Route
               path="/new"
               element={
@@ -310,10 +344,12 @@ export function App() {
 
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <TopBar />
-        <AppShell />
-      </BrowserRouter>
+      <SiteSettingsProvider>
+        <BrowserRouter>
+          <TopBar />
+          <AppShell />
+        </BrowserRouter>
+      </SiteSettingsProvider>
     </AuthProvider>
   );
 }

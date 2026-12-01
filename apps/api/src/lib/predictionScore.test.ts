@@ -59,7 +59,7 @@ describe("PredictionScore audit trail", () => {
       resolution: "YES",
       direction: "YES",
       confidence: 80,
-      formulaVersion: 1,
+      formulaVersion: 2,
     });
     expect(afterResolve[0].brierScore).toBeCloseTo(0.04, 10); // (0.8 - 1)^2
     expect(afterResolve[0].score).toBeCloseTo(96, 10); // 100 * (1 - 0.04)

@@ -71,6 +71,66 @@ export interface QuestionSummaryDTO {
   optionB: string | null;
   /** The question's own cover photo; null until it's generated (show the category photo). */
   imageUrl: string | null;
+  reactions: Record<ReactionKey, number>;
+  myReactions: ReactionKey[];
+  /** Initials of the most recent voters, newest first (at most 3). Never their picks. */
+  voterInitials: string[];
+  /** The newest hot take, shown as the card's quote. */
+  featuredTake: FeaturedTakeDTO | null;
+  /** Set on flash rooms (1–3 hour questions): the room's length in minutes. */
+  flashMinutes: number | null;
+  league: QuestionLeagueDTO | null;
+  /** e.g. "RCB vs MI · Chinnaswamy". */
+  matchFixture: string | null;
+}
+
+export interface QuestionLeagueDTO {
+  id: string;
+  slug: string;
+  shortName: string;
+}
+
+export interface LeagueDTO {
+  id: string;
+  slug: string;
+  shortName: string;
+  name: string;
+  category: string;
+  season: string | null;
+  tagline: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  /** Public questions in this league still open for calls. */
+  openQuestionCount: number;
+}
+
+export interface LeagueDetailDTO extends LeagueDTO {
+  stats: {
+    activeCalls: number;
+    totalVotes: number;
+    /** Open questions here the viewer has called; 0 when logged out. */
+    myPicks: number;
+  };
+}
+
+/** Ranked by points, then hit rate, then average confidence, then who called first. */
+export interface LeagueStandingDTO {
+  rank: number;
+  userId: string;
+  displayName: string;
+  points: number;
+  resolvedCalls: number;
+  hits: number;
+  hitRatePct: number;
+  avgConfidence: number;
+}
+
+export type ReactionKey = "fire" | "target" | "popcorn";
+
+export interface FeaturedTakeDTO {
+  authorName: string;
+  direction: VoteDirection;
+  body: string;
 }
 
 export interface QuestionDetailDTO extends QuestionSummaryDTO {
@@ -89,6 +149,12 @@ export interface QuestionDetailDTO extends QuestionSummaryDTO {
   outcome: { correctCount: number; totalCount: number } | null;
   /** The viewer's resolution score (100 × (1 − Brier)) — null until resolved. */
   myScore: number | null;
+  /** Forecast points the viewer earned here — null until resolved. */
+  myPoints: number | null;
+  /** Crowd share on the viewer's side when they picked it; kept while they stay on that side. */
+  myCrowdPct: number | null;
+  /** Yes-weighted % roughly seven days ago (or at the first snapshot), for the "+N% over 7d" line. */
+  weekAgoYesPct: number | null;
 }
 
 export interface MyQuestionDTO extends QuestionSummaryDTO {
@@ -159,6 +225,10 @@ export interface StreakDTO {
   currentStreak: number;
   longestStreak: number;
   votedToday: boolean;
+  /** Questions called since Monday 00:00 IST. */
+  weeklyCalls: number;
+  /** Calls needed in a week to rank on the weekly board. */
+  weeklyTarget: number;
 }
 
 export type PredictionResult = "CORRECT" | "INCORRECT" | "PENDING" | "CANCELLED";
@@ -309,6 +379,8 @@ export interface CommentDTO {
   createdAt: string;
   /** Set when this comment is the author's hot take — the pick it came with. */
   hotTake: { direction: VoteDirection; confidence: number } | null;
+  upvotes: number;
+  myUpvoted: boolean;
 }
 
 export interface NotificationDTO {
@@ -355,6 +427,25 @@ export interface ForecasterLeaderboardEntryDTO {
   displayName: string;
   forecastScore: number;
   resolvedVoteCount: number;
+}
+
+export interface PointsLeaderboardEntryDTO {
+  userId: string;
+  displayName: string;
+  points: number;
+  resolvedVoteCount: number;
+  correctCount: number;
+}
+
+/** One line of a question's public Activity tab. Votes are anonymous unless
+ * the voter posted a hot take, which already names their side. */
+export interface QuestionActivityDTO {
+  id: string;
+  kind: "STATUS" | "VOTE" | "HOT_TAKE";
+  actorName: string | null;
+  text: string;
+  detail: string | null;
+  createdAt: string;
 }
 
 export interface CategoryBreakdownEntryDTO {

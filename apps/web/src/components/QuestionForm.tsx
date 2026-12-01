@@ -1,4 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import type { LeagueDTO, QuestionLeagueDTO } from "@predictor/shared";
+import { api } from "../lib/api.js";
 
 export interface QuestionFormValues {
   title: string;
@@ -6,10 +8,12 @@ export interface QuestionFormValues {
   resolutionCriteria: string;
   category: string;
   closesAt: string;
+  leagueId: string | null;
+  matchFixture: string;
 }
 
 interface QuestionFormProps {
-  initial?: Partial<QuestionFormValues> & { closesAtIso?: string };
+  initial?: Partial<QuestionFormValues> & { closesAtIso?: string; league?: QuestionLeagueDTO | null };
   lockCriteriaAndClose?: boolean;
   lockTitleAndDescription?: boolean;
   submitLabel: string;
@@ -39,15 +43,28 @@ export function QuestionForm({
   const [resolutionCriteria, setResolutionCriteria] = useState(initial?.resolutionCriteria ?? "");
   const [category, setCategory] = useState(initial?.category ?? "");
   const [closesAt, setClosesAt] = useState(initial?.closesAt ?? isoToLocalInputValue(initial?.closesAtIso));
+  const [leagueId, setLeagueId] = useState<string | null>(initial?.league?.id ?? null);
+  const [matchFixture, setMatchFixture] = useState(initial?.matchFixture ?? "");
+  const [leagues, setLeagues] = useState<LeagueDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    api.getLeagues().then(setLeagues).catch(() => {});
+  }, []);
+
+  const currentLeague = initial?.league;
+  const leagueOptions =
+    currentLeague && !leagues.some((l) => l.id === currentLeague.id)
+      ? [...leagues.map((l) => ({ id: l.id, shortName: l.shortName })), { id: currentLeague.id, shortName: `${currentLeague.shortName} (retired)` }]
+      : leagues.map((l) => ({ id: l.id, shortName: l.shortName }));
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      await onSubmit({ title, description, resolutionCriteria, category, closesAt });
+      await onSubmit({ title, description, resolutionCriteria, category, closesAt, leagueId, matchFixture });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -84,6 +101,26 @@ export function QuestionForm({
         disabled={lockCriteriaAndClose}
       />
       <input placeholder="Category" value={category} onChange={(e) => setCategory(e.target.value)} required />
+      {leagueOptions.length > 0 && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <select value={leagueId ?? ""} onChange={(e) => setLeagueId(e.target.value || null)} aria-label="League" style={{ flex: "0 0 auto" }}>
+            <option value="">No league</option>
+            {leagueOptions.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.shortName}
+              </option>
+            ))}
+          </select>
+          <input
+            placeholder="Match (optional), e.g. RCB vs MI"
+            value={matchFixture}
+            onChange={(e) => setMatchFixture(e.target.value)}
+            maxLength={80}
+            aria-label="Match"
+            style={{ flex: "1 1 200px" }}
+          />
+        </div>
+      )}
       <label style={{ fontSize: 13, color: "var(--text-secondary)" }}>
         Closes at
         <input

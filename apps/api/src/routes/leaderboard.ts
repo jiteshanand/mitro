@@ -4,6 +4,7 @@ import type {
   AccuracyLeaderboardEntryDTO,
   ForecasterLeaderboardEntryDTO,
   MyKarmaDTO,
+  PointsLeaderboardEntryDTO,
 } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
@@ -224,6 +225,41 @@ export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
       .sort((a, b) => b.accuracyScore - a.accuracyScore)
       .slice(0, 50);
 
+    return entries;
+  });
+
+  // Points — the headline board. No minimum: points are already a sum, so a
+  // newcomer with one great call legitimately sits above someone with none.
+  app.get("/leaderboard/points", async (request) => {
+    const range = parseRange(request.query);
+    if (range === "week") {
+      const byUser = await computeResolvedOutcomes({ resolvedAt: { gte: new Date(Date.now() - WEEK_MS) } });
+      const entries: PointsLeaderboardEntryDTO[] = Array.from(byUser.entries())
+        .map(([userId, acc]) => ({
+          userId,
+          displayName: acc.displayName,
+          points: acc.points,
+          resolvedVoteCount: acc.total,
+          correctCount: acc.correct,
+        }))
+        .sort((a, b) => b.points - a.points)
+        .slice(0, 50);
+      return entries;
+    }
+
+    const users = await prisma.user.findMany({
+      where: { resolvedVoteCount: { gt: 0 } },
+      orderBy: [{ points: "desc" }, { resolvedVoteCount: "desc" }],
+      select: { id: true, displayName: true, points: true, resolvedVoteCount: true, correctPredictionCount: true },
+      take: 50,
+    });
+    const entries: PointsLeaderboardEntryDTO[] = users.map((u) => ({
+      userId: u.id,
+      displayName: u.displayName,
+      points: u.points,
+      resolvedVoteCount: u.resolvedVoteCount,
+      correctCount: u.correctPredictionCount,
+    }));
     return entries;
   });
 

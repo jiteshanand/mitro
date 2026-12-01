@@ -12,6 +12,15 @@ export function outcomeLabel(q: QuestionOutcomes, direction: VoteDirection): str
   return direction === "YES" ? "Yes" : "No";
 }
 
+/** "Priya Sharma" → "PS", "jitesh" → "J". */
+export function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  const first = parts[0][0] ?? "";
+  const last = parts.length > 1 ? (parts[parts.length - 1][0] ?? "") : "";
+  return (first + last).toUpperCase();
+}
+
 /** "62% say Yes", or for A/B the leading option: "62% back India". */
 export function consensusSummary(q: QuestionOutcomes, yesWeightedPct: number): string {
   if (q.type !== "AB") return `${yesWeightedPct.toFixed(0)}% say Yes`;

@@ -8,6 +8,7 @@ import type {
   CalibrationBucketDTO,
   PredictionScoreReason,
 } from "@predictor/shared";
+import { resolvedPoints } from "@predictor/shared";
 import { prisma } from "./prisma.js";
 import { computeAggregate } from "./aggregate.js";
 import { getLockedPredictions } from "./finalPrediction.js";
@@ -15,7 +16,25 @@ import { getLockedPredictions } from "./finalPrediction.js";
 // Bump this whenever the brier->score formula itself changes (not when
 // thresholds/badges change) — every PredictionScore row records the version
 // that produced it, so past scores stay interpretable even after a change.
-const SCORE_FORMULA_VERSION = 1;
+const SCORE_FORMULA_VERSION = 2;
+
+type Db = Prisma.TransactionClient | typeof prisma;
+
+const receiptKey = (questionId: string, userId: string) => `${questionId}:${userId}`;
+
+/** Upvotes on each voter's live hot take, keyed by `questionId:userId`. */
+export async function loadReceiptUpvotes(db: Db, questionIds: string[]): Promise<Map<string, number>> {
+  if (questionIds.length === 0) return new Map();
+  const comments = await db.comment.findMany({
+    where: { questionId: { in: questionIds }, isHotTake: true, deletedAt: null },
+    select: { questionId: true, userId: true, _count: { select: { upvotes: true } } },
+  });
+  return new Map(comments.map((c) => [receiptKey(c.questionId, c.userId), c._count.upvotes]));
+}
+
+export function receiptsFor(receipts: Map<string, number>, questionId: string, userId: string): number {
+  return receipts.get(receiptKey(questionId, userId)) ?? 0;
+}
 
 /** A DISPUTED question keeps counting on its current resolution until an
  * admin decides the dispute — otherwise raising a dispute would temporarily
@@ -56,9 +75,17 @@ async function recordPredictionScoresForQuestion(
   const resolution = question.resolution;
 
   const votes = await getLockedPredictions(tx, questionId);
+  const receipts = await loadReceiptUpvotes(tx, [questionId]);
 
   for (const v of votes) {
     const brier = brierScore(v.direction, v.confidence, resolution);
+    const { points, crowdMultiplier } = resolvedPoints({
+      direction: v.direction,
+      confidence: v.confidence,
+      resolution,
+      crowdPct: v.crowdPctAtVote,
+      receiptUpvotes: receiptsFor(receipts, questionId, v.userId),
+    });
     const latest = await tx.predictionScore.findFirst({
       where: { questionId, userId: v.userId },
       orderBy: { version: "desc" },
@@ -73,6 +100,8 @@ async function recordPredictionScoresForQuestion(
         resolution,
         brierScore: brier,
         score: 100 * (1 - brier),
+        points,
+        crowdMultiplier,
         formulaVersion: SCORE_FORMULA_VERSION,
         version: (latest?.version ?? 0) + 1,
         reason,
@@ -95,20 +124,32 @@ export async function recomputeUserForecastStats(tx: Prisma.TransactionClient, u
   // group predictions only ever count on that group's own leaderboard.
   const votes = await tx.finalPrediction.findMany({
     where: { userId, question: { status: { in: [...SCORED_STATUSES] }, resolution: { not: null }, groupId: null } },
-    select: { direction: true, confidence: true, question: { select: { resolution: true } } },
+    select: { questionId: true, direction: true, confidence: true, crowdPctAtVote: true, question: { select: { resolution: true } } },
   });
 
   if (votes.length === 0) {
-    await tx.user.update({ where: { id: userId }, data: { accuracyScore: null, resolvedVoteCount: 0, correctPredictionCount: 0 } });
+    await tx.user.update({
+      where: { id: userId },
+      data: { accuracyScore: null, resolvedVoteCount: 0, correctPredictionCount: 0, points: 0 },
+    });
     return;
   }
 
+  const receipts = await loadReceiptUpvotes(tx, votes.map((v) => v.questionId));
   let brierSum = 0;
   let correct = 0;
+  let points = 0;
   for (const v of votes) {
     const resolution = v.question.resolution!;
     brierSum += brierScore(v.direction, v.confidence, resolution);
     if (v.direction === resolution) correct++;
+    points += resolvedPoints({
+      direction: v.direction,
+      confidence: v.confidence,
+      resolution,
+      crowdPct: v.crowdPctAtVote,
+      receiptUpvotes: receiptsFor(receipts, v.questionId, userId),
+    }).points;
   }
 
   const avgBrier = brierSum / votes.length;
@@ -118,6 +159,7 @@ export async function recomputeUserForecastStats(tx: Prisma.TransactionClient, u
       accuracyScore: 100 * (1 - avgBrier),
       resolvedVoteCount: votes.length,
       correctPredictionCount: correct,
+      points,
     },
   });
 }
@@ -140,6 +182,8 @@ export interface ResolvedOutcomeAccumulator {
   correct: number;
   total: number;
   brierSum: number;
+  points: number;
+  confidenceSum: number;
 }
 
 /** Live aggregation (not read from the stored per-user fields) so it can be
@@ -150,6 +194,7 @@ export async function computeResolvedOutcomes(where: {
   resolvedAt?: { gte: Date };
   groupId?: string;
   category?: string;
+  leagueId?: string;
 }): Promise<Map<string, ResolvedOutcomeAccumulator>> {
   const questions = await prisma.question.findMany({
     where: {
@@ -158,15 +203,24 @@ export async function computeResolvedOutcomes(where: {
       groupId: where.groupId ?? null,
       ...(where.resolvedAt ? { resolvedAt: where.resolvedAt } : {}),
       ...(where.category ? { category: where.category } : {}),
+      ...(where.leagueId ? { leagueId: where.leagueId } : {}),
     },
     select: {
+      id: true,
       resolution: true,
       finalPredictions: {
-        select: { userId: true, direction: true, confidence: true, user: { select: { displayName: true } } },
+        select: {
+          userId: true,
+          direction: true,
+          confidence: true,
+          crowdPctAtVote: true,
+          user: { select: { displayName: true } },
+        },
       },
     },
   });
 
+  const receipts = await loadReceiptUpvotes(prisma, questions.map((q) => q.id));
   const byUser = new Map<string, ResolvedOutcomeAccumulator>();
   for (const q of questions) {
     for (const vote of q.finalPredictions) {
@@ -174,12 +228,28 @@ export async function computeResolvedOutcomes(where: {
       const existing = byUser.get(vote.userId);
       const correct = vote.direction === resolution ? 1 : 0;
       const brier = brierScore(vote.direction, vote.confidence, resolution);
+      const { points } = resolvedPoints({
+        direction: vote.direction,
+        confidence: vote.confidence,
+        resolution,
+        crowdPct: vote.crowdPctAtVote,
+        receiptUpvotes: receiptsFor(receipts, q.id, vote.userId),
+      });
       if (existing) {
         existing.correct += correct;
         existing.total += 1;
         existing.brierSum += brier;
+        existing.points += points;
+        existing.confidenceSum += vote.confidence;
       } else {
-        byUser.set(vote.userId, { displayName: vote.user.displayName, correct, total: 1, brierSum: brier });
+        byUser.set(vote.userId, {
+          displayName: vote.user.displayName,
+          correct,
+          total: 1,
+          brierSum: brier,
+          points,
+          confidenceSum: vote.confidence,
+        });
       }
     }
   }

@@ -17,6 +17,8 @@ interface TrendChartProps {
   range: TrendRange;
   onRangeChange: (range: TrendRange) => void;
   outcomes: QuestionOutcomes;
+  /** When the surrounding card already names the two lines. */
+  hideLegend?: boolean;
 }
 
 interface TrendPoint extends AggregateSnapshotDTO {
@@ -103,9 +105,21 @@ function shortLabel(label: string): string {
   return label.length > 7 ? `${label.slice(0, 6)}…` : label;
 }
 
-export function TrendChart({ snapshots, range, onRangeChange, outcomes }: TrendChartProps) {
+export function TrendChart({ snapshots, range, onRangeChange, outcomes, hideLegend }: TrendChartProps) {
   const labels = { yes: outcomeLabel(outcomes, "YES"), no: outcomeLabel(outcomes, "NO") };
   const abClass = outcomes.type === "AB" ? " is-ab" : "";
+  const legend = hideLegend ? (
+    <span />
+  ) : (
+    <div className="trend-chart__legend">
+      <span className="trend-chart__legend-item">
+        <span className="trend-chart__legend-dot" style={{ background: YES_COLOR }} /> {labels.yes}
+      </span>
+      <span className="trend-chart__legend-item">
+        <span className="trend-chart__legend-dot" style={{ background: NO_COLOR }} /> {labels.no}
+      </span>
+    </div>
+  );
   const rangeTabs = (
     <div className="sort-tabs">
       {RANGE_OPTIONS.map((opt) => (
@@ -125,14 +139,7 @@ export function TrendChart({ snapshots, range, onRangeChange, outcomes }: TrendC
     return (
       <div className={`trend-chart${abClass}`}>
         <div className="trend-chart__header">
-          <div className="trend-chart__legend">
-            <span className="trend-chart__legend-item">
-              <span className="trend-chart__legend-dot" style={{ background: YES_COLOR }} /> {labels.yes}
-            </span>
-            <span className="trend-chart__legend-item">
-              <span className="trend-chart__legend-dot" style={{ background: NO_COLOR }} /> {labels.no}
-            </span>
-          </div>
+          {legend}
           {rangeTabs}
         </div>
         <div className="trend-chart--empty">No votes yet in this window — try a wider range.</div>
@@ -146,28 +153,23 @@ export function TrendChart({ snapshots, range, onRangeChange, outcomes }: TrendC
     t: new Date(s.timestamp).getTime(),
   }));
   const lastIndex = data.length - 1;
+  // A short history under a wide range would otherwise repeat the same date on every tick.
+  const spanMs = data[lastIndex].t - data[0].t;
 
   return (
     <div className={`trend-chart${abClass}`}>
       <div className="trend-chart__header">
-        <div className="trend-chart__legend">
-          <span className="trend-chart__legend-item">
-            <span className="trend-chart__legend-dot" style={{ background: YES_COLOR }} /> {labels.yes}
-          </span>
-          <span className="trend-chart__legend-item">
-            <span className="trend-chart__legend-dot" style={{ background: NO_COLOR }} /> {labels.no}
-          </span>
-        </div>
+        {legend}
         {rangeTabs}
       </div>
       <ResponsiveContainer width="100%" height={240}>
-        <LineChart data={data} margin={{ top: 8, right: 48, left: -12, bottom: 0 }}>
+        <LineChart data={data} margin={{ top: 8, right: 48, left: -4, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--gridline)" />
           <XAxis
             dataKey="t"
             type="number"
             domain={["dataMin", "dataMax"]}
-            tickFormatter={(t: number) => formatTick(t, range)}
+            tickFormatter={(t: number) => formatTick(t, spanMs < 36 * 60 * 60 * 1000 ? "24h" : range)}
             tick={{ fill: "var(--muted)", fontSize: 12 }}
             axisLine={{ stroke: "var(--baseline)" }}
             tickLine={false}

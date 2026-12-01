@@ -22,6 +22,8 @@ import { logQuestionEvent } from "../lib/questionEvents.js";
 import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
 import { listOpenDisputes, upholdDispute, dismissDispute } from "../lib/disputes.js";
 import { questionImageUrl } from "../lib/questionImages.js";
+import { emptySocial } from "../lib/social.js";
+import { questionLeagueSelect } from "../lib/leagues.js";
 
 // referralCode intentionally omitted — see comments.ts' authorToPublic.
 function authorToPublic(author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null }): PublicUser {
@@ -40,7 +42,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const adminId = request.authUser!.sub;
-    const updated = await prisma.question.update({ where: { id }, data: { status: "OPEN" } });
+    const updated = await prisma.question.update({
+      where: { id },
+      data: {
+        status: "OPEN",
+        ...(question.flashMinutes ? { closesAt: new Date(Date.now() + question.flashMinutes * 60_000) } : {}),
+      },
+    });
     await logQuestionEvent(prisma, {
       questionId: id,
       type: "APPROVED",
@@ -300,10 +308,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const categoryBreakdown = categoryCounts.map((c) => ({ category: c.category, count: c._count._all }));
 
     const [openQuestions, overdueQuestions] = await Promise.all([
-      prisma.question.findMany({ where: { status: "OPEN", groupId: null }, include: { author: true }, take: 200 }),
+      prisma.question.findMany({ where: { status: "OPEN", groupId: null }, include: { author: true, league: questionLeagueSelect }, take: 200 }),
       prisma.question.findMany({
         where: { status: { in: ["OPEN", "CLOSED"] }, closesAt: { lt: new Date() }, groupId: null },
-        include: { author: true },
+        include: { author: true, league: questionLeagueSelect },
         take: 50,
       }),
     ]);
@@ -332,6 +340,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         optionA: q.optionA,
         optionB: q.optionB,
         imageUrl: questionImageUrl(q),
+        flashMinutes: q.flashMinutes,
+        league: q.league,
+        matchFixture: q.matchFixture,
+        ...emptySocial(),
       };
     }
 

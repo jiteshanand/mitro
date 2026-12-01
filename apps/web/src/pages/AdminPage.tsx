@@ -1,7 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import type { QuestionSummaryDTO, AdminAnalyticsDTO, ReportDTO, SuspiciousSignupDTO } from "@predictor/shared";
+import {
+  leagueSchema,
+  type AdminAnalyticsDTO,
+  type LeagueDTO,
+  type LeagueInput,
+  type QuestionSummaryDTO,
+  type ReportDTO,
+  type SiteSettingKey,
+  type SuspiciousSignupDTO,
+} from "@predictor/shared";
 import { api } from "../lib/api.js";
+import { useSiteSettings } from "../lib/SiteSettingsContext.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";
 import { YesNoBadges } from "../components/YesNoBadges.js";
 import { CategoryTag } from "../components/CategoryTag.js";
@@ -320,8 +330,249 @@ function SignupsTab() {
   );
 }
 
+const SETTING_ROWS: { key: SiteSettingKey; label: string; hint: string }[] = [
+  { key: "showQuestionPhotos", label: "Question photos", hint: "Photos on the home spotlight, feed cards and question pages, for everyone." },
+  { key: "proWaitlist", label: "Mitro Pro waitlist", hint: "Shows the \"Pro: Coming soon\" button and lets people join the waitlist." },
+  { key: "promotedCards", label: "Promoted brand cards", hint: "Allows sponsored cards, always labelled \"Promoted\", in the feed." },
+  { key: "leaguePrizes", label: "League contest prizes", hint: "Shows prizes for top league callers and the prize-claim form. Keep off until legal and tax review is done." },
+];
+
+function SettingsTab() {
+  const { settings, update } = useSiteSettings();
+  const [saving, setSaving] = useState<SiteSettingKey | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const toggle = async (key: SiteSettingKey) => {
+    setSaving(key);
+    setError(null);
+    try {
+      await update({ [key]: !settings[key] });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  return (
+    <div className="card">
+      <p className="muted-text" style={{ marginTop: 0 }}>
+        Site-wide switches. Changes apply to everyone as soon as their page loads.
+      </p>
+      {error && <p className="error-text">{error}</p>}
+      <ul className="site-settings">
+        {SETTING_ROWS.map((row) => (
+          <li key={row.key} className="site-settings__row">
+            <div>
+              <strong>{row.label}</strong>
+              <span className="muted-text">{row.hint}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings[row.key]}
+              aria-label={row.label}
+              className={`site-switch${settings[row.key] ? " is-on" : ""}`}
+              disabled={saving !== null}
+              onClick={() => toggle(row.key)}
+            >
+              <span className="site-switch__knob" aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const EMPTY_LEAGUE: LeagueInput = { slug: "", shortName: "", name: "", category: "Sports", season: null, tagline: null, isActive: true, sortOrder: 0 };
+
+function LeagueForm({ initial, submitLabel, onSubmit, onCancel }: { initial: LeagueInput; submitLabel: string; onSubmit: (input: LeagueInput) => Promise<void>; onCancel: () => void }) {
+  const [form, setForm] = useState<LeagueInput>(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const set = <K extends keyof LeagueInput>(key: K, value: LeagueInput[K]) => setForm((f) => ({ ...f, [key]: value }));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = leagueSchema.safeParse({ ...form, season: form.season?.trim() || null, tagline: form.tagline?.trim() || null });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "Check the fields");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSubmit(parsed.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="league-form" onSubmit={submit}>
+      <label>
+        Short name
+        <input value={form.shortName} onChange={(e) => set("shortName", e.target.value)} placeholder="IPL" maxLength={12} required />
+      </label>
+      <label>
+        Full name
+        <input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="Indian Premier League" maxLength={60} required />
+      </label>
+      <label>
+        URL slug
+        <input value={form.slug} onChange={(e) => set("slug", e.target.value.toLowerCase())} placeholder="ipl" maxLength={30} required />
+      </label>
+      <label>
+        Category
+        <input value={form.category} onChange={(e) => set("category", e.target.value)} placeholder="Cricket" maxLength={40} required />
+      </label>
+      <label>
+        Season
+        <input value={form.season ?? ""} onChange={(e) => set("season", e.target.value)} placeholder="2026" maxLength={20} />
+      </label>
+      <label>
+        Sort order
+        <input type="number" min={0} max={999} value={form.sortOrder ?? 0} onChange={(e) => set("sortOrder", Number(e.target.value))} />
+      </label>
+      <label className="league-form__wide">
+        Tagline
+        <input value={form.tagline ?? ""} onChange={(e) => set("tagline", e.target.value)} placeholder="Match winners, Orange Cap, live flash rooms" maxLength={200} />
+      </label>
+      <label className="league-form__check">
+        <input type="checkbox" checked={form.isActive ?? true} onChange={(e) => set("isActive", e.target.checked)} /> Open for new questions
+      </label>
+      {error && <p className="error-text league-form__wide">{error}</p>}
+      <div className="league-form__wide" style={{ display: "flex", gap: 8 }}>
+        <button className="btn" type="submit" disabled={saving}>
+          {saving ? "Saving…" : submitLabel}
+        </button>
+        <button className="btn btn--ghost" type="button" onClick={onCancel} disabled={saving}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function LeaguesTab() {
+  const [leagues, setLeagues] = useState<LeagueDTO[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | "new" | null>(null);
+
+  const load = () =>
+    api
+      .listAllLeagues()
+      .then(setLeagues)
+      .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load leagues"));
+  useEffect(() => {
+    load();
+  }, []);
+
+  const toggleActive = async (l: LeagueDTO) => {
+    setError(null);
+    try {
+      await api.updateLeague(l.id, { isActive: !l.isActive });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save");
+    }
+  };
+
+  return (
+    <div className="card">
+      <p className="muted-text" style={{ marginTop: 0 }}>
+        Leagues get their own arena page and standings. Anyone can tag a question with an open league. Retiring a league keeps its
+        questions and standings, but stops new questions being tagged with it.
+      </p>
+      {error && <p className="error-text">{error}</p>}
+      {leagues === null ? (
+        <p className="muted-text">Loading…</p>
+      ) : (
+        <div style={{ overflowX: "auto" }}>
+          <table className="leaderboard-table league-table">
+            <thead>
+              <tr>
+                <th>League</th>
+                <th>Category</th>
+                <th>Season</th>
+                <th>Open</th>
+                <th>Order</th>
+                <th>Status</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {leagues.map((l) =>
+                editing === l.id ? (
+                  <tr key={l.id}>
+                    <td colSpan={7}>
+                      <LeagueForm
+                        initial={{ slug: l.slug, shortName: l.shortName, name: l.name, category: l.category, season: l.season, tagline: l.tagline, isActive: l.isActive, sortOrder: l.sortOrder }}
+                        submitLabel="Save league"
+                        onCancel={() => setEditing(null)}
+                        onSubmit={async (input) => {
+                          await api.updateLeague(l.id, input);
+                          setEditing(null);
+                          await load();
+                        }}
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={l.id}>
+                    <td>
+                      <Link to={`/leagues/${l.slug}`}>
+                        <strong>{l.shortName}</strong>
+                      </Link>{" "}
+                      <span className="muted-text">{l.name}</span>
+                    </td>
+                    <td>{l.category}</td>
+                    <td className="muted-text">{l.season ?? "–"}</td>
+                    <td className="num">{l.openQuestionCount}</td>
+                    <td className="num">{l.sortOrder}</td>
+                    <td>{l.isActive ? "Open" : <span className="muted-text">Retired</span>}</td>
+                    <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
+                      <button type="button" className="btn btn--ghost" onClick={() => setEditing(l.id)}>
+                        Edit
+                      </button>{" "}
+                      <button type="button" className="btn btn--ghost" onClick={() => toggleActive(l)}>
+                        {l.isActive ? "Retire" : "Reopen"}
+                      </button>
+                    </td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {editing === "new" ? (
+        <LeagueForm
+          initial={EMPTY_LEAGUE}
+          submitLabel="Add league"
+          onCancel={() => setEditing(null)}
+          onSubmit={async (input) => {
+            await api.createLeague(input);
+            setEditing(null);
+            await load();
+          }}
+        />
+      ) : (
+        <button type="button" className="btn" style={{ marginTop: 12 }} onClick={() => setEditing("new")}>
+          + Add league
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function AdminPage() {
-  const [tab, setTab] = useState<"moderation" | "disputes" | "reports" | "analytics" | "signups">("moderation");
+  const [tab, setTab] = useState<"moderation" | "disputes" | "reports" | "analytics" | "signups" | "leagues" | "settings">(
+    "moderation",
+  );
 
   return (
     <div>
@@ -342,12 +593,20 @@ export function AdminPage() {
         <button className={tab === "signups" ? "is-active" : ""} onClick={() => setTab("signups")}>
           Signups
         </button>
+        <button className={tab === "leagues" ? "is-active" : ""} onClick={() => setTab("leagues")}>
+          Leagues
+        </button>
+        <button className={tab === "settings" ? "is-active" : ""} onClick={() => setTab("settings")}>
+          Site settings
+        </button>
       </div>
       {tab === "moderation" && <ModerationTab />}
       {tab === "disputes" && <DisputesTab />}
       {tab === "reports" && <ReportsTab />}
       {tab === "analytics" && <AnalyticsTab />}
       {tab === "signups" && <SignupsTab />}
+      {tab === "leagues" && <LeaguesTab />}
+      {tab === "settings" && <SettingsTab />}
     </div>
   );
 }

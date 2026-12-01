@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { CreatorLeaderboardEntryDTO, AccuracyLeaderboardEntryDTO, ForecasterLeaderboardEntryDTO } from "@predictor/shared";
+import type {
+  CreatorLeaderboardEntryDTO,
+  AccuracyLeaderboardEntryDTO,
+  ForecasterLeaderboardEntryDTO,
+  PointsLeaderboardEntryDTO,
+} from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { creatorBadges } from "../lib/badges.js";
 
@@ -30,6 +35,7 @@ function NameWithBadges({ userId, rank, name, badges }: { userId: string; rank: 
 
 export function LeaderboardPage() {
   const [range, setRange] = useState<Range>("all");
+  const [points, setPoints] = useState<PointsLeaderboardEntryDTO[]>([]);
   const [creators, setCreators] = useState<CreatorLeaderboardEntryDTO[]>([]);
   const [accuracy, setAccuracy] = useState<AccuracyLeaderboardEntryDTO[]>([]);
   const [forecasters, setForecasters] = useState<ForecasterLeaderboardEntryDTO[]>([]);
@@ -39,8 +45,9 @@ export function LeaderboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([api.getCreatorLeaderboard(range), api.getAccuracyLeaderboard(range)])
-      .then(([c, a]) => {
+    Promise.all([api.getPointsLeaderboard(range), api.getCreatorLeaderboard(range), api.getAccuracyLeaderboard(range)])
+      .then(([p, c, a]) => {
+        setPoints(p);
         setCreators(c);
         setAccuracy(a);
       })
@@ -77,6 +84,43 @@ export function LeaderboardPage() {
             This week
           </button>
         </div>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Top callers</h3>
+        <p className="muted-text" style={{ marginTop: -8, marginBottom: 12 }}>
+          Forecast points from resolved public questions{range === "week" ? " resolved this week" : ""}. A right call earns
+          more the more confident you were, up to 2× for calling it against the crowd, plus a bonus for upvoted hot takes.
+          A confident miss costs more than a cautious one.
+        </p>
+        {points.length === 0 ? (
+          <p className="muted-text">No resolved predictions yet.</p>
+        ) : (
+          <table className="leaderboard-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Name</th>
+                <th>Points</th>
+                <th>Right</th>
+              </tr>
+            </thead>
+            <tbody>
+              {points.map((p, i) => (
+                <tr key={p.userId}>
+                  <td>{i + 1}</td>
+                  <td>
+                    <NameWithBadges userId={p.userId} rank={i + 1} name={p.displayName} badges={[]} />
+                  </td>
+                  <td className="num">{p.points}</td>
+                  <td className="num">
+                    {p.correctCount}/{p.resolvedVoteCount}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       <div className="card">

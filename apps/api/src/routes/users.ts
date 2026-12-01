@@ -11,6 +11,7 @@ import { computeKarmaFor, isFoundingMember } from "./leaderboard.js";
 import { computeForecastDetail, isScoredStatus } from "../lib/forecastStats.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEKLY_TARGET = 3;
 
 // Streak days roll over at midnight IST (UTC+5:30, no DST), not midnight UTC
 // — otherwise an Indian user's "day" would end at 5:30 AM.
@@ -54,7 +55,11 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
       longestStreak = Math.max(longestStreak, run);
     }
 
-    const dto: StreakDTO = { currentStreak, longestStreak, votedToday };
+    // Weeks start Monday 00:00 IST; IST day 0 (1 Jan 1970) was a Thursday.
+    const weekStartDay = todayNum - ((todayNum + 3) % 7);
+    const weeklyCalls = votes.filter((v) => toIstDayNumber(v.createdAt) >= weekStartDay).length;
+
+    const dto: StreakDTO = { currentStreak, longestStreak, votedToday, weeklyCalls, weeklyTarget: WEEKLY_TARGET };
     return dto;
   });
 

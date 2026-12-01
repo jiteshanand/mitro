@@ -49,6 +49,16 @@ import type {
   OnboardingInput,
   PublicUser,
   SuspiciousSignupDTO,
+  ReactionKey,
+  QuestionActivityDTO,
+  PointsLeaderboardEntryDTO,
+  SiteSettingsDTO,
+  UpdateSiteSettingsInput,
+  LeagueDTO,
+  LeagueDetailDTO,
+  LeagueStandingDTO,
+  LeagueInput,
+  UpdateLeagueInput,
 } from "@predictor/shared";
 import { resolveApiBase } from "./apiBase.js";
 
@@ -120,6 +130,25 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
   return res.json() as Promise<T>;
 }
 
+// An API that predates reactions/points omits these fields; render them as empty rather than crash.
+function withSocialDefaults<T extends QuestionSummaryDTO>(q: T): T {
+  return {
+    ...q,
+    reactions: q.reactions ?? { fire: 0, target: 0, popcorn: 0 },
+    myReactions: q.myReactions ?? [],
+    voterInitials: q.voterInitials ?? [],
+    featuredTake: q.featuredTake ?? null,
+    league: q.league ?? null,
+    matchFixture: q.matchFixture ?? null,
+  };
+}
+
+function withDetailDefaults(q: QuestionDetailDTO): QuestionDetailDTO {
+  return { ...withSocialDefaults(q), myPoints: q.myPoints ?? null, myCrowdPct: q.myCrowdPct ?? null, weekAgoYesPct: q.weekAgoYesPct ?? null };
+}
+
+const withUpvoteDefaults = (c: CommentDTO): CommentDTO => ({ ...c, upvotes: c.upvotes ?? 0, myUpvoted: c.myUpvoted ?? false });
+
 export const api = {
   register: (input: RegisterInput) =>
     request<VerificationRequiredResponse>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
@@ -145,17 +174,18 @@ export const api = {
   listSuspiciousSignups: () => request<SuspiciousSignupDTO[]>("/admin/signups/suspicious"),
 
   listQuestions: (
-    params: { status?: string; category?: string; search?: string; sort?: string; authorId?: string } = {},
+    params: { status?: string; category?: string; search?: string; sort?: string; authorId?: string; league?: string } = {},
   ) => {
     const qs = new URLSearchParams(params as Record<string, string>).toString();
-    return request<QuestionSummaryDTO[]>(`/questions${qs ? `?${qs}` : ""}`);
+    return request<QuestionSummaryDTO[]>(`/questions${qs ? `?${qs}` : ""}`).then((list) => list.map(withSocialDefaults));
   },
   getCategories: () => request<string[]>("/categories"),
   getMyQuestions: () => request<MyQuestionDTO[]>("/questions/mine"),
-  getQuestion: (id: string) => request<QuestionDetailDTO>(`/questions/${id}`),
+  getQuestion: (id: string) => request<QuestionDetailDTO>(`/questions/${id}`).then(withDetailDefaults),
   getHistory: (id: string, range: string = "24h") =>
     request<AggregateSnapshotDTO[]>(`/questions/${id}/history?range=${range}`),
   getQuestionEvents: (id: string) => request<QuestionEventDTO[]>(`/questions/${id}/events`),
+  getQuestionActivity: (id: string) => request<QuestionActivityDTO[]>(`/questions/${id}/activity`),
   getMyPredictions: () => request<PredictionHistoryEntryDTO[]>("/users/me/predictions"),
   getVoteHistory: (id: string) => request<VoteEventDTO[]>(`/questions/${id}/vote-history`),
   createQuestion: (input: CreateQuestionInput & { groupId?: string }) =>
@@ -167,7 +197,7 @@ export const api = {
   resolveOwnQuestion: (id: string, resolution: Resolution, sourceUrl?: string, note?: string) =>
     request(`/questions/${id}/resolve`, { method: "POST", body: JSON.stringify({ resolution, sourceUrl, note }) }),
   updateQuestion: (id: string, input: Partial<UpdateQuestionInput>) =>
-    request<QuestionDetailDTO>(`/questions/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    request<QuestionDetailDTO>(`/questions/${id}`, { method: "PATCH", body: JSON.stringify(input) }).then(withDetailDefaults),
   withdrawQuestion: (id: string) =>
     request<{ id: string; status: string }>(`/questions/${id}/withdraw`, { method: "POST" }),
   castVote: (id: string, input: CastVoteInput) =>
@@ -219,6 +249,8 @@ export const api = {
   getAccuracyLeaderboard: (range: "all" | "week" = "all") =>
     request<AccuracyLeaderboardEntryDTO[]>(`/leaderboard/accuracy?range=${range}`),
   getForecasterLeaderboard: () => request<ForecasterLeaderboardEntryDTO[]>("/leaderboard/forecaster"),
+  getPointsLeaderboard: (range: "all" | "week" = "all") =>
+    request<PointsLeaderboardEntryDTO[]>(`/leaderboard/points?range=${range}`),
   getCategoryLeaderboard: (category: string) =>
     request<AccuracyLeaderboardEntryDTO[]>(`/leaderboard/category/${encodeURIComponent(category)}`),
   getMyKarma: () => request<MyKarmaDTO>("/leaderboard/me"),
@@ -236,14 +268,26 @@ export const api = {
   getChallengeComparison: (code: string) => request<ChallengeComparisonDTO>(`/challenges/${code}/comparison`),
   getForecastStats: (userId: string) => request<ForecastStatsDTO>(`/users/${userId}/forecast-stats`),
 
-  getComments: (questionId: string) => request<CommentDTO[]>(`/questions/${questionId}/comments`),
+  getComments: (questionId: string) =>
+    request<CommentDTO[]>(`/questions/${questionId}/comments`).then((list) => list.map(withUpvoteDefaults)),
+  toggleCommentUpvote: (questionId: string, commentId: string) =>
+    request<{ upvotes: number; myUpvoted: boolean }>(`/questions/${questionId}/comments/${commentId}/upvote`, {
+      method: "POST",
+    }),
   postComment: (questionId: string, body: string) =>
-    request<CommentDTO>(`/questions/${questionId}/comments`, { method: "POST", body: JSON.stringify({ body }) }),
+    request<CommentDTO>(`/questions/${questionId}/comments`, { method: "POST", body: JSON.stringify({ body }) }).then(
+      withUpvoteDefaults,
+    ),
   deleteComment: (questionId: string, commentId: string) =>
     request<void>(`/questions/${questionId}/comments/${commentId}`, { method: "DELETE" }),
 
   followQuestion: (questionId: string) =>
     request<{ isFollowing: boolean }>(`/questions/${questionId}/follow`, { method: "POST" }),
+  toggleReaction: (questionId: string, kind: ReactionKey) =>
+    request<{ reactions: Record<ReactionKey, number>; myReactions: ReactionKey[] }>(
+      `/questions/${questionId}/reactions/${kind}`,
+      { method: "POST", body: "{}" },
+    ),
   unfollowQuestion: (questionId: string) =>
     request<{ isFollowing: boolean }>(`/questions/${questionId}/follow`, { method: "DELETE" }),
 
@@ -251,6 +295,17 @@ export const api = {
   markNotificationsRead: () => request<{ ok: boolean }>("/notifications/read-all", { method: "POST" }),
 
   getAdminAnalytics: () => request<AdminAnalyticsDTO>("/admin/analytics"),
+  getSiteSettings: () => request<SiteSettingsDTO>("/settings"),
+  getLeagues: () => request<LeagueDTO[]>("/leagues"),
+  getLeague: (slug: string) => request<LeagueDetailDTO>(`/leagues/${encodeURIComponent(slug)}`),
+  getLeagueStandings: (slug: string) => request<LeagueStandingDTO[]>(`/leagues/${encodeURIComponent(slug)}/standings`),
+  listAllLeagues: () => request<LeagueDTO[]>("/admin/leagues"),
+  createLeague: (input: LeagueInput) =>
+    request<LeagueDTO>("/admin/leagues", { method: "POST", body: JSON.stringify(input) }),
+  updateLeague: (id: string, input: UpdateLeagueInput) =>
+    request<LeagueDTO>(`/admin/leagues/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+  updateSiteSettings: (patch: UpdateSiteSettingsInput) =>
+    request<SiteSettingsDTO>("/admin/settings", { method: "PATCH", body: JSON.stringify(patch) }),
 
   createGroup: (input: CreateGroupInput) =>
     request<GroupSummaryDTO>("/groups", { method: "POST", body: JSON.stringify(input) }),
@@ -275,7 +330,8 @@ export const api = {
     request(`/groups/${groupId}/disputes/${id}/dismiss`, { method: "POST", body: JSON.stringify({ adminNote }) }),
   getPredictionShareSignature: (questionId: string) =>
     request<{ userId: string; signature: string }>(`/share/questions/${questionId}/vote/me/signature`),
-  getGroupQuestions: (id: string) => request<QuestionSummaryDTO[]>(`/groups/${id}/questions`),
+  getGroupQuestions: (id: string) =>
+    request<QuestionSummaryDTO[]>(`/groups/${id}/questions`).then((list) => list.map(withSocialDefaults)),
   getGroupLeaderboard: (id: string, type: "creator" | "accuracy" | "forecast" = "creator") =>
     request<(CreatorLeaderboardEntryDTO | AccuracyLeaderboardEntryDTO | ForecasterLeaderboardEntryDTO)[]>(
       `/groups/${id}/leaderboard?type=${type}`,

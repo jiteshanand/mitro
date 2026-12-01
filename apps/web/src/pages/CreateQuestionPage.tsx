@@ -5,6 +5,7 @@ import {
   type AiCheckField,
   type AiDraftInput,
   type GroupSummaryDTO,
+  type LeagueDTO,
   type QuestionSummaryDTO,
   type QuestionType,
 } from "@predictor/shared";
@@ -53,7 +54,7 @@ const PLACEHOLDERS: Record<QuestionType, { title: string; criteria: string }> = 
   },
 };
 
-const LIMITS = { title: 200, option: 40, description: 2000, resolutionCriteria: 1000, category: 40 };
+const LIMITS = { title: 200, option: 40, description: 2000, resolutionCriteria: 1000, category: 40, matchFixture: 80 };
 
 interface Draft {
   title: string;
@@ -67,6 +68,10 @@ interface Draft {
   closeTime: string;
   /** null = public. */
   groupId: string | null;
+  /** Flash room length in minutes; overrides the close date. */
+  flash: number | null;
+  leagueId: string | null;
+  matchFixture: string;
 }
 
 type DraftErrors = Partial<Record<keyof Draft, string>>;
@@ -77,7 +82,14 @@ type AiFieldKey = "title" | "optionA" | "optionB" | "description" | "closeDate" 
 const pad = (n: number) => String(n).padStart(2, "0");
 const toDateValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const toTimeValue = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const closesAtOf = (d: Draft) => (d.closeDate && d.closeTime ? new Date(`${d.closeDate}T${d.closeTime}`) : null);
+const closesAtOf = (d: Draft) =>
+  d.flash ? new Date(Date.now() + d.flash * 60_000) : d.closeDate && d.closeTime ? new Date(`${d.closeDate}T${d.closeTime}`) : null;
+
+const FLASH_PRESETS = [
+  { label: "⚡ 1 hr flash", minutes: 60 },
+  { label: "⚡ 3 hr flash", minutes: 180 },
+];
+const flashLength = (minutes: number) => (minutes === 60 ? "1 hour" : `${minutes / 60} hours`);
 
 const CLOSE_PRESETS: { label: string; at: () => Date }[] = [
   {
@@ -108,10 +120,12 @@ function validateQuestion(type: QuestionType, d: Draft): DraftErrors {
   }
   if (len(d.description) < 10) errors.description = "At least 10 characters.";
   else if (len(d.description) > LIMITS.description) errors.description = `At most ${LIMITS.description} characters.`;
-  if (!d.closeDate) errors.closeDate = "Pick a closing date.";
-  if (!d.closeTime) errors.closeTime = "Pick a closing time.";
-  const closesAt = closesAtOf(d);
-  if (closesAt && closesAt.getTime() <= Date.now()) errors.closeDate = "Closing time must be in the future.";
+  if (!d.flash) {
+    if (!d.closeDate) errors.closeDate = "Pick a closing date.";
+    if (!d.closeTime) errors.closeTime = "Pick a closing time.";
+    const closesAt = closesAtOf(d);
+    if (closesAt && closesAt.getTime() <= Date.now()) errors.closeDate = "Closing time must be in the future.";
+  }
   if (len(d.resolutionCriteria) < 10) errors.resolutionCriteria = "At least 10 characters.";
   else if (len(d.resolutionCriteria) > LIMITS.resolutionCriteria) errors.resolutionCriteria = `At most ${LIMITS.resolutionCriteria} characters.`;
   return errors;
@@ -144,20 +158,28 @@ export function CreateQuestionPage() {
 
   const [step, setStep] = useState<Step>("type");
   const [type, setType] = useState<QuestionType | null>(null);
-  const [draft, setDraft] = useState<Draft>({
-    title: "",
-    optionA: "",
-    optionB: "",
-    description: "",
-    resolutionCriteria: "",
-    category: "",
-    closeDate: "",
-    closeTime: "",
-    groupId: initialGroupId,
+  const [draft, setDraft] = useState<Draft>(() => {
+    const flash = searchParams.get("flash") ? 60 : null;
+    const flashEnd = flash ? new Date(Date.now() + flash * 60_000) : null;
+    return {
+      title: "",
+      optionA: "",
+      optionB: "",
+      description: "",
+      resolutionCriteria: "",
+      category: "",
+      closeDate: flashEnd ? toDateValue(flashEnd) : "",
+      closeTime: flashEnd ? toTimeValue(flashEnd) : "",
+      groupId: initialGroupId,
+      flash,
+      leagueId: null,
+      matchFixture: "",
+    };
   });
   const [errors, setErrors] = useState<DraftErrors>({});
   const [groups, setGroups] = useState<GroupSummaryDTO[] | null>(null);
   const [categories, setCategories] = useState<string[]>([]);
+  const [leagues, setLeagues] = useState<LeagueDTO[]>([]);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState<{ status: string } | null>(null);
@@ -165,6 +187,15 @@ export function CreateQuestionPage() {
   useEffect(() => {
     api.getMyGroups().then(setGroups).catch(() => setGroups([]));
     api.getCategories().then(setCategories).catch(() => setCategories([]));
+    const leagueSlug = searchParams.get("league");
+    api
+      .getLeagues()
+      .then((list) => {
+        setLeagues(list);
+        const preset = leagueSlug ? list.find((l) => l.slug === leagueSlug) : undefined;
+        if (preset) setDraft((d) => ({ ...d, leagueId: preset.id, category: d.category || preset.category }));
+      })
+      .catch(() => setLeagues([]));
   }, []);
 
   /** The asker's own text for each field the AI rewrote, kept from the first rewrite so Undo always restores it. */
@@ -175,7 +206,8 @@ export function CreateQuestionPage() {
   const questionTopRef = useRef<HTMLDivElement>(null);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
-    setDraft((d) => ({ ...d, [key]: value }));
+    const pickingDate = key === "closeDate" || key === "closeTime";
+    setDraft((d) => ({ ...d, [key]: value, ...(pickingDate ? { flash: null } : {}) }));
     setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
     // Typing over an AI rewrite makes it the asker's own text.
     if (key in aiBefore) {
@@ -191,8 +223,8 @@ export function CreateQuestionPage() {
     }
   };
 
-  const applyPreset = (at: Date) => {
-    setDraft((d) => ({ ...d, closeDate: toDateValue(at), closeTime: toTimeValue(at) }));
+  const applyPreset = (at: Date, flash: number | null = null) => {
+    setDraft((d) => ({ ...d, closeDate: toDateValue(at), closeTime: toTimeValue(at), flash }));
     setErrors((e) => ({ ...e, closeDate: undefined, closeTime: undefined }));
     setAiBefore((b) => {
       const next = { ...b };
@@ -203,6 +235,12 @@ export function CreateQuestionPage() {
   };
 
   const selectedGroup = groups?.find((g) => g.id === draft.groupId) ?? null;
+  const selectedLeague = leagues.find((l) => l.id === draft.leagueId) ?? null;
+
+  const pickLeague = (id: string | null) => {
+    const league = leagues.find((l) => l.id === id);
+    setDraft((d) => ({ ...d, leagueId: id, category: league && !d.category.trim() ? league.category : d.category }));
+  };
   const closesAt = closesAtOf(draft);
   const aiOn = Boolean(useAuthConfig()?.ai);
 
@@ -230,7 +268,7 @@ export function CreateQuestionPage() {
         next.optionA = r.optionA;
         next.optionB = r.optionB;
       }
-      if (r.closesAt) {
+      if (r.closesAt && !draft.flash) {
         const at = new Date(r.closesAt);
         next.closeDate = toDateValue(at);
         next.closeTime = toTimeValue(at);
@@ -302,6 +340,9 @@ export function CreateQuestionPage() {
         closesAt: closesAt.toISOString(),
         ...(type === "AB" ? { optionA: draft.optionA.trim(), optionB: draft.optionB.trim() } : {}),
         ...(draft.groupId ? { groupId: draft.groupId } : {}),
+        ...(draft.flash ? { flashMinutes: draft.flash } : {}),
+        ...(draft.leagueId ? { leagueId: draft.leagueId } : {}),
+        ...(draft.matchFixture.trim() ? { matchFixture: draft.matchFixture.trim() } : {}),
       });
       setSubmitted({ status });
       setTimeout(() => navigate(draft.groupId ? `/groups/${draft.groupId}` : "/"), 1800);
@@ -336,8 +377,15 @@ export function CreateQuestionPage() {
       optionA: type === "AB" ? draft.optionA.trim() : null,
       optionB: type === "AB" ? draft.optionB.trim() : null,
       imageUrl: null,
+      reactions: { fire: 0, target: 0, popcorn: 0 },
+      myReactions: [],
+      voterInitials: [],
+      featuredTake: null,
+      flashMinutes: draft.flash,
+      league: selectedLeague ? { id: selectedLeague.id, slug: selectedLeague.slug, shortName: selectedLeague.shortName } : null,
+      matchFixture: draft.matchFixture.trim() || null,
     };
-  }, [type, user, draft, selectedGroup, closesAt]);
+  }, [type, user, draft, selectedGroup, selectedLeague, closesAt]);
 
   if (submitted) {
     return (
@@ -515,12 +563,29 @@ export function CreateQuestionPage() {
               )}
             </span>
             <div className="ask-presets">
+              {FLASH_PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  className={`ask-chip ask-chip--flash${draft.flash === p.minutes ? " is-on" : ""}`}
+                  aria-pressed={draft.flash === p.minutes}
+                  onClick={() => applyPreset(new Date(Date.now() + p.minutes * 60_000), p.minutes)}
+                >
+                  {p.label}
+                </button>
+              ))}
               {CLOSE_PRESETS.map((p) => (
                 <button key={p.label} type="button" className="ask-chip" onClick={() => applyPreset(p.at())}>
                   {p.label}
                 </button>
               ))}
             </div>
+            {draft.flash && (
+              <small className="ask-flash-note">
+                Flash room: a live-moment call that closes {flashLength(draft.flash)} after it goes live. Pick a date
+                below to make it a normal question.
+              </small>
+            )}
             <div className="ask-datetime">
               <label>
                 <small>Date</small>
@@ -612,6 +677,49 @@ export function CreateQuestionPage() {
             {errors.category && <small className="error-text">{errors.category}</small>}
           </label>
 
+          {leagues.length > 0 && (
+            <div className="ask-field">
+              <span className="ask-field__label">League</span>
+              <div className="ask-presets" role="radiogroup" aria-label="League">
+                <button type="button" role="radio" aria-checked={draft.leagueId === null} className={`ask-chip${draft.leagueId === null ? " is-on" : ""}`} onClick={() => pickLeague(null)}>
+                  None
+                </button>
+                {leagues.map((l) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={draft.leagueId === l.id}
+                    className={`ask-chip${draft.leagueId === l.id ? " is-on" : ""}`}
+                    onClick={() => pickLeague(l.id)}
+                  >
+                    {l.shortName}
+                  </button>
+                ))}
+              </div>
+              <small className="ask-field__foot">
+                {selectedLeague
+                  ? draft.groupId
+                    ? `Tagged ${selectedLeague.shortName}. Circle questions stay inside the circle and don't appear in the league arena.`
+                    : `Shows in the ${selectedLeague.shortName} arena and counts towards its standings once resolved.`
+                  : "Optional. Tag a cricket or football question to put it in that league's arena."}
+              </small>
+            </div>
+          )}
+
+          {(selectedLeague || draft.matchFixture) && (
+            <label className="ask-field">
+              <span className="ask-field__label">Match</span>
+              <input
+                placeholder="e.g. RCB vs MI, Match 42"
+                value={draft.matchFixture}
+                onChange={(e) => set("matchFixture", e.target.value)}
+                maxLength={LIMITS.matchFixture}
+              />
+              <small className="ask-field__foot">Optional. Shown on the card so fans can find tonight's game.</small>
+            </label>
+          )}
+
           <fieldset className="ask-field ask-visibility">
             <legend>Audience *</legend>
             <label className={`ask-visibility__option${draft.groupId === null ? " is-selected" : ""}`}>
@@ -697,7 +805,11 @@ export function CreateQuestionPage() {
             <dt>Audience</dt>
             <dd>{selectedGroup ? `🔒 Private group: ${selectedGroup.name}` : "🌍 Public"}</dd>
             <dt>Closes</dt>
-            <dd>{formatClose(closesAt)}</dd>
+            <dd>
+              {draft.flash
+                ? `⚡ Flash room: ${flashLength(draft.flash)} after it goes live${draft.groupId ? "" : " (the clock starts once it's approved)"}`
+                : formatClose(closesAt)}
+            </dd>
             <dt>Resolution criteria</dt>
             <dd className="ask-summary__text">
               {draft.resolutionCriteria.trim()}{" "}

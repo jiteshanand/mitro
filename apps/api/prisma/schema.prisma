@@ -106,6 +106,12 @@ enum PredictionScoreReason {
   DISPUTE_CORRECTION
 }
 
+enum ReactionKind {
+  FIRE
+  TARGET
+  POPCORN
+}
+
 model User {
   id                String     @id @default(uuid())
   email             String     @unique
@@ -143,6 +149,9 @@ model User {
   accuracyScore        Float?
   resolvedVoteCount    Int        @default(0)
   correctPredictionCount Int      @default(0)
+  // Sum of forecast points (see @predictor/shared forecastPoints) over the
+  // same resolved public predictions, recomputed in full on every resolution.
+  points               Int        @default(0)
   createdAt         DateTime   @default(now())
 
   // Lightweight referral attribution: every user gets a short code baked into
@@ -176,6 +185,19 @@ model User {
   oauthAccounts     OAuthAccount[]
   predictionScores  PredictionScore[]
   finalPredictions  FinalPrediction[]
+  reactions         QuestionReaction[]
+  commentUpvotes    CommentUpvote[]
+  siteSettingsChanged SiteSetting[]
+}
+
+// Admin-controlled site-wide switches (photos, unlaunched features). A missing
+// row means the default in @predictor/shared SITE_SETTING_DEFAULTS.
+model SiteSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
 // One row per linked provider identity — a user could in principle link both
@@ -244,6 +266,12 @@ model Question {
   resolvedAt          DateTime?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
+  // Flash room length; closesAt is reset to go-live + this when a pending one is approved.
+  flashMinutes        Int?
+  leagueId            String?
+  league              League?        @relation(fields: [leagueId], references: [id], onDelete: SetNull)
+  // Free-text match line shown on league questions, e.g. "RCB vs MI · Chinnaswamy".
+  matchFixture        String?
 
   // Cover photo, made by the local image worker (src/imageWorker.ts). The
   // version is part of the file name so a regenerated image busts caches.
@@ -263,10 +291,44 @@ model Question {
   challenges    Challenge[]
   predictionScores PredictionScore[]
   finalPredictions FinalPrediction[]
+  reactions        QuestionReaction[]
 
   @@index([status, category])
   @@index([createdAt])
   @@index([groupId])
+  @@index([leagueId])
+}
+
+// A fan arena (IPL, EPL, …) that public questions can be tagged into, managed by admins.
+model League {
+  id        String     @id @default(uuid())
+  // URL segment: /leagues/<slug>
+  slug      String     @unique
+  shortName String
+  name      String
+  // The question category new questions in this league default to.
+  category  String
+  season    String?
+  tagline   String?
+  isActive  Boolean    @default(true)
+  sortOrder Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  questions Question[]
+}
+
+// A light-weight emoji reaction on a question card; each kind toggles on/off per user.
+model QuestionReaction {
+  id         String       @id @default(uuid())
+  questionId String
+  question   Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       ReactionKind
+  createdAt  DateTime     @default(now())
+
+  @@unique([questionId, userId, kind])
+  @@index([questionId])
 }
 
 // An immutable, append-only trail of every lifecycle transition and
@@ -306,6 +368,10 @@ model Vote {
   // Optional one-liner cast alongside the vote. Mirrored publicly (to anyone
   // who can see the question) as the voter's Comment with isHotTake = true.
   hotTake     String?
+  // Share of the crowd (0-100, confidence-weighted, excluding this voter) on
+  // the voter's side when they last picked it. Drives the beat-the-crowd
+  // multiplier, so a confidence-only edit keeps it; switching sides resets it.
+  crowdPctAtVote Int?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -328,6 +394,7 @@ model FinalPrediction {
   user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   direction  VoteDirection
   confidence Int
+  crowdPctAtVote Int?
   lockedAt   DateTime      @default(now())
 
   @@unique([questionId, userId])
@@ -375,6 +442,9 @@ model PredictionScore {
   resolution     Resolution
   brierScore     Float
   score          Float
+  // Forecast points earned (formulaVersion >= 2); null on rows scored before points existed.
+  points         Int?
+  crowdMultiplier Float?
   formulaVersion Int                   @default(1)
   version        Int
   reason         PredictionScoreReason
@@ -422,8 +492,23 @@ model Comment {
   isHotTake  Boolean   @default(false)
   createdAt  DateTime  @default(now())
   deletedAt  DateTime?
+  upvotes    CommentUpvote[]
 
   @@index([questionId, createdAt])
+}
+
+// Upvotes on a hot take are its "receipts": each one adds forecast points to
+// the author's call if it turns out right (capped, see forecastPoints).
+model CommentUpvote {
+  id        String   @id @default(uuid())
+  commentId String
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([commentId, userId])
+  @@index([commentId])
 }
 
 model QuestionFollow {

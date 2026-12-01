@@ -24,10 +24,20 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
 
     const comments = await prisma.comment.findMany({
       where: { questionId: id, deletedAt: null },
-      include: { user: true },
+      include: { user: true, _count: { select: { upvotes: true } } },
       orderBy: { createdAt: "asc" },
       take: 500,
     });
+    const myUpvoted = new Set(
+      viewerId
+        ? (
+            await prisma.commentUpvote.findMany({
+              where: { userId: viewerId, commentId: { in: comments.map((c) => c.id) } },
+              select: { commentId: true },
+            })
+          ).map((u) => u.commentId)
+        : [],
+    );
 
     // A hot take is shown with the pick it was cast alongside.
     const hotTakeAuthorIds = comments.filter((c) => c.isHotTake).map((c) => c.userId);
@@ -49,9 +59,34 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
         body: c.body,
         createdAt: c.createdAt.toISOString(),
         hotTake: vote ? { direction: vote.direction, confidence: vote.confidence } : null,
+        upvotes: c._count.upvotes,
+        myUpvoted: myUpvoted.has(c.id),
       };
     });
     return dtos;
+  });
+
+  app.post("/questions/:id/comments/:commentId/upvote", { preHandler: app.authenticate }, async (request, reply) => {
+    const { id, commentId } = request.params as { id: string; commentId: string };
+    const userId = request.authUser!.sub;
+    const comment = await prisma.comment.findUnique({
+      where: { id: commentId },
+      select: { questionId: true, userId: true, deletedAt: true, question: { select: { groupId: true, status: true, authorId: true } } },
+    });
+    if (!comment || comment.deletedAt || comment.questionId !== id) return reply.code(404).send({ error: "Comment not found" });
+    if (!(await canAccessQuestion(comment.question, userId))) return reply.code(404).send({ error: "Comment not found" });
+    // Upvotes are receipt points for the author, so self-upvoting is out.
+    if (comment.userId === userId) return reply.code(400).send({ error: "You can't upvote your own take" });
+    // Points are settled at resolution, so receipts freeze with them.
+    if (comment.question.status !== "OPEN" && comment.question.status !== "CLOSED") {
+      return reply.code(400).send({ error: "Upvotes are locked once a question is resolved" });
+    }
+
+    const existing = await prisma.commentUpvote.findUnique({ where: { commentId_userId: { commentId, userId } } });
+    if (existing) await prisma.commentUpvote.delete({ where: { id: existing.id } });
+    else await prisma.commentUpvote.create({ data: { commentId, userId } });
+    const upvotes = await prisma.commentUpvote.count({ where: { commentId } });
+    return { upvotes, myUpvoted: !existing };
   });
 
   app.post("/questions/:id/comments", { preHandler: app.authenticate }, async (request, reply) => {
@@ -77,6 +112,8 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
       body: comment.body,
       createdAt: comment.createdAt.toISOString(),
       hotTake: null,
+      upvotes: 0,
+      myUpvoted: false,
     };
     return reply.code(201).send(dto);
   });
