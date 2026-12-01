@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { outcomeLabel, type MyVote, type QuestionOutcomes } from "@predictor/shared";
-import { getGroupQuestionShareUrl, getShareUrl } from "../lib/apiBase.js";
+import { getGroupQuestionShareUrl, getShareUrl, warmShareCard } from "../lib/apiBase.js";
 import type { GroupInvite } from "./ShareButton.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { LinkedInIcon, LinkIcon, WhatsAppIcon, XIcon, shareLinks } from "./ShareIcons.js";
@@ -25,6 +25,7 @@ export function AskFriendsPrompt({ questionId, title, myVote, outcomes, yesWeigh
   const url = groupInvite
     ? getGroupQuestionShareUrl(groupInvite.inviteCode, questionId, user?.referralCode)
     : getShareUrl(questionId, user?.referralCode);
+  useEffect(() => warmShareCard(url), [url]);
 
   const pick = outcomeLabel(outcomes, myVote.direction);
   const agreePct = Math.round(myVote.direction === "YES" ? yesWeightedPct : 100 - yesWeightedPct);

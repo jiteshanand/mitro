@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { warmShareCard } from "../lib/apiBase.js";
 import { LinkedInIcon, LinkIcon, MoreIcon, ShareIcon, WhatsAppIcon, XIcon, shareLinks } from "./ShareIcons.js";
 
 interface ShareMenuProps {
@@ -30,6 +31,10 @@ export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = 
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  useEffect(() => {
+    if (open) warmShareCard(url);
+  }, [open, url]);
 
   const handleNativeShare = async () => {
     if (navigator.share) {

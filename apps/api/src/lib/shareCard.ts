@@ -1,13 +1,25 @@
+import { createHash } from "node:crypto";
 import { Resvg } from "@resvg/resvg-js";
 import jpeg from "jpeg-js";
 
 /** WhatsApp shows a link preview's PNG unreliably (it fetches it, then drops it); an opaque JPEG always shows. */
 export type CardFormat = "png" | "jpg";
 
+// Loading the system fonts makes each render take most of a second, and link-preview apps
+// give up on a slow image, so identical cards are served from memory.
+const CARD_CACHE_LIMIT = 300;
+const cardCache = new Map<string, Buffer>();
+
 function rasterize(svg: string, format: CardFormat): Buffer {
+  const key = `${format}:${createHash("sha1").update(svg).digest("base64")}`;
+  const cached = cardCache.get(key);
+  if (cached) return cached;
+
   const image = new Resvg(svg, { font: { loadSystemFonts: true } }).render();
-  if (format === "png") return image.asPng();
-  return jpeg.encode({ data: image.pixels, width: image.width, height: image.height }, 88).data;
+  const card = format === "png" ? image.asPng() : jpeg.encode({ data: image.pixels, width: image.width, height: image.height }, 88).data;
+  if (cardCache.size >= CARD_CACHE_LIMIT) cardCache.delete(cardCache.keys().next().value!);
+  cardCache.set(key, card);
+  return card;
 }
 
 const WIDTH = 1200;

@@ -10,6 +10,7 @@ import {
   type StandingDTO,
 } from "@predictor/shared";
 import { api } from "../lib/api.js";
+import { resolveApiBase, warmShareCard } from "../lib/apiBase.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { CIRCLE_STARTERS, starterHref } from "../lib/circleStarters.js";
 import { FeedCard } from "../components/feed/FeedCard.js";
@@ -246,6 +247,7 @@ function MembersTab({ group, onChanged, onGone }: { group: GroupDetailDTO; onCha
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const inviteUrl = `${window.location.origin}/groups/join/${group.inviteCode}`;
+  useEffect(() => warmShareCard(`${resolveApiBase()}/share/groups/${group.inviteCode}`), [group.inviteCode]);
   const whatsapp = `https://wa.me/?text=${encodeURIComponent(
     `Join my "${group.name}" prediction circle on Mitro so we can keep receipts:\n${inviteUrl}`,
   )}`;

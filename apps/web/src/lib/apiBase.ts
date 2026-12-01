@@ -78,6 +78,24 @@ export function photoFallback(category: string) {
   };
 }
 
+/** The card image a share link's preview tags point to (same URL, so a prefetch fills the same CDN cache entry).
+ * Null for links whose card lives elsewhere, like challenges. */
+export function getShareCardImageUrl(shareUrl: string): string | null {
+  const url = new URL(shareUrl);
+  if (!/\/share\/(questions|groups)\//.test(url.pathname)) return null;
+  const signature = url.searchParams.get("s");
+  url.pathname = `${url.pathname.replace(/\/$/, "")}/image.jpg`;
+  url.search = signature ? `?s=${encodeURIComponent(signature)}` : "";
+  return url.toString();
+}
+
+/** WhatsApp sends whatever preview it has when you tap Send, and drawing a card the first time takes
+ * about a second — so fetch it ahead, while the share UI is on screen, to have it cached by then. */
+export function warmShareCard(shareUrl: string | null | undefined): void {
+  const image = shareUrl ? getShareCardImageUrl(shareUrl) : null;
+  if (image) new Image().src = image;
+}
+
 /** The rendered PNG behind a prediction share link — for previewing the card in-app. */
 export function getPredictionCardImageUrl(questionId: string, userId: string, signature: string): string {
   return `${resolveApiBase()}/share/questions/${questionId}/vote/${userId}/image.png?s=${encodeURIComponent(signature)}`;

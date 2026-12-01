@@ -1,4 +1,6 @@
 import { outcomeLabel, type MyVote, type QuestionOutcomes, type Resolution } from "@predictor/shared";
+import { useEffect } from "react";
+import { warmShareCard } from "../lib/apiBase.js";
 import { usePredictionShare } from "../lib/usePredictionShareUrl.js";
 import { ShareMenu } from "./ShareMenu.js";
 
@@ -38,6 +40,7 @@ export function CalledItBanner({ questionId, title, myVote, outcomes, resolution
       }. Can you do better?`;
   const shareText = myVote.hotTake ? `${message}\nMy hot take: “${myVote.hotTake}”` : message;
   const linkToShare = shareable ? share?.url : `${window.location.origin}/questions/${questionId}`;
+  useEffect(() => warmShareCard(share?.url), [share?.url]);
   const whatsappUrl = linkToShare ? `https://wa.me/?text=${encodeURIComponent(`${shareText}\n"${title}"\n${linkToShare}`)}` : null;
 
   return (
