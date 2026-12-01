@@ -3,7 +3,9 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import {
   consensusSummary,
   outcomeLabel,
+  HIDDEN_SPLIT_MIN_VOTES,
   type AggregateSnapshotDTO,
+  type QuestionUpdateEvent,
   type QuestionDetailDTO,
   type CastVoteInput,
 } from "@predictor/shared";
@@ -89,10 +91,11 @@ export function QuestionDetailPage() {
     const socket = getSocket();
     socket.emit("question:join", id, getAccessToken());
 
-    const onUpdate = (payload: { questionId: string; yesWeightedPct: number; totalVotes: number; snapshot: AggregateSnapshotDTO }) => {
+    const onUpdate = (payload: QuestionUpdateEvent) => {
       if (payload.questionId !== id) return;
-      setQuestion((prev) => (prev ? { ...prev, aggregate: { yesWeightedPct: payload.yesWeightedPct, totalVotes: payload.totalVotes } } : prev));
-      setSnapshots((prev) => [...prev, payload.snapshot]);
+      const { yesWeightedPct, totalVotes, splitHidden, snapshot } = payload;
+      setQuestion((prev) => (prev ? { ...prev, aggregate: { yesWeightedPct, totalVotes, splitHidden } } : prev));
+      if (snapshot) setSnapshots((prev) => [...prev, snapshot]);
     };
     const onResolved = (payload: { questionId: string }) => {
       if (payload.questionId !== id) return;
@@ -333,7 +336,11 @@ export function QuestionDetailPage() {
           <ShareButton
             questionId={question.id}
             title={question.title}
-            summary={`${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`}
+            summary={
+              question.aggregate.splitHidden
+                ? `${question.aggregate.totalVotes} votes`
+                : `${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`
+            }
             groupInvite={
               question.groupId && question.groupInviteCode
                 ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }
@@ -546,6 +553,7 @@ export function QuestionDetailPage() {
                   canModerate={question.viewerIsGroupOwner}
                   upvotesOpen={question.status === "OPEN" || question.status === "CLOSED"}
                   reloadKey={commentsVersion}
+                  hiddenVotes={question.hiddenVotes}
                   onCountChange={setCommentCount}
                 />
               )}
@@ -607,6 +615,12 @@ export function QuestionDetailPage() {
                 <div>
                   <dt>Circle</dt>
                   <dd>🔒 {question.groupName}</dd>
+                </div>
+              )}
+              {question.hiddenVotes && (
+                <div>
+                  <dt>Votes</dt>
+                  <dd>Hidden: split shows after {HIDDEN_SPLIT_MIN_VOTES} calls</dd>
                 </div>
               )}
               <div>

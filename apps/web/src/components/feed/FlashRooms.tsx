@@ -81,6 +81,7 @@ function FlashRoomCard({
   const [draft, setDraft] = useState<VoteDirection | null>(null);
   const live = new Date(q.closesAt).getTime() > now;
   const yes = Math.round(q.aggregate.yesWeightedPct);
+  const share = (d: VoteDirection) => (q.aggregate.splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`);
   const picked = draft ?? q.myVote?.direction ?? null;
   const href = `/questions/${q.id}`;
 
@@ -105,16 +106,18 @@ function FlashRoomCard({
       <div className="froom__split">
         <div className="froom__split-labels num">
           <span className="is-yes">
-            {outcomeLabel(q, "YES")} {yes}%
+            {outcomeLabel(q, "YES")} {share("YES")}
           </span>
           <span className="is-no">
-            {outcomeLabel(q, "NO")} {100 - yes}%
+            {outcomeLabel(q, "NO")} {share("NO")}
           </span>
         </div>
-        <div className="froom__bar" aria-hidden="true">
-          <span className="is-yes" style={{ width: `${yes}%` }} />
-          <span className="is-no" style={{ width: `${100 - yes}%` }} />
-        </div>
+        {!q.aggregate.splitHidden && (
+          <div className="froom__bar" aria-hidden="true">
+            <span className="is-yes" style={{ width: `${yes}%` }} />
+            <span className="is-no" style={{ width: `${100 - yes}%` }} />
+          </div>
+        )}
       </div>
 
       {live ? (
@@ -134,7 +137,7 @@ function FlashRoomCard({
                     {on && <span aria-hidden="true">✓</span>}
                     <span>{outcomeLabel(q, d)}</span>
                   </span>
-                  <span className="num">{d === "YES" ? yes : 100 - yes}%</span>
+                  <span className="num">{share(d)}</span>
                 </button>
               );
             })}

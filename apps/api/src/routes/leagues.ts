@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { leagueSchema, updateLeagueSchema, type LeagueDetailDTO, type LeagueStandingDTO } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
 import { optionalViewerId } from "../lib/questionAccess.js";
-import { computeResolvedOutcomes } from "../lib/forecastStats.js";
+import { computeStandings } from "../lib/standings.js";
 import { leaguesToDtos, openLeagueQuestionWhere } from "../lib/leagues.js";
 import { closeExpiredQuestions } from "./questions.js";
 
@@ -43,37 +43,7 @@ export async function leagueRoutes(app: FastifyInstance): Promise<void> {
     const league = await prisma.league.findUnique({ where: { slug }, select: { id: true, isActive: true } });
     if (!league || !league.isActive) return reply.code(404).send({ error: "League not found" });
 
-    const byUser = await computeResolvedOutcomes({ leagueId: league.id });
-    const userIds = [...byUser.keys()];
-    // Last tie-breaker: whoever made their first call in this league earliest.
-    const firstCalls = await prisma.vote.groupBy({
-      by: ["userId"],
-      where: { userId: { in: userIds }, question: { leagueId: league.id, groupId: null } },
-      _min: { createdAt: true },
-    });
-    const firstCallAt = new Map(firstCalls.map((f) => [f.userId, f._min.createdAt?.getTime() ?? Infinity]));
-
-    const rows = [...byUser.entries()].map(([userId, acc]) => ({
-      userId,
-      displayName: acc.displayName,
-      points: acc.points,
-      resolvedCalls: acc.total,
-      hits: acc.correct,
-      hitRatePct: Math.round((100 * acc.correct) / acc.total),
-      avgConfidence: Math.round(acc.confidenceSum / acc.total),
-      firstCallAt: firstCallAt.get(userId) ?? Infinity,
-    }));
-    rows.sort(
-      (a, b) =>
-        b.points - a.points ||
-        b.hitRatePct - a.hitRatePct ||
-        b.avgConfidence - a.avgConfidence ||
-        a.firstCallAt - b.firstCallAt,
-    );
-    const standings: LeagueStandingDTO[] = rows.slice(0, STANDINGS_LIMIT).map(({ firstCallAt: _first, ...row }, i) => ({
-      rank: i + 1,
-      ...row,
-    }));
+    const standings: LeagueStandingDTO[] = await computeStandings({ leagueId: league.id }, { limit: STANDINGS_LIMIT });
     return standings;
   });
 

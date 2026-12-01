@@ -55,6 +55,14 @@ export function QuestionHeader({ question: q, description, edited, actions }: Qu
               <span>🔒 {q.groupName}</span>
             </>
           )}
+          {q.hiddenVotes && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="hidden-votes" title="Members see the crowd split, but not who picked which side">
+                Hidden votes
+              </span>
+            </>
+          )}
           <span aria-hidden="true">·</span>
           {q.status === "OPEN" && q.flashMinutes ? (
             <>

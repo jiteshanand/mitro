@@ -1,6 +1,7 @@
 import { prisma } from "./prisma.js";
 import { redis, aggregateCacheKey } from "./redis.js";
 import { env } from "./env.js";
+import { HIDDEN_SPLIT_MIN_VOTES } from "@predictor/shared";
 
 export interface AggregateResult {
   yesWeightedPct: number;
@@ -29,6 +30,12 @@ export function weighTally(tallies: DirectionTally[]): AggregateResult {
 
   const yesWeightedPct = totalConfidence === 0 ? 50 : (yesConfidence / totalConfidence) * 100;
   return { yesWeightedPct, totalVotes };
+}
+
+/** What a viewer may see of the split: hidden-votes questions show a neutral 50 until enough people have called. */
+export function visibleAggregate(aggregate: AggregateResult, hiddenVotes: boolean): AggregateResult & { splitHidden?: true } {
+  if (!hiddenVotes || aggregate.totalVotes >= HIDDEN_SPLIT_MIN_VOTES) return aggregate;
+  return { yesWeightedPct: 50, totalVotes: aggregate.totalVotes, splitHidden: true };
 }
 
 export async function computeAggregate(questionId: string): Promise<AggregateResult> {

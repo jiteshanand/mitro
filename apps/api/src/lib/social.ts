@@ -19,7 +19,8 @@ export function emptySocial(): SocialFields {
   return { reactions: { fire: 0, target: 0, popcorn: 0 }, myReactions: [], voterInitials: [], featuredTake: null };
 }
 
-/** Reactions, recent-voter avatars and the newest hot take for a batch of questions. */
+/** Reactions, recent-voter avatars and the newest hot take for a batch of questions.
+ * Questions with hidden votes get neither avatars nor a featured take. */
 export async function loadSocial(questionIds: string[], viewerId: string | undefined): Promise<Map<string, SocialFields>> {
   const out = new Map<string, SocialFields>(questionIds.map((id) => [id, emptySocial()]));
   if (questionIds.length === 0) return out;
@@ -41,8 +42,8 @@ export async function loadSocial(questionIds: string[], viewerId: string | undef
       SELECT "questionId", "displayName" FROM (
         SELECT v."questionId", u."displayName",
                ROW_NUMBER() OVER (PARTITION BY v."questionId" ORDER BY v."updatedAt" DESC) AS rn
-        FROM "Vote" v JOIN "User" u ON u.id = v."userId"
-        WHERE v."questionId" = ANY(${questionIds})
+        FROM "Vote" v JOIN "User" u ON u.id = v."userId" JOIN "Question" q ON q.id = v."questionId"
+        WHERE v."questionId" = ANY(${questionIds}) AND NOT q."hiddenVotes"
       ) ranked
       WHERE rn <= ${AVATARS_SHOWN}
       ORDER BY "questionId", rn`,
@@ -51,7 +52,8 @@ export async function loadSocial(questionIds: string[], viewerId: string | undef
       FROM "Comment" c
       JOIN "User" u ON u.id = c."userId"
       JOIN "Vote" v ON v."questionId" = c."questionId" AND v."userId" = c."userId"
-      WHERE c."questionId" = ANY(${questionIds}) AND c."isHotTake" = true AND c."deletedAt" IS NULL
+      JOIN "Question" q ON q.id = c."questionId"
+      WHERE c."questionId" = ANY(${questionIds}) AND NOT q."hiddenVotes" AND c."isHotTake" = true AND c."deletedAt" IS NULL
       ORDER BY c."questionId", c."createdAt" DESC`,
   ]);
 

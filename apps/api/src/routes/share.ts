@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../lib/prisma.js";
 import { publicUrls } from "../lib/publicUrls.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
@@ -106,22 +106,27 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
   // A group question shared by a member. Knowing the invite code is what
   // grants entry to the group, so the preview may show the group name and
   // question title — but nothing more (no consensus, no voters).
-  app.get("/share/groups/:code/questions/:id", async (request, reply) => {
-    const { code, id } = request.params as { code: string; id: string };
+  // The same preview without a question is a plain circle invite (the circle page's invite link).
+  const groupInvitePage = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { code, id } = request.params as { code: string; id?: string };
     const { ref } = request.query as { ref?: string };
     const preview = await getGroupInvitePreview(code, id);
     if (!preview) return reply.code(404).type("text/plain").send("Invite link is invalid or has expired");
 
     await trackReferralClick(ref);
 
-    const refQuery = ref ? `&ref=${encodeURIComponent(ref)}` : "";
+    const path = id ? `/share/groups/${code}/questions/${id}` : `/share/groups/${code}`;
+    const params = new URLSearchParams();
+    if (id) params.set("q", id);
+    if (ref) params.set("ref", ref);
+    const query = params.toString();
     const pageTitle = escapeHtml(preview.question ? preview.question.title : `Join ${preview.name} on Mitro`);
     const description = escapeHtml(
       `You're invited to the private group “${preview.name}” on Mitro (${preview.memberCount} member${preview.memberCount === 1 ? "" : "s"}). Join to make your call.`,
     );
-    const shareUrl = escapeHtml(`${publicUrls(request).api}/share/groups/${code}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
-    const targetUrl = `${publicUrls(request).web}/groups/join/${code}?q=${encodeURIComponent(id)}${refQuery}`;
-    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/groups/${code}/questions/${id}/image.png`);
+    const shareUrl = escapeHtml(`${publicUrls(request).api}${path}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
+    const targetUrl = `${publicUrls(request).web}/groups/join/${code}${query ? `?${query}` : ""}`;
+    const imageUrl = escapeHtml(`${publicUrls(request).api}${path}/image.png`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -147,22 +152,26 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
 </html>`;
 
     return reply.type("text/html").send(html);
-  });
+  };
+  app.get("/share/groups/:code", groupInvitePage);
+  app.get("/share/groups/:code/questions/:id", groupInvitePage);
 
-  app.get("/share/groups/:code/questions/:id/image.png", async (request, reply) => {
-    const { code, id } = request.params as { code: string; id: string };
+  const groupInviteImage = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { code, id } = request.params as { code: string; id?: string };
     const preview = await getGroupInvitePreview(code, id);
-    if (!preview || !preview.question) return reply.code(404).type("text/plain").send("Invite link is invalid or has expired");
+    if (!preview || (id && !preview.question)) return reply.code(404).type("text/plain").send("Invite link is invalid or has expired");
 
     const png = renderGroupInviteCardPng({
       groupName: preview.name,
-      title: preview.question.title,
+      title: preview.question?.title ?? "Private predictions with your people. Join and make your calls.",
       memberCount: preview.memberCount,
-      totalVotes: preview.question.totalVotes,
+      totalVotes: preview.question?.totalVotes,
     });
     reply.header("Cache-Control", "public, max-age=300");
     return reply.type("image/png").send(png);
-  });
+  };
+  app.get("/share/groups/:code/image.png", groupInviteImage);
+  app.get("/share/groups/:code/questions/:id/image.png", groupInviteImage);
 
   // A static-looking image URL (not JSON) so it can be dropped straight into
   // og:image/twitter:image — crawlers fetch this directly, no HTML involved.

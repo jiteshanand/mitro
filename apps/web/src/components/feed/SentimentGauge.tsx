@@ -1,4 +1,4 @@
-import { outcomeLabel, type QuestionOutcomes } from "@predictor/shared";
+import { HIDDEN_SPLIT_MIN_VOTES, outcomeLabel, type QuestionOutcomes } from "@predictor/shared";
 
 const SIZES = {
   sm: { w: 132, h: 76, cx: 66, cy: 66, r: 49, stroke: 8.5 },
@@ -13,13 +13,16 @@ interface SentimentGaugeProps {
   size?: keyof typeof SIZES;
   /** Lighter strokes and text for dark photo surfaces. */
   dark?: boolean;
+  /** Hidden-votes question that hasn't reached enough calls to show a split. */
+  splitHidden?: boolean;
 }
 
 /** The crowd's split as a half-circle: option A from the left, option B from the right. */
-export function SentimentGauge({ yesWeightedPct, outcomes, totalVotes, size = "md", dark }: SentimentGaugeProps) {
+export function SentimentGauge({ yesWeightedPct, outcomes, totalVotes, size = "md", dark, splitHidden }: SentimentGaugeProps) {
   const yes = Math.round(Math.max(0, Math.min(100, yesWeightedPct)));
   const no = 100 - yes;
-  const empty = totalVotes === 0;
+  const empty = totalVotes === 0 || Boolean(splitHidden);
+  const emptyLabel = splitHidden ? `Split shows at ${HIDDEN_SPLIT_MIN_VOTES} calls` : "No calls yet";
   const even = !empty && yes === no;
   const leadIsYes = yes >= no;
   const lead = leadIsYes ? yes : no;
@@ -50,7 +53,7 @@ export function SentimentGauge({ yesWeightedPct, outcomes, totalVotes, size = "m
       role="img"
       aria-label={
         empty
-          ? "No calls yet"
+          ? emptyLabel
           : `Crowd gauge: ${yes}% ${outcomeLabel(outcomes, "YES")}, ${no}% ${outcomeLabel(outcomes, "NO")}`
       }
     >
@@ -81,7 +84,7 @@ export function SentimentGauge({ yesWeightedPct, outcomes, totalVotes, size = "m
       </div>
       <div className="sgauge__say">
         {empty ? (
-          <span>No calls yet</span>
+          <span>{emptyLabel}</span>
         ) : even ? (
           <span>Evenly split</span>
         ) : (

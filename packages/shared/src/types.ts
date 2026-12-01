@@ -56,6 +56,8 @@ export interface QuestionSummaryDTO {
   aggregate: {
     yesWeightedPct: number;
     totalVotes: number;
+    /** Hidden-votes question under HIDDEN_SPLIT_MIN_VOTES calls: yesWeightedPct is a neutral 50, not the real split. */
+    splitHidden?: boolean;
   };
   quality: QuestionQuality;
   commentCount: number;
@@ -82,6 +84,8 @@ export interface QuestionSummaryDTO {
   league: QuestionLeagueDTO | null;
   /** e.g. "RCB vs MI · Chinnaswamy". */
   matchFixture: string | null;
+  /** Circle questions only: voter names, avatars and the picks behind hot takes are withheld. */
+  hiddenVotes: boolean;
 }
 
 export interface QuestionLeagueDTO {
@@ -114,7 +118,7 @@ export interface LeagueDetailDTO extends LeagueDTO {
 }
 
 /** Ranked by points, then hit rate, then average confidence, then who called first. */
-export interface LeagueStandingDTO {
+export interface StandingDTO {
   rank: number;
   userId: string;
   displayName: string;
@@ -124,6 +128,7 @@ export interface LeagueStandingDTO {
   hitRatePct: number;
   avgConfidence: number;
 }
+export type LeagueStandingDTO = StandingDTO;
 
 export type ReactionKey = "fire" | "target" | "popcorn";
 
@@ -351,6 +356,9 @@ export interface GroupSummaryDTO {
   isOwner: boolean;
   inviteCode: string;
   createdAt: string;
+  openQuestionCount: number;
+  /** Up to 4, owner first. */
+  memberInitials: string[];
 }
 
 export interface GroupMemberDTO {
@@ -358,6 +366,10 @@ export interface GroupMemberDTO {
   displayName: string;
   role: "OWNER" | "MEMBER";
   joinedAt: string;
+  /** Points from this circle's resolved questions only. */
+  points: number;
+  resolvedCalls: number;
+  hits: number;
 }
 
 export interface GroupDetailDTO extends GroupSummaryDTO {
@@ -565,7 +577,9 @@ export interface QuestionUpdateEvent {
   questionId: string;
   yesWeightedPct: number;
   totalVotes: number;
-  snapshot: AggregateSnapshotDTO;
+  splitHidden?: boolean;
+  /** Null while a hidden-votes split is withheld, so the chart gets no point that gives a pick away. */
+  snapshot: AggregateSnapshotDTO | null;
 }
 
 export interface QuestionResolvedEvent {

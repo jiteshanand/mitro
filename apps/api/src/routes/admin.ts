@@ -343,6 +343,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         flashMinutes: q.flashMinutes,
         league: q.league,
         matchFixture: q.matchFixture,
+        hiddenVotes: q.hiddenVotes,
         ...emptySocial(),
       };
     }

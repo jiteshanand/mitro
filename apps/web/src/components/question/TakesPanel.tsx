@@ -24,6 +24,8 @@ interface TakesPanelProps {
   upvotesOpen: boolean;
   /** Bump to refetch, e.g. after the viewer's vote changed their hot take. */
   reloadKey: number;
+  /** Picks behind takes are withheld by the API, so side filters have nothing to filter. */
+  hiddenVotes?: boolean;
   onCountChange?: (count: number) => void;
 }
 
@@ -37,6 +39,7 @@ export function TakesPanel({
   canModerate,
   upvotesOpen,
   reloadKey,
+  hiddenVotes = false,
   onCountChange,
 }: TakesPanelProps) {
   const { user } = useAuth();
@@ -154,6 +157,7 @@ export function TakesPanel({
                 <>
                   {" "}
                   · Pick: {outcomeLabel(outcomes, myVote.direction)} ({myVote.confidence}%)
+                  {hiddenVotes && ", only you see it"}
                 </>
               )}
             </span>
@@ -176,13 +180,15 @@ export function TakesPanel({
         <span className="muted-text">
           {shown.length} {shown.length === 1 ? "take" : "takes"}
         </span>
-        <div className="seg" role="group" aria-label="Filter takes by side">
-          {(["all", "YES", "NO"] as const).map((f) => (
-            <button key={f} type="button" className={filter === f ? "is-on" : ""} onClick={() => setFilter(f)}>
-              {f === "all" ? "All" : outcomeLabel(outcomes, f)}
-            </button>
-          ))}
-        </div>
+        {!hiddenVotes && (
+          <div className="seg" role="group" aria-label="Filter takes by side">
+            {(["all", "YES", "NO"] as const).map((f) => (
+              <button key={f} type="button" className={filter === f ? "is-on" : ""} onClick={() => setFilter(f)}>
+                {f === "all" ? "All" : outcomeLabel(outcomes, f)}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {shown.length === 0 ? (

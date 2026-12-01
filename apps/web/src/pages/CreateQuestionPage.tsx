@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  HIDDEN_SPLIT_MIN_VOTES,
   outcomeLabel,
   type AiCheckField,
   type AiDraftInput,
@@ -72,6 +73,8 @@ interface Draft {
   flash: number | null;
   leagueId: string | null;
   matchFixture: string;
+  /** Circle questions only. */
+  hiddenVotes: boolean;
 }
 
 type DraftErrors = Partial<Record<keyof Draft, string>>;
@@ -156,24 +159,27 @@ export function CreateQuestionPage() {
   const [searchParams] = useSearchParams();
   const initialGroupId = searchParams.get("groupId");
 
-  const [step, setStep] = useState<Step>("type");
-  const [type, setType] = useState<QuestionType | null>(null);
+  // Circle starters are all Yes/No, so a prefilled title skips the type step.
+  const fromStarter = Boolean(searchParams.get("title"));
+  const [step, setStep] = useState<Step>(fromStarter ? "question" : "type");
+  const [type, setType] = useState<QuestionType | null>(fromStarter ? "YES_NO" : null);
   const [draft, setDraft] = useState<Draft>(() => {
     const flash = searchParams.get("flash") ? 60 : null;
     const flashEnd = flash ? new Date(Date.now() + flash * 60_000) : null;
     return {
-      title: "",
+      title: (searchParams.get("title") ?? "").slice(0, LIMITS.title),
       optionA: "",
       optionB: "",
       description: "",
       resolutionCriteria: "",
-      category: "",
+      category: (searchParams.get("category") ?? "").slice(0, LIMITS.category),
       closeDate: flashEnd ? toDateValue(flashEnd) : "",
       closeTime: flashEnd ? toTimeValue(flashEnd) : "",
       groupId: initialGroupId,
       flash,
       leagueId: null,
       matchFixture: "",
+      hiddenVotes: Boolean(initialGroupId && searchParams.get("hidden")),
     };
   });
   const [errors, setErrors] = useState<DraftErrors>({});
@@ -343,6 +349,7 @@ export function CreateQuestionPage() {
         ...(draft.flash ? { flashMinutes: draft.flash } : {}),
         ...(draft.leagueId ? { leagueId: draft.leagueId } : {}),
         ...(draft.matchFixture.trim() ? { matchFixture: draft.matchFixture.trim() } : {}),
+        ...(draft.groupId && draft.hiddenVotes ? { hiddenVotes: true } : {}),
       });
       setSubmitted({ status });
       setTimeout(() => navigate(draft.groupId ? `/groups/${draft.groupId}` : "/"), 1800);
@@ -384,6 +391,7 @@ export function CreateQuestionPage() {
       flashMinutes: draft.flash,
       league: selectedLeague ? { id: selectedLeague.id, slug: selectedLeague.slug, shortName: selectedLeague.shortName } : null,
       matchFixture: draft.matchFixture.trim() || null,
+      hiddenVotes: Boolean(draft.groupId && draft.hiddenVotes),
     };
   }, [type, user, draft, selectedGroup, selectedLeague, closesAt]);
 
@@ -761,6 +769,19 @@ export function CreateQuestionPage() {
             {errors.groupId && <small className="error-text">{errors.groupId}</small>}
           </fieldset>
 
+          {draft.groupId !== null && (
+            <label className="ask-check">
+              <input type="checkbox" checked={draft.hiddenVotes} onChange={(e) => set("hiddenVotes", e.target.checked)} />
+              <span>
+                <strong>Hide who voted what</strong>
+                <small>
+                  Members see the crowd split once {HIDDEN_SPLIT_MIN_VOTES} people have called, but never who picked which side, not even
+                  next to hot takes. Good for honest office or family calls. Can't be changed after publishing.
+                </small>
+              </span>
+            </label>
+          )}
+
           <div className="ask-actions ask-actions--split">
             <button type="button" className="btn btn--ghost" onClick={() => goTo("question")}>
               ← Back
@@ -803,7 +824,10 @@ export function CreateQuestionPage() {
               <CategoryTag category={previewQuestion.category} />
             </dd>
             <dt>Audience</dt>
-            <dd>{selectedGroup ? `🔒 Private group: ${selectedGroup.name}` : "🌍 Public"}</dd>
+            <dd>
+              {selectedGroup ? `🔒 Private group: ${selectedGroup.name}` : "🌍 Public"}
+              {selectedGroup && draft.hiddenVotes && " · votes hidden"}
+            </dd>
             <dt>Closes</dt>
             <dd>
               {draft.flash

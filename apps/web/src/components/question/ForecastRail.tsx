@@ -4,6 +4,7 @@ import {
   crowdShareFor,
   forecastPoints,
   outcomeLabel,
+  HIDDEN_SPLIT_MIN_VOTES,
   type CastVoteInput,
   type QuestionDetailDTO,
   type VoteDirection,
@@ -47,7 +48,8 @@ export function ForecastForm({ question: q, onVote }: ForecastFormProps) {
         ? q.myCrowdPct
         : crowdShareFor(direction, othersYesPct(q));
   const pts = forecastPoints({ confidence, crowdPct });
-  const projectedYes = direction ? projectYes(q, direction, confidence) : null;
+  const splitHidden = Boolean(q.aggregate.splitHidden);
+  const projectedYes = direction && !splitHidden ? projectYes(q, direction, confidence) : null;
   const fill = ((confidence - 50) / 50) * 100;
 
   const submit = async (e: FormEvent) => {
@@ -174,6 +176,12 @@ export function ForecastForm({ question: q, onVote }: ForecastFormProps) {
             / {100 - projectedYes}% {labelB}.
           </p>
         )}
+        {splitHidden && (
+          <p className="frail__proj">
+            Estimate against an even crowd. The real split stays hidden until {HIDDEN_SPLIT_MIN_VOTES} people call, and your points
+            use it.
+          </p>
+        )}
       </div>
 
       {error && <p className="error-text">{error}</p>}
@@ -197,7 +205,7 @@ export function ForecastGuest({ question: q }: { question: QuestionDetailDTO }) 
         {(["YES", "NO"] as const).map((d) => (
           <Link key={d} to="/login" state={{ from: location }} className={`frail__side frail__side--${d.toLowerCase()}`}>
             <span>{outcomeLabel(q, d)}</span>
-            <span className="num frail__side-pct">{d === "YES" ? yes : 100 - yes}%</span>
+            <span className="num frail__side-pct">{q.aggregate.splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
           </Link>
         ))}
       </div>
@@ -257,6 +265,7 @@ export function ForecastResult({ question: q, children }: ForecastResultProps) {
 function othersYesPct(q: QuestionDetailDTO): number {
   const n = q.aggregate.totalVotes;
   const mine = q.myVote;
+  if (q.aggregate.splitHidden) return 50;
   if (!mine || n <= 1) return mine ? 50 : q.aggregate.yesWeightedPct;
   const myYes = mine.direction === "YES" ? mine.confidence : 100 - mine.confidence;
   return Math.min(100, Math.max(0, (q.aggregate.yesWeightedPct * n - myYes) / (n - 1)));

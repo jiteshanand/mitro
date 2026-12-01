@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import {
   createGroupSchema,
+  initialsOf,
   upholdDisputeSchema,
   dismissDisputeSchema,
   type GroupSummaryDTO,
@@ -14,12 +15,14 @@ import {
 import { prisma } from "../lib/prisma.js";
 import { computeCreatorScores } from "./leaderboard.js";
 import { computeResolvedOutcomes } from "../lib/forecastStats.js";
+import { computeStandings } from "../lib/standings.js";
 import { listQuestionSummaries } from "./questions.js";
 import { listOpenDisputes, upholdDispute, dismissDispute } from "../lib/disputes.js";
 import { QuestionStateError } from "../lib/concurrency.js";
 
 const MIN_QUESTIONS_FOR_GROUP_CREATOR_BOARD = 1;
 const MIN_RESOLVED_VOTES_FOR_GROUP_ACCURACY = 1;
+const CIRCLE_STANDINGS_LIMIT = 100;
 
 function generateInviteCode(): string {
   // 10 hex chars — short enough to paste into a chat, long enough that nobody
@@ -38,9 +41,16 @@ async function requireMembership(
 }
 
 async function toSummaryDto(group: { id: string; name: string; inviteCode: string; createdAt: Date }, userId: string): Promise<GroupSummaryDTO> {
-  const [memberCount, mine] = await Promise.all([
+  const [memberCount, mine, openQuestionCount, firstMembers] = await Promise.all([
     prisma.groupMember.count({ where: { groupId: group.id } }),
     prisma.groupMember.findUnique({ where: { groupId_userId: { groupId: group.id, userId } } }),
+    prisma.question.count({ where: { groupId: group.id, status: "OPEN" } }),
+    prisma.groupMember.findMany({
+      where: { groupId: group.id },
+      orderBy: { joinedAt: "asc" },
+      take: 4,
+      select: { user: { select: { displayName: true } } },
+    }),
   ]);
   return {
     id: group.id,
@@ -49,6 +59,8 @@ async function toSummaryDto(group: { id: string; name: string; inviteCode: strin
     isOwner: mine?.role === "OWNER",
     inviteCode: group.inviteCode,
     createdAt: group.createdAt.toISOString(),
+    openQuestionCount,
+    memberInitials: firstMembers.map((m) => initialsOf(m.user.displayName)),
   };
 }
 
@@ -141,15 +153,21 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { joinedAt: "asc" },
     });
 
-    const summary = await toSummaryDto(group, userId);
+    const [summary, outcomes] = await Promise.all([toSummaryDto(group, userId), computeResolvedOutcomes({ groupId: id })]);
     const detail: GroupDetailDTO = {
       ...summary,
-      members: members.map((m) => ({
-        userId: m.user.id,
-        displayName: m.user.displayName,
-        role: m.role,
-        joinedAt: m.joinedAt.toISOString(),
-      })),
+      members: members.map((m) => {
+        const acc = outcomes.get(m.user.id);
+        return {
+          userId: m.user.id,
+          displayName: m.user.displayName,
+          role: m.role,
+          joinedAt: m.joinedAt.toISOString(),
+          points: acc?.points ?? 0,
+          resolvedCalls: acc?.total ?? 0,
+          hits: acc?.correct ?? 0,
+        };
+      }),
     };
     return detail;
   });
@@ -272,7 +290,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const userId = request.authUser!.sub;
     const rawType = (request.query as { type?: string })?.type;
-    const type = rawType === "accuracy" ? "accuracy" : rawType === "forecast" ? "forecast" : "creator";
+    const type = rawType === "accuracy" || rawType === "forecast" || rawType === "points" ? rawType : "creator";
 
     const membership = await requireMembership(id, userId);
     if (!membership) return reply.code(404).send({ error: "Group not found" });
@@ -282,6 +300,10 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     const currentMemberIds = new Set(
       (await prisma.groupMember.findMany({ where: { groupId: id }, select: { userId: true } })).map((m) => m.userId),
     );
+
+    if (type === "points") {
+      return computeStandings({ groupId: id }, { limit: CIRCLE_STANDINGS_LIMIT, userIds: currentMemberIds });
+    }
 
     if (type === "accuracy") {
       const byUser = await computeResolvedOutcomes({ groupId: id });

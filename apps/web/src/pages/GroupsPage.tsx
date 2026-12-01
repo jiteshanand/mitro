@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { GroupSummaryDTO } from "@predictor/shared";
 import { api } from "../lib/api.js";
+import { AvatarStack } from "../components/feed/AvatarStack.js";
 
 export function GroupsPage() {
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const [groups, setGroups] = useState<GroupSummaryDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -14,28 +16,30 @@ export function GroupsPage() {
   const [joinCode, setJoinCode] = useState("");
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const createRef = useRef<HTMLInputElement>(null);
+  const joinRef = useRef<HTMLInputElement>(null);
 
-  const load = () => {
-    setLoading(true);
+  useEffect(() => {
     api
       .getMyGroups()
       .then(setGroups)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load groups"))
+      .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load your circles"))
       .finally(() => setLoading(false));
-  };
+  }, []);
 
-  useEffect(load, []);
+  useEffect(() => {
+    if (hash === "#create") createRef.current?.focus();
+    if (hash === "#join") joinRef.current?.focus();
+  }, [hash]);
 
   const handleCreate = async () => {
     if (!newName.trim()) return;
     setCreating(true);
     try {
       const group = await api.createGroup({ name: newName.trim() });
-      setNewName("");
       navigate(`/groups/${group.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create group");
-    } finally {
+      setError(err instanceof Error ? err.message : "Couldn't create the circle");
       setCreating(false);
     }
   };
@@ -50,76 +54,81 @@ export function GroupsPage() {
       navigate(`/groups/${group.id}`);
     } catch (err) {
       setJoinError(err instanceof Error ? err.message : "That invite link didn't work");
-    } finally {
       setJoining(false);
     }
   };
 
   return (
-    <div className="feed-layout">
-      <div className="feed-layout__main">
-        <h1 className="hero__title" style={{ fontSize: 28 }}>
-          Your groups
-        </h1>
-        <p className="hero__subtitle">
-          Private questions just for your family, friend group, or any crew — "Will we go to Goa before end of
-          2026?" stays between you.
-        </p>
+    <div className="circles">
+      <header className="circles__intro">
+        <h1>Your circles</h1>
+        <p>Private predictions for family, friends or coworkers. Your own questions, your own standings, nothing public.</p>
+      </header>
 
-        <div className="card" style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
-          <div style={{ flex: "1 1 260px" }}>
-            <h3 style={{ marginTop: 0 }}>Create a group</h3>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                placeholder="e.g. College friends"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                maxLength={60}
-              />
-              <button className="btn" onClick={handleCreate} disabled={creating || !newName.trim()}>
-                {creating ? "Creating…" : "Create"}
-              </button>
-            </div>
+      <div className="circles__forms">
+        <form
+          id="create"
+          className="card circles__form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleCreate();
+          }}
+        >
+          <h2>Start a circle</h2>
+          <p>Name it after your crew. You'll get an invite link to share.</p>
+          <div>
+            <input ref={createRef} placeholder="e.g. College gang, Sharma family" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={60} aria-label="Circle name" />
+            <button className="btn" type="submit" disabled={creating || !newName.trim()}>
+              {creating ? "Creating…" : "Create"}
+            </button>
           </div>
-          <div style={{ flex: "1 1 260px" }}>
-            <h3 style={{ marginTop: 0 }}>Join with an invite link</h3>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input
-                placeholder="Paste invite link or code"
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value)}
-              />
-              <button className="btn" onClick={handleJoin} disabled={joining || !joinCode.trim()}>
-                {joining ? "Joining…" : "Join"}
-              </button>
-            </div>
-            {joinError && <p className="error-text">{joinError}</p>}
+        </form>
+        <form
+          id="join"
+          className="card circles__form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleJoin();
+          }}
+        >
+          <h2>Join with a code</h2>
+          <p>Paste the invite link or code a friend sent you.</p>
+          <div>
+            <input ref={joinRef} placeholder="Invite link or code" value={joinCode} onChange={(e) => setJoinCode(e.target.value)} aria-label="Invite link or code" />
+            <button className="btn" type="submit" disabled={joining || !joinCode.trim()}>
+              {joining ? "Joining…" : "Join"}
+            </button>
           </div>
-        </div>
+          {joinError && <p className="error-text">{joinError}</p>}
+        </form>
+      </div>
 
-        {loading && <p className="muted-text">Loading groups…</p>}
-        {error && <p className="error-text">{error}</p>}
-
-        {!loading && !error && groups.length === 0 && (
-          <p className="muted-text">You're not in any groups yet — create one above to get started.</p>
-        )}
-
-        {!loading && !error && groups.length > 0 && (
-          <div className="question-list">
+      {error && <p className="error-text">{error}</p>}
+      {loading ? (
+        <p className="muted-text">Loading your circles…</p>
+      ) : (
+        groups.length > 0 && (
+          <div className="circle-grid">
             {groups.map((g) => (
-              <Link key={g.id} to={`/groups/${g.id}`} className="card question-card question-card--split">
-                <div className="question-card__main">
-                  <p className="question-card__title">{g.name}</p>
-                  <span className="muted-text">
-                    {g.memberCount} member{g.memberCount === 1 ? "" : "s"}
-                    {g.isOwner ? " · you own this" : ""}
+              <Link key={g.id} to={`/groups/${g.id}`} className="circle-card">
+                <div className="circle-card__top">
+                  <div>
+                    <span className="circle-card__name">🔒 {g.name}</span>
+                    <p>{g.isOwner ? "You run this circle" : "Member"}</p>
+                  </div>
+                  <AvatarStack initials={g.memberInitials} total={g.memberCount} members />
+                </div>
+                <div className="circle-card__foot">
+                  <span className="num">
+                    {g.memberCount} member{g.memberCount === 1 ? "" : "s"} · {g.openQuestionCount} open
                   </span>
+                  <span className="circle-card__go">Open →</span>
                 </div>
               </Link>
             ))}
           </div>
-        )}
-      </div>
+        )
+      )}
     </div>
   );
 }

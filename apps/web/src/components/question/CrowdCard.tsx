@@ -1,4 +1,4 @@
-import { outcomeLabel, type AggregateSnapshotDTO, type QuestionDetailDTO } from "@predictor/shared";
+import { HIDDEN_SPLIT_MIN_VOTES, outcomeLabel, type AggregateSnapshotDTO, type QuestionDetailDTO } from "@predictor/shared";
 import { SentimentGauge } from "../feed/SentimentGauge.js";
 import { TrendChart, type TrendRange } from "../TrendChart.js";
 
@@ -13,15 +13,22 @@ interface CrowdCardProps {
 export function CrowdCard({ question: q, snapshots, range, onRangeChange }: CrowdCardProps) {
   const yes = Math.round(q.aggregate.yesWeightedPct);
   const no = 100 - yes;
+  const splitHidden = Boolean(q.aggregate.splitHidden);
   const yesLabel = outcomeLabel(q, "YES");
-  const delta = q.weekAgoYesPct === null ? null : yes - Math.round(q.weekAgoYesPct);
+  const delta = q.weekAgoYesPct === null || splitHidden ? null : yes - Math.round(q.weekAgoYesPct);
   const ab = q.type === "AB" ? " is-ab" : "";
 
   return (
     <section className={`card crowd${ab}`} aria-label="Crowd consensus and movement">
       <div className="crowd__top">
         <div className="crowd__lead">
-          <SentimentGauge yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} totalVotes={q.aggregate.totalVotes} size="lg" />
+          <SentimentGauge
+            yesWeightedPct={q.aggregate.yesWeightedPct}
+            outcomes={q}
+            totalVotes={q.aggregate.totalVotes}
+            splitHidden={splitHidden}
+            size="lg"
+          />
           <div className="crowd__copy">
             <p className="crowd__kicker">Current crowd consensus</p>
             {delta !== null && q.aggregate.totalVotes > 0 && (
@@ -30,7 +37,9 @@ export function CrowdCard({ question: q, snapshots, range, onRangeChange }: Crow
               </p>
             )}
             <p className="crowd__note">
-              Confidence-weighted · {q.aggregate.totalVotes} prediction{q.aggregate.totalVotes === 1 ? "" : "s"}
+              {splitHidden
+                ? `Hidden votes · ${q.aggregate.totalVotes} of ${HIDDEN_SPLIT_MIN_VOTES} calls needed before the split shows`
+                : `Confidence-weighted · ${q.aggregate.totalVotes} prediction${q.aggregate.totalVotes === 1 ? "" : "s"}`}
             </p>
           </div>
         </div>
@@ -40,21 +49,25 @@ export function CrowdCard({ question: q, snapshots, range, onRangeChange }: Crow
               <span className="crowd__swatch crowd__swatch--yes" aria-hidden="true" />
               {yesLabel}
             </dt>
-            <dd className="num">{yes}%</dd>
+            <dd className="num">{splitHidden ? "–" : `${yes}%`}</dd>
           </div>
           <div>
             <dt>
               <span className="crowd__swatch crowd__swatch--no" aria-hidden="true" />
               {outcomeLabel(q, "NO")}
             </dt>
-            <dd className="num">{no}%</dd>
+            <dd className="num">{splitHidden ? "–" : `${no}%`}</dd>
           </div>
         </dl>
       </div>
 
       <div className="crowd__rule" />
       <h2 className="crowd__title">How the crowd moved</h2>
-      <TrendChart snapshots={snapshots} range={range} onRangeChange={onRangeChange} outcomes={q} hideLegend />
+      {splitHidden ? (
+        <div className="trend-chart--empty">The trend starts once {HIDDEN_SPLIT_MIN_VOTES} people have called.</div>
+      ) : (
+        <TrendChart snapshots={snapshots} range={range} onRangeChange={onRangeChange} outcomes={q} hideLegend />
+      )}
     </section>
   );
 }

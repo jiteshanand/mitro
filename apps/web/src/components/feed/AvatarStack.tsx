@@ -1,7 +1,7 @@
 const PALETTES = ["av--blue", "av--emerald", "av--amber", "av--violet", "av--rose"];
 
-/** Up to three voter initials and "+N called" for the rest. */
-export function AvatarStack({ initials, total, dark }: { initials: string[]; total: number; dark?: boolean }) {
+/** Up to three voter initials and "+N called" for the rest; `members` counts people instead of calls. */
+export function AvatarStack({ initials, total, dark, members }: { initials: string[]; total: number; dark?: boolean; members?: boolean }) {
   const shown = initials.slice(0, 3);
   const extra = Math.max(0, total - shown.length);
   return (
@@ -16,7 +16,15 @@ export function AvatarStack({ initials, total, dark }: { initials: string[]; tot
         </div>
       )}
       <span className="avatars__count num">
-        {total === 0 ? "Be the first" : extra > 0 && shown.length > 0 ? `+${extra} called` : `${total} called`}
+        {members
+          ? extra > 0 && shown.length > 0
+            ? `+${extra}`
+            : null
+          : total === 0
+            ? "Be the first"
+            : extra > 0 && shown.length > 0
+              ? `+${extra} called`
+              : `${total} called`}
       </span>
     </div>
   );

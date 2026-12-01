@@ -57,6 +57,7 @@ import type {
   LeagueDTO,
   LeagueDetailDTO,
   LeagueStandingDTO,
+  StandingDTO,
   LeagueInput,
   UpdateLeagueInput,
 } from "@predictor/shared";
@@ -140,8 +141,18 @@ function withSocialDefaults<T extends QuestionSummaryDTO>(q: T): T {
     featuredTake: q.featuredTake ?? null,
     league: q.league ?? null,
     matchFixture: q.matchFixture ?? null,
+    hiddenVotes: q.hiddenVotes ?? false,
   };
 }
+
+function withGroupDefaults<T extends GroupSummaryDTO>(g: T): T {
+  return { ...g, openQuestionCount: g.openQuestionCount ?? 0, memberInitials: g.memberInitials ?? [] };
+}
+
+const withMemberStats = (g: GroupDetailDTO): GroupDetailDTO => ({
+  ...withGroupDefaults(g),
+  members: g.members.map((m) => ({ ...m, points: m.points ?? 0, resolvedCalls: m.resolvedCalls ?? 0, hits: m.hits ?? 0 })),
+});
 
 function withDetailDefaults(q: QuestionDetailDTO): QuestionDetailDTO {
   return { ...withSocialDefaults(q), myPoints: q.myPoints ?? null, myCrowdPct: q.myCrowdPct ?? null, weekAgoYesPct: q.weekAgoYesPct ?? null };
@@ -201,7 +212,7 @@ export const api = {
   withdrawQuestion: (id: string) =>
     request<{ id: string; status: string }>(`/questions/${id}/withdraw`, { method: "POST" }),
   castVote: (id: string, input: CastVoteInput) =>
-    request<{ aggregate: { yesWeightedPct: number; totalVotes: number }; myVote: MyVote; commentCount: number }>(`/questions/${id}/vote`, {
+    request<{ aggregate: QuestionSummaryDTO["aggregate"]; myVote: MyVote; commentCount: number }>(`/questions/${id}/vote`, {
       method: "POST",
       body: JSON.stringify(input),
     }),
@@ -309,8 +320,8 @@ export const api = {
 
   createGroup: (input: CreateGroupInput) =>
     request<GroupSummaryDTO>("/groups", { method: "POST", body: JSON.stringify(input) }),
-  getMyGroups: () => request<GroupSummaryDTO[]>("/groups/mine"),
-  getGroup: (id: string) => request<GroupDetailDTO>(`/groups/${id}`),
+  getMyGroups: () => request<GroupSummaryDTO[]>("/groups/mine").then((list) => list.map(withGroupDefaults)),
+  getGroup: (id: string) => request<GroupDetailDTO>(`/groups/${id}`).then(withMemberStats),
   previewInvite: (code: string, questionId?: string | null) =>
     request<GroupPreviewDTO>(`/groups/join/${code}${questionId ? `?q=${encodeURIComponent(questionId)}` : ""}`),
   joinGroup: (code: string) => request<GroupSummaryDTO>(`/groups/join/${code}`, { method: "POST" }),
@@ -336,4 +347,5 @@ export const api = {
     request<(CreatorLeaderboardEntryDTO | AccuracyLeaderboardEntryDTO | ForecasterLeaderboardEntryDTO)[]>(
       `/groups/${id}/leaderboard?type=${type}`,
     ),
+  getCircleStandings: (id: string) => request<StandingDTO[]>(`/groups/${id}/leaderboard?type=points`),
 };

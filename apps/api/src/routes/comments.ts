@@ -14,7 +14,7 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
   app.get("/questions/:id/comments", async (request, reply) => {
     const { id } = request.params as { id: string };
 
-    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true, status: true, authorId: true } });
+    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true, status: true, authorId: true, hiddenVotes: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
     const viewerId = await optionalViewerId(request);
@@ -39,8 +39,8 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
         : [],
     );
 
-    // A hot take is shown with the pick it was cast alongside.
-    const hotTakeAuthorIds = comments.filter((c) => c.isHotTake).map((c) => c.userId);
+    // A hot take is shown with the pick it was cast alongside, unless the question hides picks.
+    const hotTakeAuthorIds = question.hiddenVotes ? [] : comments.filter((c) => c.isHotTake).map((c) => c.userId);
     const voteByUser = new Map(
       (
         await prisma.vote.findMany({

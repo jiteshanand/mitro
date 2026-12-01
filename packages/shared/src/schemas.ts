@@ -69,6 +69,9 @@ export const LANGUAGE_OPTIONS = [
 
 export const MIN_RECOMMENDED_INTERESTS = 3;
 
+/** On hidden-votes questions the crowd split stays hidden until this many calls, so it can't give one person's pick away. */
+export const HIDDEN_SPLIT_MIN_VOTES = 3;
+
 const optionalText = (max: number) =>
   z
     .string()
@@ -139,6 +142,7 @@ export const createQuestionSchema = questionFieldsSchema
       .int()
       .refine((m) => (FLASH_ROOM_MINUTES as readonly number[]).includes(m), "Flash rooms last 1 or 3 hours")
       .optional(),
+    hiddenVotes: z.boolean().optional(),
   })
   .superRefine(closesAtMustBeFuture)
   .superRefine(optionsMatchType);

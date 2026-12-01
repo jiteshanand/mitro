@@ -30,6 +30,7 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch }: FeedCardPro
   const [draft, setDraft] = useState<VoteDirection | null>(null);
   const ab = q.type === "AB";
   const yes = Math.round(q.aggregate.yesWeightedPct);
+  const splitHidden = Boolean(q.aggregate.splitHidden);
   const open = q.status === "OPEN";
   const picked = draft ?? q.myVote?.direction ?? null;
   const mine = q.myVote ? (q.myVote.direction === "YES" ? yes : 100 - yes) : null;
@@ -76,14 +77,26 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch }: FeedCardPro
             {closesInLabel(q.closesAt)}
           </span>
         </div>
-        {q.matchFixture && <p className="fcard__fixture">{q.matchFixture}</p>}
+        {(q.matchFixture || q.hiddenVotes) && (
+          <p className="fcard__fixture">
+            {q.matchFixture}
+            {q.matchFixture && q.hiddenVotes && " · "}
+            {q.hiddenVotes && <span className="hidden-votes">Hidden votes</span>}
+          </p>
+        )}
 
         <Link to={href} className="fcard__title">
           <h3>{q.title}</h3>
         </Link>
 
         <div className="fcard__gauge">
-          <SentimentGauge yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} totalVotes={q.aggregate.totalVotes} size="sm" />
+          <SentimentGauge
+            yesWeightedPct={q.aggregate.yesWeightedPct}
+            outcomes={q}
+            totalVotes={q.aggregate.totalVotes}
+            splitHidden={splitHidden}
+            size="sm"
+          />
           <div className="fcard__flag">{contrarian && !draft && <span>Contrarian pick</span>}</div>
         </div>
 
@@ -102,7 +115,7 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch }: FeedCardPro
                   {on && <span aria-hidden="true">✓</span>}
                   <span>{outcomeLabel(q, d)}</span>
                 </span>
-                <span className="num">{d === "YES" ? yes : 100 - yes}%</span>
+                <span className="num">{splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
               </button>
             );
           })}
@@ -142,7 +155,11 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch }: FeedCardPro
               <ShareButton
                 questionId={q.id}
                 title={q.title}
-                summary={`${consensusSummary(q, q.aggregate.yesWeightedPct)} · ${q.aggregate.totalVotes} votes`}
+                summary={
+                  splitHidden
+                    ? `${q.aggregate.totalVotes} votes`
+                    : `${consensusSummary(q, q.aggregate.yesWeightedPct)} · ${q.aggregate.totalVotes} votes`
+                }
                 groupInvite={
                   q.groupId && q.groupInviteCode ? { inviteCode: q.groupInviteCode, groupName: q.groupName ?? "the circle" } : null
                 }

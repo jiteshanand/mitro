@@ -1,52 +1,58 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import type {
-  GroupDetailDTO,
-  QuestionSummaryDTO,
-  CastVoteInput,
-  CreatorLeaderboardEntryDTO,
-  AccuracyLeaderboardEntryDTO,
-  ForecasterLeaderboardEntryDTO,
-  Resolution,
+import {
+  initialsOf,
+  type CastVoteInput,
+  type GroupDetailDTO,
+  type GroupSummaryDTO,
+  type QuestionSummaryDTO,
+  type Resolution,
+  type StandingDTO,
 } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
-import { QuestionTile } from "../components/QuestionTile.js";
+import { CIRCLE_STARTERS, starterHref } from "../lib/circleStarters.js";
+import { FeedCard } from "../components/feed/FeedCard.js";
+import { AvatarStack } from "../components/feed/AvatarStack.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";
 
-type Tab = "questions" | "leaderboard" | "members" | "disputes";
+type Tab = "questions" | "standings" | "members" | "disputes";
+
+const pts = (n: number) => `${n > 0 ? "+" : ""}${n} pts`;
 
 export function GroupDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
   const [group, setGroup] = useState<GroupDetailDTO | null>(null);
-  const [questions, setQuestions] = useState<QuestionSummaryDTO[]>([]);
+  const [circles, setCircles] = useState<GroupSummaryDTO[]>([]);
+  const [questions, setQuestions] = useState<QuestionSummaryDTO[] | null>(null);
+  const [standings, setStandings] = useState<StandingDTO[] | null>(null);
   const [tab, setTab] = useState<Tab>("questions");
-  const [lbType, setLbType] = useState<"creator" | "accuracy" | "forecast">("creator");
-  const [creatorBoard, setCreatorBoard] = useState<CreatorLeaderboardEntryDTO[]>([]);
-  const [accuracyBoard, setAccuracyBoard] = useState<AccuracyLeaderboardEntryDTO[]>([]);
-  const [forecastBoard, setForecastBoard] = useState<ForecasterLeaderboardEntryDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
-  const load = () => {
+  const load = useCallback(() => {
     if (!id) return;
     api
       .getGroup(id)
       .then(setGroup)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load group"));
-    api.getGroupQuestions(id).then(setQuestions).catch(() => {});
-  };
-
-  useEffect(load, [id]);
+      .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load this circle"));
+    api.getGroupQuestions(id).then(setQuestions).catch(() => setQuestions([]));
+    api.getCircleStandings(id).then(setStandings).catch(() => setStandings([]));
+  }, [id]);
 
   useEffect(() => {
-    if (!id || tab !== "leaderboard") return;
-    if (lbType === "creator") api.getGroupLeaderboard(id, "creator").then((rows) => setCreatorBoard(rows as CreatorLeaderboardEntryDTO[]));
-    else if (lbType === "accuracy") api.getGroupLeaderboard(id, "accuracy").then((rows) => setAccuracyBoard(rows as AccuracyLeaderboardEntryDTO[]));
-    else api.getGroupLeaderboard(id, "forecast").then((rows) => setForecastBoard(rows as ForecasterLeaderboardEntryDTO[]));
-  }, [id, tab, lbType]);
+    setGroup(null);
+    setQuestions(null);
+    setStandings(null);
+    setError(null);
+    setTab("questions");
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    api.getMyGroups().then(setCircles).catch(() => {});
+  }, [id]);
 
   const loadDisputes = useCallback(() => api.listGroupDisputes(id!), [id]);
   const upholdDispute = useCallback(
@@ -56,211 +62,299 @@ export function GroupDetailPage() {
   );
   const dismissDispute = useCallback((disputeId: string) => api.dismissGroupDispute(id!, disputeId), [id]);
 
-  const handleVote = async (questionId: string, input: CastVoteInput) => {
+  const patch = (questionId: string, change: Partial<QuestionSummaryDTO>) =>
+    setQuestions((prev) => prev?.map((q) => (q.id === questionId ? { ...q, ...change } : q)) ?? prev);
+
+  const vote = async (questionId: string, input: CastVoteInput) => {
     const { aggregate, myVote, commentCount } = await api.castVote(questionId, input);
-    setQuestions((prev) => prev.map((q) => (q.id === questionId ? { ...q, aggregate, myVote, commentCount } : q)));
+    patch(questionId, { aggregate, myVote, commentCount });
   };
 
-  const inviteUrl = group ? `${window.location.origin}/groups/join/${group.inviteCode}` : "";
+  if (error) {
+    return (
+      <div className="circle">
+        <p className="error-text">{error}</p>
+        <Link to="/groups">← Your circles</Link>
+      </div>
+    );
+  }
+  if (!group) return <p className="muted-text">Loading…</p>;
 
-  const handleCopyInvite = async () => {
-    await navigator.clipboard.writeText(inviteUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleRegenerate = async () => {
-    if (!id || !window.confirm("Regenerate the invite link? The old link will stop working.")) return;
-    await api.regenerateInvite(id);
-    load();
-  };
-
-  const handleLeave = async () => {
-    if (!id || !window.confirm("Leave this group?")) return;
-    await api.leaveGroup(id);
-    navigate("/groups");
-  };
-
-  const handleDelete = async () => {
-    if (!id || !window.confirm("Delete this group permanently? All its questions will be deleted too.")) return;
-    await api.deleteGroup(id);
-    navigate("/groups");
-  };
-
-  const handleRemoveMember = async (userId: string) => {
-    if (!id) return;
-    await api.removeGroupMember(id, userId);
-    load();
-  };
-
-  if (error) return <p className="error-text">{error}</p>;
-  if (!group) return <p>Loading…</p>;
+  const open = (questions ?? []).filter((q) => q.status === "OPEN");
+  const past = (questions ?? []).filter((q) => q.status !== "OPEN");
+  const leader = standings?.[0];
 
   return (
-    <div className="feed-layout">
-      <div className="feed-layout__main">
-        <div className="question-card__row question-card__row--header" style={{ marginTop: 0 }}>
-          <div>
-            <h1 style={{ margin: 0 }}>🔒 {group.name}</h1>
-            <span className="muted-text">
-              {group.memberCount} member{group.memberCount === 1 ? "" : "s"}
-            </span>
-          </div>
-          <Link className="btn" to={`/new?groupId=${group.id}`}>
-            <span aria-hidden="true">+</span> Ask in this group
+    <div className="circle">
+      <nav className="circle__switch" aria-label="Your circles">
+        {circles.map((c) => (
+          <Link key={c.id} to={`/groups/${c.id}`} className={c.id === group.id ? "is-active" : ""} aria-current={c.id === group.id ? "page" : undefined}>
+            🔒 {c.name} <span className="num">{c.openQuestionCount}</span>
           </Link>
+        ))}
+        <Link to="/groups#join" className="circle__switch-alt">
+          Join with code
+        </Link>
+        <Link to="/groups#create" className="circle__switch-new">
+          + New circle
+        </Link>
+      </nav>
+
+      <section className="card chead">
+        <div className="chead__top">
+          <div className="chead__id">
+            <span className="chead__icon" aria-hidden="true">
+              🔒
+            </span>
+            <div>
+              <h1>{group.name}</h1>
+              <p>
+                Private circle · <span className="num">{group.memberCount}</span> member{group.memberCount === 1 ? "" : "s"}
+                {leader && leader.points > 0 && (
+                  <>
+                    {" "}
+                    · <span className="chead__leader">{leader.userId === user?.id ? "You lead" : `${leader.displayName} leads`} with {pts(leader.points)}</span>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="chead__actions">
+            <AvatarStack initials={group.members.map((m) => initialsOf(m.displayName))} total={group.memberCount} members />
+            <Link className="btn" to={`/new?groupId=${group.id}`}>
+              + Ask in this circle
+            </Link>
+          </div>
         </div>
 
-        <div className="sort-tabs" style={{ marginBottom: 16 }}>
-          <button type="button" className={tab === "questions" ? "is-active" : ""} onClick={() => setTab("questions")}>
-            Questions
-          </button>
-          <button type="button" className={tab === "leaderboard" ? "is-active" : ""} onClick={() => setTab("leaderboard")}>
-            Leaderboard
-          </button>
-          <button type="button" className={tab === "members" ? "is-active" : ""} onClick={() => setTab("members")}>
-            Members & invite
-          </button>
-          {group.isOwner && (
-            <button type="button" className={tab === "disputes" ? "is-active" : ""} onClick={() => setTab("disputes")}>
-              Disputes
+        <div className="chead__tabs" role="tablist" aria-label="Circle sections">
+          {(
+            [
+              ["questions", `Questions (${questions?.length ?? 0})`],
+              ["standings", "Standings"],
+              ["members", `Members & invite (${group.memberCount})`],
+              ...(group.isOwner ? [["disputes", "Disputes"]] : []),
+            ] as [Tab, string][]
+          ).map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} onClick={() => setTab(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {tab === "questions" &&
+        (questions === null ? (
+          <p className="muted-text">Loading…</p>
+        ) : questions.length === 0 ? (
+          <section className="card cstart">
+            <h2>Start the first prediction in {group.name}</h2>
+            <p>Circle questions skip the public review queue and go live for your circle straight away. Pick a starter or write your own.</p>
+            <div className="cstart__grid">
+              {CIRCLE_STARTERS.map((s) => (
+                <Link key={s.label} to={starterHref(group.id, s)} className="cstart__idea">
+                  <span className="cstart__label">
+                    {s.label}
+                    {s.hidden && <span className="hidden-votes">Hidden</span>}
+                  </span>
+                  <strong>“{s.title}”</strong>
+                  <small>{s.hint}</small>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <div className="circle__questions">
+            <div className="cquick">
+              <span>Quick starts:</span>
+              {CIRCLE_STARTERS.slice(0, 4).map((s) => (
+                <Link key={s.label} to={starterHref(group.id, s)} title={s.title}>
+                  {s.label}
+                  {s.hidden && <span className="hidden-votes" aria-label="hidden votes" />}
+                </Link>
+              ))}
+            </div>
+            {open.length > 0 && (
+              <div className="fgrid fgrid--2">
+                {open.map((q) => (
+                  <FeedCard key={q.id} question={q} loggedIn={Boolean(user)} onVote={(input) => vote(q.id, input)} onPatch={(change) => patch(q.id, change)} />
+                ))}
+              </div>
+            )}
+            {past.length > 0 && (
+              <>
+                <h2 className="circle__sub">Closed & resolved</h2>
+                <div className="fgrid fgrid--2">
+                  {past.map((q) => (
+                    <FeedCard key={q.id} question={q} loggedIn={Boolean(user)} onVote={(input) => vote(q.id, input)} onPatch={(change) => patch(q.id, change)} />
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+
+      {tab === "standings" && (
+        <section className="card cstand">
+          <div className="cstand__head">
+            <h2>{group.name} standings</h2>
+            <span>Mitro points from this circle's resolved questions</span>
+          </div>
+          {standings === null ? (
+            <p className="muted-text">Loading…</p>
+          ) : standings.length === 0 ? (
+            <p className="lstand__empty">No one's ranked yet. Standings fill in once a circle question is resolved.</p>
+          ) : (
+            <ol className="cstand__list">
+              {standings.map((s) => (
+                <li key={s.userId} className={s.userId === user?.id ? "is-me" : ""}>
+                  <span className="cstand__rank num">#{s.rank}</span>
+                  <span className="cstand__avatar" aria-hidden="true">
+                    {initialsOf(s.displayName)}
+                  </span>
+                  <span className="cstand__who">
+                    <strong>{s.displayName}</strong>
+                    <span className="num">
+                      {s.hits}/{s.resolvedCalls} right · {s.avgConfidence}% avg confidence
+                    </span>
+                  </span>
+                  <span className={`cstand__pts num${s.points < 0 ? " is-neg" : ""}`}>{pts(s.points)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          <p className="lstand__rule">Ranked by points, then hit rate, then average confidence, then whoever called first. Only counts here, never on the public leaderboard.</p>
+        </section>
+      )}
+
+      {tab === "members" && <MembersTab group={group} onChanged={load} onGone={() => navigate("/groups")} />}
+
+      {tab === "disputes" && group.isOwner && (
+        <section className="card">
+          <p className="muted-text" style={{ marginTop: 0 }}>
+            Members can dispute how a circle question was resolved. As the owner, you decide whether to change it.
+          </p>
+          <DisputeQueue load={loadDisputes} uphold={upholdDispute} dismiss={dismissDispute} />
+        </section>
+      )}
+    </div>
+  );
+}
+
+function MembersTab({ group, onChanged, onGone }: { group: GroupDetailDTO; onChanged: () => void; onGone: () => void }) {
+  const [copied, setCopied] = useState<"code" | "link" | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const inviteUrl = `${window.location.origin}/groups/join/${group.inviteCode}`;
+  const whatsapp = `https://wa.me/?text=${encodeURIComponent(
+    `Join my "${group.name}" prediction circle on Mitro so we can keep receipts:\n${inviteUrl}`,
+  )}`;
+
+  const copy = async (what: "code" | "link") => {
+    await navigator.clipboard.writeText(what === "code" ? group.inviteCode : inviteUrl);
+    setCopied(what);
+    setTimeout(() => setCopied(null), 2000);
+  };
+
+  const run = async (action: () => Promise<unknown>, after: () => void) => {
+    setError(null);
+    try {
+      await action();
+      after();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    }
+  };
+
+  const regenerate = () => {
+    if (window.confirm("Make a new invite link? The old link and code will stop working.")) run(() => api.regenerateInvite(group.id), onChanged);
+  };
+  const leave = () => {
+    if (window.confirm(`Leave ${group.name}?`)) run(() => api.leaveGroup(group.id), onGone);
+  };
+  const remove = () => {
+    if (window.confirm(`Delete ${group.name} for everyone? All its questions will be deleted too.`)) run(() => api.deleteGroup(group.id), onGone);
+  };
+
+  const members = [...group.members].sort((a, b) => (a.role === "OWNER" ? -1 : b.role === "OWNER" ? 1 : b.points - a.points));
+
+  return (
+    <div className="cmembers">
+      <section className="card">
+        <h2 className="cmembers__title">Members ({group.memberCount})</h2>
+        {error && <p className="error-text">{error}</p>}
+        <ul className="cmembers__list">
+          {members.map((m) => (
+            <li key={m.userId}>
+              <span className="cstand__avatar" aria-hidden="true">
+                {initialsOf(m.displayName)}
+              </span>
+              <span className="cstand__who">
+                <Link to={`/u/${m.userId}`}>{m.displayName}</Link>
+                <span className="num">
+                  {pts(m.points)} · {m.hits}/{m.resolvedCalls} right
+                </span>
+              </span>
+              <span className={`cmembers__role${m.role === "OWNER" ? " is-owner" : ""}`}>{m.role === "OWNER" ? "Owner" : "Member"}</span>
+              {group.isOwner && m.role !== "OWNER" &&
+                (confirmRemove === m.userId ? (
+                  <span className="cmembers__confirm">
+                    <button type="button" className="btn btn--danger" onClick={() => run(() => api.removeGroupMember(group.id, m.userId), onChanged)}>
+                      Remove
+                    </button>
+                    <button type="button" className="btn btn--ghost" onClick={() => setConfirmRemove(null)}>
+                      Keep
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" className="btn btn--ghost" onClick={() => setConfirmRemove(m.userId)} aria-label={`Remove ${m.displayName}`}>
+                    Remove
+                  </button>
+                ))}
+            </li>
+          ))}
+        </ul>
+        <div className="cmembers__danger">
+          {group.isOwner ? (
+            <button type="button" className="btn btn--ghost" onClick={remove}>
+              Delete circle
+            </button>
+          ) : (
+            <button type="button" className="btn btn--ghost" onClick={leave}>
+              Leave circle
             </button>
           )}
         </div>
+      </section>
 
-        {tab === "disputes" && group.isOwner && (
-          <>
-            <p className="muted-text" style={{ marginTop: 0 }}>
-              Members can dispute how a group question was resolved. As the owner, you decide whether to change it.
-            </p>
-            <DisputeQueue load={loadDisputes} uphold={upholdDispute} dismiss={dismissDispute} />
-          </>
-        )}
-
-        {tab === "questions" && (
-          <>
-            {questions.length === 0 && (
-              <p className="muted-text">No questions yet — be the first to ask something in this group.</p>
+      <section className="card cinvite">
+        <h2 className="cmembers__title">Invite friends to {group.name}</h2>
+        <p>Anyone with this link or code can join, ask questions without public review, and compete on your standings.</p>
+        <div className="cinvite__code">
+          <span>
+            Code: <strong className="num">{group.inviteCode}</strong>
+          </span>
+          <span>
+            <button type="button" className="btn btn--ghost" onClick={() => copy("code")}>
+              {copied === "code" ? "Copied" : "Copy code"}
+            </button>
+            {group.isOwner && (
+              <button type="button" className="btn btn--ghost" onClick={regenerate} title="Make a new link and code">
+                New link
+              </button>
             )}
-            <div className="tile-grid">
-              {questions.map((q) => (
-                <QuestionTile
-                  key={q.id}
-                  question={q}
-                  loggedIn={Boolean(user)}
-                  canVote={Boolean(user)}
-                  onVote={(input) => handleVote(q.id, input)}
-                />
-              ))}
-            </div>
-          </>
-        )}
-
-        {tab === "leaderboard" && (
-          <div className="card">
-            <div className="sort-tabs" style={{ marginBottom: 12 }}>
-              <button type="button" className={lbType === "creator" ? "is-active" : ""} onClick={() => setLbType("creator")}>
-                Best askers
-              </button>
-              <button type="button" className={lbType === "accuracy" ? "is-active" : ""} onClick={() => setLbType("accuracy")}>
-                Best predictors
-              </button>
-              <button type="button" className={lbType === "forecast" ? "is-active" : ""} onClick={() => setLbType("forecast")}>
-                Forecast rating
-              </button>
-            </div>
-            {lbType === "creator" ? (
-              creatorBoard.length === 0 ? (
-                <p className="muted-text">Nobody qualifies yet — ask a question that gets some votes.</p>
-              ) : (
-                <ol>
-                  {creatorBoard.map((e) => (
-                    <li key={e.userId}>
-                      {e.displayName} — {e.score.toFixed(1)} pts ({e.questionCount} question{e.questionCount === 1 ? "" : "s"})
-                    </li>
-                  ))}
-                </ol>
-              )
-            ) : lbType === "accuracy" ? (
-              accuracyBoard.length === 0 ? (
-                <p className="muted-text">Nobody qualifies yet — vote on a question that gets resolved.</p>
-              ) : (
-                <ol>
-                  {accuracyBoard.map((e) => (
-                    <li key={e.userId}>
-                      {e.displayName} — {e.accuracyScore.toFixed(1)}% accuracy ({e.resolvedVoteCount} vote
-                      {e.resolvedVoteCount === 1 ? "" : "s"})
-                    </li>
-                  ))}
-                </ol>
-              )
-            ) : forecastBoard.length === 0 ? (
-              <p className="muted-text">Nobody qualifies yet — vote on a question that gets resolved.</p>
-            ) : (
-              <ol>
-                {forecastBoard.map((e) => (
-                  <li key={e.userId}>
-                    {e.displayName} — {e.forecastScore.toFixed(1)} forecast rating ({e.resolvedVoteCount} vote
-                    {e.resolvedVoteCount === 1 ? "" : "s"})
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
-        )}
-
-        {tab === "members" && (
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>Invite link</h3>
-            <p className="muted-text" style={{ marginTop: -4 }}>
-              Anyone with this link can join the group.
-            </p>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <input readOnly value={inviteUrl} style={{ flex: "1 1 260px" }} onFocus={(e) => e.target.select()} />
-              <button className="btn" onClick={handleCopyInvite}>
-                {copied ? "Copied!" : "Copy"}
-              </button>
-              {group.isOwner && (
-                <button className="btn btn--ghost" onClick={handleRegenerate}>
-                  Regenerate link
-                </button>
-              )}
-            </div>
-
-            <h3>Members</h3>
-            <ul style={{ listStyle: "none", padding: 0 }}>
-              {group.members.map((m) => (
-                <li
-                  key={m.userId}
-                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "6px 0" }}
-                >
-                  <span>
-                    {m.displayName} {m.role === "OWNER" && <span className="status-pill">Owner</span>}
-                  </span>
-                  {group.isOwner && m.role !== "OWNER" && (
-                    <button className="btn btn--ghost" onClick={() => handleRemoveMember(m.userId)}>
-                      Remove
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-
-            <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
-              {!group.isOwner && (
-                <button className="btn btn--ghost" onClick={handleLeave}>
-                  Leave group
-                </button>
-              )}
-              {group.isOwner && (
-                <button className="btn btn--ghost" onClick={handleDelete}>
-                  Delete group
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+          </span>
+        </div>
+        <input className="cinvite__link num" readOnly value={inviteUrl} onFocus={(e) => e.target.select()} aria-label="Invite link" />
+        <div className="cinvite__actions">
+          <button type="button" className="btn" onClick={() => copy("link")}>
+            {copied === "link" ? "✓ Link copied" : "Copy invite link"}
+          </button>
+          <a className="btn btn--whatsapp" href={whatsapp} target="_blank" rel="noopener noreferrer">
+            Share on WhatsApp
+          </a>
+        </div>
+      </section>
     </div>
   );
 }

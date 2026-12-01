@@ -272,6 +272,8 @@ model Question {
   league              League?        @relation(fields: [leagueId], references: [id], onDelete: SetNull)
   // Free-text match line shown on league questions, e.g. "RCB vs MI · Chinnaswamy".
   matchFixture        String?
+  // Circle questions only: other members see the crowd split but never who picked what.
+  hiddenVotes         Boolean        @default(false)
 
   // Cover photo, made by the local image worker (src/imageWorker.ts). The
   // version is part of the file name so a regenerated image busts caches.

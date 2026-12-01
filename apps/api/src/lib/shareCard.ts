@@ -208,7 +208,8 @@ export interface GroupInviteCardInput {
   groupName: string;
   title: string;
   memberCount: number;
-  totalVotes: number;
+  /** Omitted for a plain circle invite with no question attached. */
+  totalVotes?: number;
 }
 
 /** Card behind a group question shared by a member — the link is also an
@@ -237,7 +238,7 @@ export function renderGroupInviteCardPng({ groupName, title, memberCount, totalV
 
   <rect x="80" y="${HEIGHT - 150}" width="320" height="64" rx="32" fill="${BRAND}" />
   <text x="240" y="${HEIGHT - 108}" font-size="26" font-weight="800" fill="#FFFFFF" text-anchor="middle">Join to make your call</text>
-  <text x="430" y="${HEIGHT - 108}" font-size="22" fill="${TEXT_SECONDARY}">${memberCount} member${memberCount === 1 ? "" : "s"} · ${totalVotes} vote${totalVotes === 1 ? "" : "s"} so far</text>
+  <text x="430" y="${HEIGHT - 108}" font-size="22" fill="${TEXT_SECONDARY}">${memberCount} member${memberCount === 1 ? "" : "s"}${totalVotes === undefined ? "" : ` · ${totalVotes} vote${totalVotes === 1 ? "" : "s"} so far`}</text>
 </svg>`;
 
   return new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();
