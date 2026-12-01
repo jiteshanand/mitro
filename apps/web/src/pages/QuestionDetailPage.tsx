@@ -203,13 +203,31 @@ export function QuestionDetailPage() {
   // consensus, vote count, closing date. Discussion, who asked it, and
   // resolution evidence stay behind a sign-up/login wall, consistent
   // regardless of how they arrived here.
+  const shareQuestion = (!question.groupId || question.groupInviteCode) && (
+    <ShareButton
+      questionId={question.id}
+      title={question.title}
+      summary={
+        question.aggregate.splitHidden
+          ? `${question.aggregate.totalVotes} votes`
+          : `${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`
+      }
+      groupInvite={
+        question.groupId && question.groupInviteCode
+          ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }
+          : null
+      }
+      pill
+    />
+  );
+
   if (!user) {
     return (
       <div className="qpage">
         {backLink}
         <div className="qlayout">
           <div className="qlayout__main">
-            <QuestionHeader question={question} />
+            <QuestionHeader question={question} actions={shareQuestion} />
             <div className="card qwall">
               <p>
                 <strong>Log in or sign up</strong> to see who asked this, read the debate, and make your call.
@@ -259,7 +277,6 @@ export function QuestionDetailPage() {
     question.status === "RESOLVED" &&
     question.resolvedAt !== null &&
     Date.now() - new Date(question.resolvedAt).getTime() <= DISPUTE_WINDOW_MS;
-  const shareable = !question.groupId || Boolean(question.groupInviteCode);
   const takesCount = commentCount ?? question.commentCount;
 
   const handleImage = async (action: "regenerate" | "remove") => {
@@ -286,6 +303,7 @@ export function QuestionDetailPage() {
 
   const headerActions = (
     <>
+      {shareQuestion}
       <FollowButton key={question.id} questionId={question.id} isFollowing={question.isFollowing} />
       {menuItems.length > 0 && (
         <details className="qmenu">
@@ -317,38 +335,18 @@ export function QuestionDetailPage() {
       </p>
     ) : null;
 
-  const socialActions = (
+  // Sharing the question itself lives in the header; once you've called it, the rail adds your own call.
+  const socialActions = question.myVote && !question.groupId && (
     <div className="frail__social">
-      {question.myVote && !question.groupId ? (
-        <>
-          <ChallengeButton questionId={question.id} title={question.title} myVote={question.myVote} outcomes={question} />
-          <SharePredictionButton
-            questionId={question.id}
-            title={question.title}
-            direction={question.myVote.direction}
-            confidence={question.myVote.confidence}
-            resolution={question.resolution}
-            outcomes={question}
-          />
-        </>
-      ) : (
-        shareable && (
-          <ShareButton
-            questionId={question.id}
-            title={question.title}
-            summary={
-              question.aggregate.splitHidden
-                ? `${question.aggregate.totalVotes} votes`
-                : `${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`
-            }
-            groupInvite={
-              question.groupId && question.groupInviteCode
-                ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }
-                : null
-            }
-          />
-        )
-      )}
+      <ChallengeButton questionId={question.id} title={question.title} myVote={question.myVote} outcomes={question} />
+      <SharePredictionButton
+        questionId={question.id}
+        title={question.title}
+        direction={question.myVote.direction}
+        confidence={question.myVote.confidence}
+        resolution={question.resolution}
+        outcomes={question}
+      />
     </div>
   );
 

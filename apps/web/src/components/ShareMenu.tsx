@@ -66,7 +66,7 @@ export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = 
     <div className="share-button" ref={containerRef} onClick={(e) => e.stopPropagation()}>
       <button type="button" className={triggerClass} onClick={() => setOpen((v) => !v)} aria-label={label} aria-expanded={open}>
         {compact ? (
-          "🔗"
+          <ShareIcon size={16} />
         ) : (
           <>
             <ShareIcon /> {label}
