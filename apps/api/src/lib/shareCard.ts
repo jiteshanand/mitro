@@ -1,4 +1,14 @@
 import { Resvg } from "@resvg/resvg-js";
+import jpeg from "jpeg-js";
+
+/** WhatsApp shows a link preview's PNG unreliably (it fetches it, then drops it); an opaque JPEG always shows. */
+export type CardFormat = "png" | "jpg";
+
+function rasterize(svg: string, format: CardFormat): Buffer {
+  const image = new Resvg(svg, { font: { loadSystemFonts: true } }).render();
+  if (format === "png") return image.asPng();
+  return jpeg.encode({ data: image.pixels, width: image.width, height: image.height }, 88).data;
+}
 
 const WIDTH = 1200;
 const HEIGHT = 630;
@@ -70,7 +80,7 @@ function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-export function renderShareCardPng({ title, category, yesWeightedPct, totalVotes, closesAt, yesLabel, noLabel, neutral }: ShareCardInput): Buffer {
+export function renderShareCard({ title, category, yesWeightedPct, totalVotes, closesAt, yesLabel, noLabel, neutral }: ShareCardInput, format: CardFormat = "png"): Buffer {
   const yesColor = neutral ? BRAND : GOOD;
   const noColor = neutral ? OPTION_B : CRITICAL;
   const yes = Math.max(0, Math.min(100, yesWeightedPct));
@@ -107,7 +117,7 @@ export function renderShareCardPng({ title, category, yesWeightedPct, totalVotes
   <text x="${WIDTH - barX}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">Where Indians ask the real questions.</text>
 </svg>`;
 
-  return new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();
+  return rasterize(svg, format);
 }
 
 export interface PredictionCardInput {
@@ -130,7 +140,7 @@ export interface PredictionCardInput {
  * above: this one is about a single user's own call, not the crowd's. Once
  * resolved it carries the result and score, and a hot take (if the voter
  * wrote one) is quoted underneath. */
-export function renderPredictionCardPng({
+export function renderPredictionCard({
   title,
   category,
   direction,
@@ -142,7 +152,7 @@ export function renderPredictionCardPng({
   correct,
   score,
   hotTake,
-}: PredictionCardInput): Buffer {
+}: PredictionCardInput, format: CardFormat = "png"): Buffer {
   const directionColor = direction === "YES" ? (neutral ? BRAND : GOOD) : neutral ? OPTION_B : CRITICAL;
   // Option names can be long; shrink then truncate so the pick stays inside its 420px box.
   const pick = truncate(directionLabel, 18);
@@ -201,7 +211,7 @@ export function renderPredictionCardPng({
   <text x="${WIDTH - 80}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">${footerLine}</text>
 </svg>`;
 
-  return new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();
+  return rasterize(svg, format);
 }
 
 export interface GroupInviteCardInput {
@@ -214,7 +224,7 @@ export interface GroupInviteCardInput {
 
 /** Card behind a group question shared by a member — the link is also an
  * invite. Deliberately shows no consensus: that's what you join to see. */
-export function renderGroupInviteCardPng({ groupName, title, memberCount, totalVotes }: GroupInviteCardInput): Buffer {
+export function renderGroupInviteCard({ groupName, title, memberCount, totalVotes }: GroupInviteCardInput, format: CardFormat = "png"): Buffer {
   const titleLines = wrapText(title, 32, 3);
   const titleStartY = 300 - (titleLines.length - 1) * 30;
   const titleSvg = titleLines
@@ -241,5 +251,5 @@ export function renderGroupInviteCardPng({ groupName, title, memberCount, totalV
   <text x="430" y="${HEIGHT - 108}" font-size="22" fill="${TEXT_SECONDARY}">${memberCount} member${memberCount === 1 ? "" : "s"}${totalVotes === undefined ? "" : ` · ${totalVotes} vote${totalVotes === 1 ? "" : "s"} so far`}</text>
 </svg>`;
 
-  return new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();
+  return rasterize(svg, format);
 }

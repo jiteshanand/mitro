@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../lib/prisma.js";
 import { publicUrls } from "../lib/publicUrls.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
-import { renderShareCardPng, renderPredictionCardPng, renderGroupInviteCardPng } from "../lib/shareCard.js";
+import { renderShareCard, renderPredictionCard, renderGroupInviteCard, type CardFormat } from "../lib/shareCard.js";
 import { getGroupInvitePreview } from "./groups.js";
 import { isValidPredictionShareSignature, predictionShareSignature } from "../lib/shareSignature.js";
 import { isScoredStatus } from "../lib/forecastStats.js";
@@ -28,6 +28,15 @@ function formatCloseDate(closesAt: Date): string {
 async function trackReferralClick(ref: unknown): Promise<void> {
   if (typeof ref !== "string" || !ref) return;
   await prisma.user.updateMany({ where: { referralCode: ref }, data: { referralClickCount: { increment: 1 } } }).catch(() => {});
+}
+
+/** Preview tags point at the JPEG (WhatsApp drops PNGs); the PNG stays for the app's own previews and older links. */
+const CARD_FORMATS: CardFormat[] = ["png", "jpg"];
+const formatOf = (request: FastifyRequest): CardFormat => (request.url.split("?")[0].endsWith(".jpg") ? "jpg" : "png");
+
+function sendCard(reply: FastifyReply, card: Buffer, format: CardFormat) {
+  reply.header("Cache-Control", "public, max-age=300");
+  return reply.type(format === "jpg" ? "image/jpeg" : "image/png").send(card);
 }
 
 async function latestScore(questionId: string, userId: string): Promise<number | null> {
@@ -75,7 +84,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     // (localStorage) in case this visitor signs up later in the session,
     // rather than only the instant they click through.
     const targetUrl = `${publicUrls(request).web}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
-    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}/image.png`);
+    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}/image.jpg`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -87,6 +96,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     <meta property="og:type" content="website" />
     <meta property="og:url" content="${shareUrl}" />
     <meta property="og:image" content="${imageUrl}" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -126,7 +136,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     );
     const shareUrl = escapeHtml(`${publicUrls(request).api}${path}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
     const targetUrl = `${publicUrls(request).web}/groups/join/${code}${query ? `?${query}` : ""}`;
-    const imageUrl = escapeHtml(`${publicUrls(request).api}${path}/image.png`);
+    const imageUrl = escapeHtml(`${publicUrls(request).api}${path}/image.jpg`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -138,6 +148,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     <meta property="og:type" content="website" />
     <meta property="og:url" content="${shareUrl}" />
     <meta property="og:image" content="${imageUrl}" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -161,22 +172,27 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const preview = await getGroupInvitePreview(code, id);
     if (!preview || (id && !preview.question)) return reply.code(404).type("text/plain").send("Invite link is invalid or has expired");
 
-    const png = renderGroupInviteCardPng({
-      groupName: preview.name,
-      title: preview.question?.title ?? "Private predictions with your people. Join and make your calls.",
-      memberCount: preview.memberCount,
-      totalVotes: preview.question?.totalVotes,
-    });
-    reply.header("Cache-Control", "public, max-age=300");
-    return reply.type("image/png").send(png);
+    const format = formatOf(request);
+    const card = renderGroupInviteCard(
+      {
+        groupName: preview.name,
+        title: preview.question?.title ?? "Private predictions with your people. Join and make your calls.",
+        memberCount: preview.memberCount,
+        totalVotes: preview.question?.totalVotes,
+      },
+      format,
+    );
+    return sendCard(reply, card, format);
   };
-  app.get("/share/groups/:code/image.png", groupInviteImage);
-  app.get("/share/groups/:code/questions/:id/image.png", groupInviteImage);
+  for (const ext of CARD_FORMATS) {
+    app.get(`/share/groups/:code/image.${ext}`, groupInviteImage);
+    app.get(`/share/groups/:code/questions/:id/image.${ext}`, groupInviteImage);
+  }
 
   // A static-looking image URL (not JSON) so it can be dropped straight into
   // og:image/twitter:image — crawlers fetch this directly, no HTML involved.
   // Short-lived cache since the consensus % keeps changing as votes come in.
-  app.get("/share/questions/:id/image.png", async (request, reply) => {
+  const questionImage = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const question = await prisma.question.findUnique({
       where: { id },
@@ -185,20 +201,23 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     if (!question || question.groupId) return reply.code(404).type("text/plain").send("Question not found");
 
     const aggregate = await getCachedAggregate(id);
-    const png = renderShareCardPng({
-      title: question.title,
-      category: question.category,
-      yesWeightedPct: aggregate.yesWeightedPct,
-      totalVotes: aggregate.totalVotes,
-      closesAt: formatCloseDate(question.closesAt),
-      yesLabel: outcomeLabel(question, "YES"),
-      noLabel: outcomeLabel(question, "NO"),
-      neutral: question.type === "AB",
-    });
-
-    reply.header("Cache-Control", "public, max-age=300");
-    return reply.type("image/png").send(png);
-  });
+    const format = formatOf(request);
+    const card = renderShareCard(
+      {
+        title: question.title,
+        category: question.category,
+        yesWeightedPct: aggregate.yesWeightedPct,
+        totalVotes: aggregate.totalVotes,
+        closesAt: formatCloseDate(question.closesAt),
+        yesLabel: outcomeLabel(question, "YES"),
+        noLabel: outcomeLabel(question, "NO"),
+        neutral: question.type === "AB",
+      },
+      format,
+    );
+    return sendCard(reply, card, format);
+  };
+  for (const ext of CARD_FORMATS) app.get(`/share/questions/:id/image.${ext}`, questionImage);
 
   // Personal prediction card — a deliberate, user-initiated disclosure of one
   // specific vote (direction/confidence/timestamp), unauthenticated because
@@ -236,7 +255,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
       `${publicUrls(request).api}/share/questions/${id}/vote/${userId}?s=${sig}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`,
     );
     const targetUrl = `${publicUrls(request).web}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
-    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}/vote/${userId}/image.png?s=${sig}`);
+    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}/vote/${userId}/image.jpg?s=${sig}`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -248,6 +267,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     <meta property="og:type" content="website" />
     <meta property="og:url" content="${shareUrl}" />
     <meta property="og:image" content="${imageUrl}" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -264,7 +284,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     return reply.type("text/html").send(html);
   });
 
-  app.get("/share/questions/:id/vote/:userId/image.png", async (request, reply) => {
+  const predictionImage = async (request: FastifyRequest, reply: FastifyReply) => {
     const { id, userId } = request.params as { id: string; userId: string };
     const { s } = request.query as { s?: string };
     if (!isValidPredictionShareSignature(id, userId, s)) return reply.code(404).type("text/plain").send("Prediction not found");
@@ -282,23 +302,26 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const correct = resolved ? vote.direction === question.resolution : null;
     const score = resolved ? await latestScore(id, userId) : null;
 
-    const png = renderPredictionCardPng({
-      title: question.title,
-      category: question.category,
-      direction: vote.direction,
-      directionLabel: question.type === "AB" ? outcomeLabel(question, vote.direction) : vote.direction,
-      neutral: question.type === "AB",
-      confidence: vote.confidence,
-      predictedAt: formatCloseDate(vote.createdAt),
-      resolved,
-      correct,
-      score,
-      hotTake: vote.hotTake,
-    });
-
-    reply.header("Cache-Control", "public, max-age=300");
-    return reply.type("image/png").send(png);
-  });
+    const format = formatOf(request);
+    const card = renderPredictionCard(
+      {
+        title: question.title,
+        category: question.category,
+        direction: vote.direction,
+        directionLabel: question.type === "AB" ? outcomeLabel(question, vote.direction) : vote.direction,
+        neutral: question.type === "AB",
+        confidence: vote.confidence,
+        predictedAt: formatCloseDate(vote.createdAt),
+        resolved,
+        correct,
+        score,
+        hotTake: vote.hotTake,
+      },
+      format,
+    );
+    return sendCard(reply, card, format);
+  };
+  for (const ext of CARD_FORMATS) app.get(`/share/questions/:id/vote/:userId/image.${ext}`, predictionImage);
 
   app.get("/share/questions/:id/vote/me/signature", { preHandler: app.authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
@@ -326,7 +349,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const description = escapeHtml(`"${challenge.question.title}" — do you agree? Predict ${outcomeLabel(challenge.question, "YES")} or ${outcomeLabel(challenge.question, "NO")} on Mitro.`);
     const shareUrl = escapeHtml(`${publicUrls(request).api}/share/challenges/${code}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
     const targetUrl = `${publicUrls(request).web}/challenges/${code}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
-    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${challenge.questionId}/image.png`);
+    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${challenge.questionId}/image.jpg`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -338,6 +361,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     <meta property="og:type" content="website" />
     <meta property="og:url" content="${shareUrl}" />
     <meta property="og:image" content="${imageUrl}" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
