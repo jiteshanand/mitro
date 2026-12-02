@@ -5564,6 +5564,7 @@ select:focus {
 
 .home {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 44px;
 }
 
@@ -5680,6 +5681,7 @@ select:focus {
 
 .home__trending {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 

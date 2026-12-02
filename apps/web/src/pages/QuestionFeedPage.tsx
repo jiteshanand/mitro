@@ -163,8 +163,8 @@ export function QuestionFeedPage() {
       <section className="home__hero" aria-labelledby="home-heading">
         <div className="home__intro">
           <div>
-            <h1 id="home-heading">Predict. Banter. Keep receipts.</h1>
-            <p>Call what happens next across India, from cricket and cinema to politics and tech.</p>
+            <h1 id="home-heading">India’s favourite place to say “told you so”.</h1>
+            <p>Call what happens next in cricket, cinema, politics and tech, then see who really knew.</p>
           </div>
           {loggedIn && weeklyCalls !== null && (
             <div
