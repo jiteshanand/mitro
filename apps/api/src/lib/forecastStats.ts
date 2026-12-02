@@ -191,10 +191,11 @@ export interface ResolvedOutcomeAccumulator {
  * all-time fields can't be. Shared by the weekly, group, and category
  * leaderboards. */
 export async function computeResolvedOutcomes(where: {
-  resolvedAt?: { gte: Date };
+  resolvedAt?: { gte?: Date; lt?: Date };
   groupId?: string;
   category?: string;
   leagueId?: string;
+  flashOnly?: boolean;
 }): Promise<Map<string, ResolvedOutcomeAccumulator>> {
   const questions = await prisma.question.findMany({
     where: {
@@ -204,6 +205,7 @@ export async function computeResolvedOutcomes(where: {
       ...(where.resolvedAt ? { resolvedAt: where.resolvedAt } : {}),
       ...(where.category ? { category: where.category } : {}),
       ...(where.leagueId ? { leagueId: where.leagueId } : {}),
+      ...(where.flashOnly ? { flashMinutes: { not: null } } : {}),
     },
     select: {
       id: true,

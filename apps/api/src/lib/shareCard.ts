@@ -228,39 +228,85 @@ export function renderPredictionCard({
 
 export interface GroupInviteCardInput {
   groupName: string;
-  title: string;
+  /** Set when the invite was shared from one of the circle's questions. */
+  question?: string;
+  inviterName: string | null;
+  memberInitials: string[];
   memberCount: number;
-  /** Omitted for a plain circle invite with no question attached. */
   totalVotes?: number;
 }
 
-/** Card behind a group question shared by a member — the link is also an
- * invite. Deliberately shows no consensus: that's what you join to see. */
-export function renderGroupInviteCard({ groupName, title, memberCount, totalVotes }: GroupInviteCardInput, format: CardFormat = "png"): Buffer {
-  const titleLines = wrapText(title, 32, 3);
-  const titleStartY = 300 - (titleLines.length - 1) * 30;
-  const titleSvg = titleLines
-    .map((line, i) => `<text x="80" y="${titleStartY + i * 60}" font-size="48" font-weight="700" fill="${TEXT_PRIMARY}">${escapeXml(line)}</text>`)
-    .join("\n");
-  const group = wrapText(groupName, 40, 1)[0] ?? groupName;
+const AVATAR_COLORS = ["#F59E0B", "#10B981", "#EC4899", "#06B6D4", "#F97316"];
+
+/** The card behind a circle invite link, with or without a question attached. */
+export function renderGroupInviteCard(
+  { groupName, question, inviterName, memberInitials, memberCount, totalVotes }: GroupInviteCardInput,
+  format: CardFormat = "png",
+): Buffer {
+  const inviter = inviterName ? escapeXml(wrapText(inviterName, 24, 1)[0] ?? inviterName) : null;
+  const group = escapeXml(wrapText(groupName, 34, 1)[0] ?? groupName);
+
+  let body: string;
+  if (question) {
+    const lines = wrapText(question, 30, 3);
+    body = `<text x="80" y="214" font-size="28" fill="#FFFFFF" fill-opacity="0.82">${inviter ? `<tspan font-weight="800" fill-opacity="1">${inviter}</tspan> wants your call in ` : "Your call is wanted in "}<tspan font-weight="800" fill-opacity="1">${group}</tspan></text>
+  ${lines.map((line, i) => `<text x="80" y="${296 + i * 68}" font-size="56" font-weight="800" fill="#FFFFFF">${escapeXml(line)}</text>`).join("\n  ")}`;
+  } else {
+    const big = groupName.length <= 18;
+    const lines = wrapText(groupName, big ? 18 : 26, 2);
+    const size = big ? 92 : 68;
+    body = `<text x="80" y="226" font-size="30" fill="#FFFFFF" fill-opacity="0.82">${inviter ? `<tspan font-weight="800" fill-opacity="1">${inviter}</tspan> invited you to join` : "You're invited to join"}</text>
+  ${lines.map((line, i) => `<text x="76" y="${226 + size + 8 + i * (size + 8)}" font-size="${size}" font-weight="800" fill="#FFFFFF">${escapeXml(line)}</text>`).join("\n  ")}
+  <text x="80" y="${226 + (size + 8) * (lines.length + 1) - 6}" font-size="26" fill="#FFFFFF" fill-opacity="0.75">Predict together. Keep receipts. See who really called it.</text>`;
+  }
+
+  const shown = memberInitials.slice(0, 5);
+  const extra = memberCount - shown.length;
+  const avatars = shown
+    .map(
+      (initials, i) => `<circle cx="${110 + i * 54}" cy="532" r="30" fill="${AVATAR_COLORS[i % AVATAR_COLORS.length]}" stroke="#FFFFFF" stroke-width="4" />
+  <text x="${110 + i * 54}" y="540" font-size="20" font-weight="800" fill="#FFFFFF" text-anchor="middle">${escapeXml(initials)}</text>`,
+    )
+    .join("\n  ");
+  const extraX = 110 + shown.length * 54;
+  const extraBubble =
+    extra > 0
+      ? `<circle cx="${extraX}" cy="532" r="30" fill="#1E2A78" stroke="#FFFFFF" stroke-width="4" />
+  <text x="${extraX}" y="540" font-size="19" font-weight="800" fill="#FFFFFF" text-anchor="middle">+${extra}</text>`
+      : "";
+  const statsX = 110 + (shown.length + (extra > 0 ? 1 : 0)) * 54 - 54 + 30 + 22;
+  const stats = `${memberCount} member${memberCount === 1 ? "" : "s"}${totalVotes === undefined ? "" : ` · ${totalVotes} call${totalVotes === 1 ? "" : "s"} so far`}`;
+  const cta = question ? "Make your call" : "Join the circle";
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
-  <rect width="${WIDTH}" height="${HEIGHT}" fill="${PAGE_BG}" />
-  <rect x="24" y="24" width="${WIDTH - 48}" height="${HEIGHT - 48}" rx="28" fill="#FFFFFF" />
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1E2A78" />
+      <stop offset="0.55" stop-color="${BRAND}" />
+      <stop offset="1" stop-color="#7C3AED" />
+    </linearGradient>
+  </defs>
+  <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#bg)" />
+  <circle cx="1090" cy="96" r="250" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="56" />
+  <circle cx="1150" cy="600" r="180" fill="#FFFFFF" fill-opacity="0.06" />
 
-  <circle cx="84" cy="90" r="14" fill="${BRAND}" />
-  <text x="110" y="100" font-size="34" font-weight="800" fill="${TEXT_PRIMARY}">Mitro</text>
+  <circle cx="94" cy="92" r="14" fill="#FFFFFF" />
+  <text x="120" y="103" font-size="34" font-weight="800" fill="#FFFFFF">Mitro</text>
 
-  <rect x="${WIDTH - 300}" y="68" width="220" height="44" rx="22" fill="#FFF4E5" />
-  <text x="${WIDTH - 190}" y="97" font-size="18" font-weight="800" fill="#C2410C" text-anchor="middle" letter-spacing="2">PRIVATE GROUP</text>
+  <rect x="${WIDTH - 316}" y="66" width="236" height="48" rx="24" fill="#FFFFFF" fill-opacity="0.16" />
+  <rect x="${WIDTH - 290}" y="89" width="20" height="15" rx="3" fill="#FFFFFF" />
+  <path d="M${WIDTH - 286} 90 v-5 a6 6 0 0 1 12 0 v5" fill="none" stroke="#FFFFFF" stroke-width="3" />
+  <text x="${WIDTH - 260}" y="97" font-size="18" font-weight="800" fill="#FFFFFF" letter-spacing="2">PRIVATE CIRCLE</text>
 
-  <text x="80" y="${titleStartY - 76}" font-size="26" fill="${TEXT_SECONDARY}">You're invited to <tspan font-weight="800" fill="${BRAND}">${escapeXml(group)}</tspan></text>
+  ${body}
 
-  ${titleSvg}
+  ${avatars}
+  ${extraBubble}
+  <text x="${statsX}" y="541" font-size="24" font-weight="600" fill="#FFFFFF" fill-opacity="0.9">${stats}</text>
 
-  <rect x="80" y="${HEIGHT - 150}" width="320" height="64" rx="32" fill="${BRAND}" />
-  <text x="240" y="${HEIGHT - 108}" font-size="26" font-weight="800" fill="#FFFFFF" text-anchor="middle">Join to make your call</text>
-  <text x="430" y="${HEIGHT - 108}" font-size="22" fill="${TEXT_SECONDARY}">${memberCount} member${memberCount === 1 ? "" : "s"}${totalVotes === undefined ? "" : ` · ${totalVotes} vote${totalVotes === 1 ? "" : "s"} so far`}</text>
+  <rect x="${WIDTH - 384}" y="498" width="304" height="68" rx="34" fill="#FFFFFF" />
+  <text x="${WIDTH - 250}" y="542" font-size="26" font-weight="800" fill="${BRAND}" text-anchor="middle">${cta}</text>
+  <path d="M${WIDTH - 140} 532 h26 m-10 -10 l10 10 l-10 10" fill="none" stroke="${BRAND}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
 </svg>`;
 
   return rasterize(svg, format);

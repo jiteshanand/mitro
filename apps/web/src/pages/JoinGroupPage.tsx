@@ -1,33 +1,38 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { GroupPreviewDTO } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
+import { AvatarStack } from "../components/feed/AvatarStack.js";
 
 export function JoinGroupPage() {
   const { code } = useParams<{ code: string }>();
   const [searchParams] = useSearchParams();
   const questionId = searchParams.get("q");
+  const ref = searchParams.get("ref");
+  // Set on the way back from login/sign-up, so the visitor isn't asked to tap Join twice.
+  const autoJoin = searchParams.get("join") === "1";
   const navigate = useNavigate();
   const { user } = useAuth();
   const [preview, setPreview] = useState<GroupPreviewDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
+  const autoJoined = useRef(false);
 
   useEffect(() => {
     if (!code) return;
     api
-      .previewInvite(code, questionId)
+      .previewInvite(code, questionId, ref)
       .then(setPreview)
       .catch((err) => setError(err instanceof Error ? err.message : "This invite link is invalid"));
-  }, [code, questionId]);
+  }, [code, questionId, ref]);
 
   const handleJoin = async () => {
     if (!code) return;
     setJoining(true);
     try {
       const group = await api.joinGroup(code);
-      navigate(preview?.question ? `/questions/${preview.question.id}` : `/groups/${group.id}`);
+      navigate(preview?.question ? `/questions/${preview.question.id}` : `/groups/${group.id}`, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to join group");
     } finally {
@@ -35,20 +40,28 @@ export function JoinGroupPage() {
     }
   };
 
+  useEffect(() => {
+    if (autoJoin && user && preview && !autoJoined.current) {
+      autoJoined.current = true;
+      handleJoin();
+    }
+  });
+
   if (error) return <p className="error-text">{error}</p>;
   if (!preview) return <p>Loading…</p>;
 
-  // Login/register send the user back to `from` — keep the question in it.
-  const returnTo = { from: { pathname: `/groups/join/${code}${questionId ? `?q=${encodeURIComponent(questionId)}` : ""}` } };
+  const back = new URLSearchParams(searchParams);
+  back.set("join", "1");
+  const returnTo = { from: { pathname: `/groups/join/${code}?${back.toString()}` } };
 
   return (
-    <div className="card" style={{ maxWidth: 460, margin: "40px auto", textAlign: "center" }}>
-      <p className="muted-text" style={{ margin: 0 }}>
-        You're invited to
-      </p>
-      <h2 style={{ marginTop: 4 }}>🔒 {preview.name}</h2>
+    <div className="card cjoin">
+      <div className="cjoin__badge">🔒 Private circle</div>
+      <AvatarStack initials={preview.memberInitials} total={preview.memberCount} members />
+      <p className="cjoin__by">{preview.inviterName ? `${preview.inviterName} invited you to join` : "You're invited to join"}</p>
+      <h1>{preview.name}</h1>
       <p className="muted-text">
-        {preview.memberCount} member{preview.memberCount === 1 ? "" : "s"} · private group
+        {preview.memberCount} member{preview.memberCount === 1 ? "" : "s"} · predict together, keep receipts, see who really called it
       </p>
 
       {preview.question && (
@@ -56,26 +69,27 @@ export function JoinGroupPage() {
           <div className="join-invite__label">They want your call on</div>
           <p className="join-invite__title">{preview.question.title}</p>
           <div className="muted-text" style={{ fontSize: 13 }}>
-            {preview.question.totalVotes} vote{preview.question.totalVotes === 1 ? "" : "s"} so far · join to see what the group thinks
+            {preview.question.totalVotes} call{preview.question.totalVotes === 1 ? "" : "s"} so far · join to make yours
           </div>
         </div>
       )}
 
       {user ? (
-        <button className="btn" onClick={handleJoin} disabled={joining}>
-          {joining ? "Joining…" : preview.question ? "Join group & vote" : "Join group"}
+        <button className="btn cjoin__cta" onClick={handleJoin} disabled={joining}>
+          {joining ? "Joining…" : preview.question ? "Join & make your call" : `Join ${preview.name}`}
         </button>
       ) : (
         <>
-          <p>Log in or sign up to join{preview.question ? " and make your call" : ""}.</p>
-          <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
-            <Link className="btn" to="/login" state={returnTo}>
+          <Link className="btn cjoin__cta" to="/register" state={returnTo}>
+            Sign up & join
+          </Link>
+          <p className="cjoin__login">
+            Already on Mitro?{" "}
+            <Link to="/login" state={returnTo}>
               Log in
-            </Link>
-            <Link className="btn btn--ghost" to="/register" state={returnTo}>
-              Sign up
-            </Link>
-          </div>
+            </Link>{" "}
+            and you'll join straight away.
+          </p>
         </>
       )}
     </div>

@@ -84,9 +84,17 @@ export function getShareCardImageUrl(shareUrl: string): string | null {
   const url = new URL(shareUrl);
   if (!/\/share\/(questions|groups)\//.test(url.pathname)) return null;
   const signature = url.searchParams.get("s");
+  // Invite cards name the inviter, so their image varies with ref.
+  const ref = url.pathname.includes("/share/groups/") ? url.searchParams.get("ref") : null;
   url.pathname = `${url.pathname.replace(/\/$/, "")}/image.jpg`;
-  url.search = signature ? `?s=${encodeURIComponent(signature)}` : "";
+  url.search = signature ? `?s=${encodeURIComponent(signature)}` : ref ? `?ref=${encodeURIComponent(ref)}` : "";
   return url.toString();
+}
+
+/** The API share page behind a circle invite (what a pasted join link unfurls into). */
+export function getGroupShareUrl(inviteCode: string, ref?: string | null): string {
+  const base = `${resolveApiBase()}/share/groups/${inviteCode}`;
+  return ref ? `${base}?ref=${encodeURIComponent(ref)}` : base;
 }
 
 /** WhatsApp sends whatever preview it has when you tap Send, and drawing a card the first time takes

@@ -16,6 +16,7 @@ import { useAuthConfig } from "../lib/useAuthConfig.js";
 import { QuestionTile } from "../components/QuestionTile.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { AiButton, AiCheckBox, AiEditedTag } from "../components/AskAi.js";
+import { VOTE_MODES, parseVoteMode, voteModeFields, type VoteMode } from "../lib/voteMode.js";
 
 type Step = "type" | "question" | "settings" | "preview";
 
@@ -74,7 +75,7 @@ interface Draft {
   leagueId: string | null;
   matchFixture: string;
   /** Circle questions only. */
-  hiddenVotes: boolean;
+  voteMode: VoteMode;
 }
 
 type DraftErrors = Partial<Record<keyof Draft, string>>;
@@ -179,7 +180,7 @@ export function CreateQuestionPage() {
       flash,
       leagueId: null,
       matchFixture: "",
-      hiddenVotes: Boolean(initialGroupId && searchParams.get("hidden")),
+      voteMode: parseVoteMode(searchParams.get("votes")),
     };
   });
   const [errors, setErrors] = useState<DraftErrors>({});
@@ -349,7 +350,7 @@ export function CreateQuestionPage() {
         ...(draft.flash ? { flashMinutes: draft.flash } : {}),
         ...(draft.leagueId ? { leagueId: draft.leagueId } : {}),
         ...(draft.matchFixture.trim() ? { matchFixture: draft.matchFixture.trim() } : {}),
-        ...(draft.groupId && draft.hiddenVotes ? { hiddenVotes: true } : {}),
+        ...(draft.groupId ? voteModeFields(draft.voteMode) : {}),
       });
       setSubmitted({ status });
       setTimeout(() => navigate(draft.groupId ? `/groups/${draft.groupId}` : "/"), 1800);
@@ -391,7 +392,8 @@ export function CreateQuestionPage() {
       flashMinutes: draft.flash,
       league: selectedLeague ? { id: selectedLeague.id, slug: selectedLeague.slug, shortName: selectedLeague.shortName } : null,
       matchFixture: draft.matchFixture.trim() || null,
-      hiddenVotes: Boolean(draft.groupId && draft.hiddenVotes),
+      ...(draft.groupId ? voteModeFields(draft.voteMode) : { hiddenVotes: false, revealVotesAtClose: false }),
+      votesRevealed: false,
     };
   }, [type, user, draft, selectedGroup, selectedLeague, closesAt]);
 
@@ -770,16 +772,22 @@ export function CreateQuestionPage() {
           </fieldset>
 
           {draft.groupId !== null && (
-            <label className="ask-check">
-              <input type="checkbox" checked={draft.hiddenVotes} onChange={(e) => set("hiddenVotes", e.target.checked)} />
-              <span>
-                <strong>Hide who voted what</strong>
-                <small>
-                  Members see the crowd split once {HIDDEN_SPLIT_MIN_VOTES} people have called, but never who picked which side, not even
-                  next to hot takes. Good for honest office or family calls. Can't be changed after publishing.
-                </small>
-              </span>
-            </label>
+            <fieldset className="ask-votemode">
+              <legend>Who picked what</legend>
+              <div className="ask-votemode__seg" role="radiogroup" aria-label="Who picked what">
+                {VOTE_MODES.map((m) => (
+                  <label key={m.id} className={`ask-votemode__opt${draft.voteMode === m.id ? " is-selected" : ""}`}>
+                    <input type="radio" name="voteMode" checked={draft.voteMode === m.id} onChange={() => set("voteMode", m.id)} />
+                    {m.label}
+                  </label>
+                ))}
+              </div>
+              <small>
+                {VOTE_MODES.find((m) => m.id === draft.voteMode)!.hint}
+                {draft.voteMode !== "open" && ` The crowd split shows once ${HIDDEN_SPLIT_MIN_VOTES} people have called.`} Can't be changed
+                after publishing.
+              </small>
+            </fieldset>
           )}
 
           <div className="ask-actions ask-actions--split">
@@ -826,7 +834,7 @@ export function CreateQuestionPage() {
             <dt>Audience</dt>
             <dd>
               {selectedGroup ? `🔒 Private group: ${selectedGroup.name}` : "🌍 Public"}
-              {selectedGroup && draft.hiddenVotes && " · votes hidden"}
+              {selectedGroup && ` · ${VOTE_MODES.find((m) => m.id === draft.voteMode)!.label.toLowerCase()}`}
             </dd>
             <dt>Closes</dt>
             <dd>

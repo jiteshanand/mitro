@@ -16,7 +16,7 @@ import { emitQuestionResolved } from "../ws/socket.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
 import { getCachedQualityRating } from "../lib/rating.js";
 import { notifyQuestionFollowers, notifyResolution } from "../lib/notify.js";
-import { closeExpiredQuestions } from "./questions.js";
+import { closeExpiredQuestions, voteVisibilityFields } from "./questions.js";
 import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
 import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
@@ -343,7 +343,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         flashMinutes: q.flashMinutes,
         league: q.league,
         matchFixture: q.matchFixture,
-        hiddenVotes: q.hiddenVotes,
+        ...voteVisibilityFields(q),
         ...emptySocial(),
       };
     }

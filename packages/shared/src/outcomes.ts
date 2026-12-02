@@ -1,4 +1,20 @@
-import type { QuestionType, VoteDirection } from "./enums.js";
+import type { QuestionStatus, QuestionType, VoteDirection } from "./enums.js";
+
+export interface VoteVisibility {
+  hiddenVotes: boolean;
+  revealVotesAtClose: boolean;
+  status: QuestionStatus;
+  closesAt: Date | string;
+}
+
+/** Whether a question's picks are hidden right now: hidden-votes questions either stay
+ * secret for good or open up once voting is over. */
+export function votesHiddenNow(q: VoteVisibility, now = Date.now()): boolean {
+  if (!q.hiddenVotes) return false;
+  if (!q.revealVotesAtClose) return true;
+  const votingOpen = (q.status === "OPEN" || q.status === "PENDING") && new Date(q.closesAt).getTime() > now;
+  return votingOpen;
+}
 
 export interface QuestionOutcomes {
   type: QuestionType;

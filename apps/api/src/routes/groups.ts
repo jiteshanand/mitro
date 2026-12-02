@@ -11,6 +11,9 @@ import {
   type CreatorLeaderboardEntryDTO,
   type AccuracyLeaderboardEntryDTO,
   type ForecasterLeaderboardEntryDTO,
+  istWeekStart,
+  addWeeks,
+  type CircleChallengeDTO,
 } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
 import { computeCreatorScores } from "./leaderboard.js";
@@ -70,12 +73,22 @@ const INVITABLE_QUESTION_STATUSES = ["OPEN", "CLOSED", "RESOLVED", "DISPUTED"] a
  * name and size and — when the link was shared from one of its questions —
  * that question's title. The invite code is the secret here; anyone who has
  * it can join and see the question anyway. */
-export async function getGroupInvitePreview(code: string, questionId?: string): Promise<GroupPreviewDTO | null> {
+export async function getGroupInvitePreview(code: string, questionId?: string, ref?: string): Promise<GroupPreviewDTO | null> {
   const group = await prisma.group.findUnique({ where: { inviteCode: code } });
   if (!group) return null;
 
-  const [memberCount, question] = await Promise.all([
+  const [memberCount, firstMembers, inviter, owner, question] = await Promise.all([
     prisma.groupMember.count({ where: { groupId: group.id } }),
+    prisma.groupMember.findMany({
+      where: { groupId: group.id },
+      orderBy: { joinedAt: "asc" },
+      take: 5,
+      select: { user: { select: { displayName: true } } },
+    }),
+    ref
+      ? prisma.groupMember.findFirst({ where: { groupId: group.id, user: { referralCode: ref } }, select: { user: { select: { displayName: true } } } })
+      : null,
+    prisma.groupMember.findFirst({ where: { groupId: group.id, role: "OWNER" }, select: { user: { select: { displayName: true } } } }),
     questionId
       ? prisma.question.findFirst({
           where: { id: questionId, groupId: group.id, status: { in: [...INVITABLE_QUESTION_STATUSES] } },
@@ -86,6 +99,8 @@ export async function getGroupInvitePreview(code: string, questionId?: string): 
   return {
     name: group.name,
     memberCount,
+    memberInitials: firstMembers.map((m) => initialsOf(m.user.displayName)),
+    inviterName: (inviter ?? owner)?.user.displayName ?? null,
     question: question ? { id: question.id, title: question.title, totalVotes: question._count.votes } : null,
   };
 }
@@ -115,8 +130,8 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
 
   app.get("/groups/join/:code", async (request, reply) => {
     const { code } = request.params as { code: string };
-    const { q } = request.query as { q?: string };
-    const preview = await getGroupInvitePreview(code, q);
+    const { q, ref } = request.query as { q?: string; ref?: string };
+    const preview = await getGroupInvitePreview(code, q, ref);
     if (!preview) return reply.code(404).send({ error: "Invite link is invalid or has expired" });
     return preview;
   });
@@ -286,6 +301,29 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ id: disputeId, status: "DISMISSED" });
   });
 
+  app.get("/groups/:id/challenge", { preHandler: app.authenticate }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!(await requireMembership(id, request.authUser!.sub))) return reply.code(404).send({ error: "Group not found" });
+
+    const memberIds = new Set((await prisma.groupMember.findMany({ where: { groupId: id }, select: { userId: true } })).map((m) => m.userId));
+    const weekStart = istWeekStart();
+    const weekEnd = addWeeks(weekStart, 1);
+    const lastWeekStart = addWeeks(weekStart, -1);
+    const [standings, lastWeek, closingThisWeek] = await Promise.all([
+      computeStandings({ groupId: id }, { limit: CIRCLE_STANDINGS_LIMIT, userIds: memberIds, resolvedAt: { gte: weekStart } }),
+      computeStandings({ groupId: id }, { limit: 1, userIds: memberIds, resolvedAt: { gte: lastWeekStart, lt: weekStart } }),
+      prisma.question.count({ where: { groupId: id, status: "OPEN", closesAt: { gt: new Date(), lt: weekEnd } } }),
+    ]);
+    const champion = lastWeek[0] && lastWeek[0].points > 0 ? lastWeek[0] : null;
+    return {
+      weekStartsAt: weekStart.toISOString(),
+      weekEndsAt: weekEnd.toISOString(),
+      standings,
+      closingThisWeek,
+      lastWeek: { startsAt: lastWeekStart.toISOString(), champion },
+    } satisfies CircleChallengeDTO;
+  });
+
   app.get("/groups/:id/leaderboard", { preHandler: app.authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const userId = request.authUser!.sub;
@@ -302,7 +340,10 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     );
 
     if (type === "points") {
-      return computeStandings({ groupId: id }, { limit: CIRCLE_STANDINGS_LIMIT, userIds: currentMemberIds });
+      const { period, flash } = request.query as { period?: string; flash?: string };
+      const weekStart = istWeekStart();
+      const resolvedAt = period === "week" ? { gte: weekStart } : period === "lastweek" ? { gte: addWeeks(weekStart, -1), lt: weekStart } : undefined;
+      return computeStandings({ groupId: id }, { limit: CIRCLE_STANDINGS_LIMIT, userIds: currentMemberIds, resolvedAt, flashOnly: flash === "1" });
     }
 
     if (type === "accuracy") {

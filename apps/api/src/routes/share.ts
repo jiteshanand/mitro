@@ -120,7 +120,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
   const groupInvitePage = async (request: FastifyRequest, reply: FastifyReply) => {
     const { code, id } = request.params as { code: string; id?: string };
     const { ref } = request.query as { ref?: string };
-    const preview = await getGroupInvitePreview(code, id);
+    const preview = await getGroupInvitePreview(code, id, ref);
     if (!preview) return reply.code(404).type("text/plain").send("Invite link is invalid or has expired");
 
     await trackReferralClick(ref);
@@ -132,11 +132,11 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const query = params.toString();
     const pageTitle = escapeHtml(preview.question ? preview.question.title : `Join ${preview.name} on Mitro`);
     const description = escapeHtml(
-      `You're invited to the private group “${preview.name}” on Mitro (${preview.memberCount} member${preview.memberCount === 1 ? "" : "s"}). Join to make your call.`,
+      `${preview.inviterName ? `${preview.inviterName} invited you` : "You're invited"} to the private circle “${preview.name}” on Mitro (${preview.memberCount} member${preview.memberCount === 1 ? "" : "s"}). Join to make your call.`,
     );
     const shareUrl = escapeHtml(`${publicUrls(request).api}${path}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
     const targetUrl = `${publicUrls(request).web}/groups/join/${code}${query ? `?${query}` : ""}`;
-    const imageUrl = escapeHtml(`${publicUrls(request).api}${path}/image.jpg`);
+    const imageUrl = escapeHtml(`${publicUrls(request).api}${path}/image.jpg${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -169,14 +169,17 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
 
   const groupInviteImage = async (request: FastifyRequest, reply: FastifyReply) => {
     const { code, id } = request.params as { code: string; id?: string };
-    const preview = await getGroupInvitePreview(code, id);
+    const { ref } = request.query as { ref?: string };
+    const preview = await getGroupInvitePreview(code, id, ref);
     if (!preview || (id && !preview.question)) return reply.code(404).type("text/plain").send("Invite link is invalid or has expired");
 
     const format = formatOf(request);
     const card = renderGroupInviteCard(
       {
         groupName: preview.name,
-        title: preview.question?.title ?? "Private predictions with your people. Join and make your calls.",
+        question: preview.question?.title,
+        inviterName: preview.inviterName,
+        memberInitials: preview.memberInitials,
         memberCount: preview.memberCount,
         totalVotes: preview.question?.totalVotes,
       },

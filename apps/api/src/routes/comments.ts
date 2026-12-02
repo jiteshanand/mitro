@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { createCommentSchema, type CommentDTO, type PublicUser } from "@predictor/shared";
+import { createCommentSchema, votesHiddenNow, type CommentDTO, type PublicUser } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
 import { optionalViewerId, canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
 
@@ -14,7 +14,7 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
   app.get("/questions/:id/comments", async (request, reply) => {
     const { id } = request.params as { id: string };
 
-    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true, status: true, authorId: true, hiddenVotes: true } });
+    const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true, status: true, authorId: true, hiddenVotes: true, revealVotesAtClose: true, closesAt: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
     const viewerId = await optionalViewerId(request);
@@ -40,7 +40,7 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
     );
 
     // A hot take is shown with the pick it was cast alongside, unless the question hides picks.
-    const hotTakeAuthorIds = question.hiddenVotes ? [] : comments.filter((c) => c.isHotTake).map((c) => c.userId);
+    const hotTakeAuthorIds = votesHiddenNow(question) ? [] : comments.filter((c) => c.isHotTake).map((c) => c.userId);
     const voteByUser = new Map(
       (
         await prisma.vote.findMany({

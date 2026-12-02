@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { warmShareCard } from "../lib/apiBase.js";
-import { LinkedInIcon, LinkIcon, MoreIcon, ShareIcon, WhatsAppIcon, XIcon, shareLinks } from "./ShareIcons.js";
+import { InstagramIcon, LinkedInIcon, LinkIcon, MoreIcon, ShareIcon, WhatsAppIcon, XIcon, shareLinks, shareToInstagram } from "./ShareIcons.js";
 
 interface ShareMenuProps {
   url: string;
@@ -24,6 +24,7 @@ interface ShareMenuProps {
 export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = "Share", note, whatsappText }: ShareMenuProps) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [instaCopied, setInstaCopied] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -94,6 +95,16 @@ export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = 
             </span>
             LinkedIn
           </a>
+          <button
+            type="button"
+            className="share-button__item"
+            onClick={async () => setInstaCopied((await shareToInstagram(url, `${title} — ${summary}`)) === "copied")}
+          >
+            <span className="share-channel share-channel--instagram">
+              <InstagramIcon />
+            </span>
+            Instagram
+          </button>
           <button type="button" className="share-button__item" onClick={handleCopy}>
             <span className="share-channel share-channel--link">
               <LinkIcon />
@@ -108,10 +119,9 @@ export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = 
               More apps
             </button>
           )}
-          <p className="share-button__note">
-            Instagram doesn't support sharing links from the web — use "More apps" on your phone to send it to your
-            Story or DMs, or paste the copied link into your bio or caption.
-          </p>
+          {instaCopied && (
+            <p className="share-button__note">Link copied. Paste it into an Instagram DM, your Story's link sticker or your bio.</p>
+          )}
         </div>
       )}
     </div>

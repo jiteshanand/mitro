@@ -4,6 +4,7 @@ import type { QuestionSummaryDTO } from "@predictor/shared";
 import { photoFallback, questionPhotoUrl } from "../../lib/apiBase.js";
 import { colorForCategory, iconForCategory } from "../../lib/categoryColors.js";
 import { closesInLabel } from "../../lib/time.js";
+import { voteBadge } from "../../lib/voteMode.js";
 import { AvatarStack } from "../feed/AvatarStack.js";
 import { FlashCountdown } from "../feed/FlashRooms.js";
 
@@ -28,6 +29,12 @@ interface QuestionHeaderProps {
 /** Category and timing, who's called it, the title and summary, with a small photo. */
 export function QuestionHeader({ question: q, description, edited, actions }: QuestionHeaderProps) {
   const status = STATUS_LABELS[q.status];
+  const badge = voteBadge(q);
+  const badgeTitle = q.votesRevealed
+    ? "Voting has closed, so everyone's calls are now shown"
+    : q.revealVotesAtClose
+      ? "Members see the crowd split, and who picked what is revealed when voting closes"
+      : "Members see the crowd split, but never who picked which side";
   return (
     <header className="card qhead" style={{ "--c": colorForCategory(q.category) } as CSSProperties}>
       <div className="qhead__meta">
@@ -55,11 +62,11 @@ export function QuestionHeader({ question: q, description, edited, actions }: Qu
               <span>🔒 {q.groupName}</span>
             </>
           )}
-          {q.hiddenVotes && (
+          {badge && (
             <>
               <span aria-hidden="true">·</span>
-              <span className="hidden-votes" title="Members see the crowd split, but not who picked which side">
-                Hidden votes
+              <span className={q.votesRevealed ? "votes-revealed" : "hidden-votes"} title={badgeTitle}>
+                {badge}
               </span>
             </>
           )}

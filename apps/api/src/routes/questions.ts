@@ -15,9 +15,12 @@ import {
   type PublicUser,
   type MyVote,
   type QuestionActivityDTO,
+  type CircleCallDTO,
   crowdShareFor,
   outcomeLabel,
   HIDDEN_SPLIT_MIN_VOTES,
+  votesHiddenNow,
+  type VoteVisibility,
 } from "@predictor/shared";
 import { prisma } from "../lib/prisma.js";
 import { computeAggregate, getCachedAggregate, maybeRecordSnapshot, visibleAggregate, weighTally } from "../lib/aggregate.js";
@@ -87,12 +90,19 @@ type QuestionWithAuthor = {
   leagueId: string | null;
   matchFixture: string | null;
   hiddenVotes: boolean;
+  revealVotesAtClose: boolean;
   imageStatus: "PENDING" | "READY" | "FAILED" | "REMOVED";
   imageVersion: number;
   author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null };
   group: { name: string; inviteCode: string } | null;
   league: QuestionLeagueDTO | null;
 };
+
+/** The hidden-votes fields of a question DTO, with `hiddenVotes` meaning "hidden right now". */
+export function voteVisibilityFields(q: VoteVisibility) {
+  const hidden = votesHiddenNow(q);
+  return { hiddenVotes: hidden, revealVotesAtClose: q.revealVotesAtClose, votesRevealed: q.hiddenVotes && !hidden };
+}
 
 // referralCode intentionally omitted — see comments.ts' authorToPublic.
 function authorToPublic(author: QuestionWithAuthor["author"]): PublicUser {
@@ -111,8 +121,9 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     getCachedQualityRating(question.id),
     prisma.comment.count({ where: { questionId: question.id, deletedAt: null } }),
   ]);
-  const aggregate = visibleAggregate(rawAggregate, question.hiddenVotes);
-  const snapshotFloor = question.hiddenVotes ? { totalVotes: { gte: HIDDEN_SPLIT_MIN_VOTES } } : {};
+  const hidden = votesHiddenNow(question);
+  const aggregate = visibleAggregate(rawAggregate, hidden);
+  const snapshotFloor = hidden ? { totalVotes: { gte: HIDDEN_SPLIT_MIN_VOTES } } : {};
 
   let myVote: QuestionDetailDTO["myVote"] = null;
   let myRating: number | null = null;
@@ -127,7 +138,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     });
     const totalCount = byDirection.reduce((sum, row) => sum + row._count._all, 0);
     const correctCount = byDirection.find((row) => row.direction === question.resolution)?._count._all ?? 0;
-    if (!question.hiddenVotes || totalCount >= HIDDEN_SPLIT_MIN_VOTES) outcome = { correctCount, totalCount };
+    if (!hidden || totalCount >= HIDDEN_SPLIT_MIN_VOTES) outcome = { correctCount, totalCount };
   }
   const latestScore =
     outcome && authUserId
@@ -165,7 +176,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     if (vote) {
       myVote = { direction: vote.direction, confidence: vote.confidence, hotTake: vote.hotTake };
       // The crowd at your vote time may have been one or two people — it would name their side.
-      myCrowdPct = question.hiddenVotes ? null : vote.crowdPctAtVote;
+      myCrowdPct = hidden ? null : vote.crowdPctAtVote;
     }
     if (rating) myRating = rating.rating;
     isFollowing = Boolean(follow);
@@ -209,7 +220,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     flashMinutes: question.flashMinutes,
     league: leagueToQuestionDto(question.league),
     matchFixture: question.matchFixture,
-    hiddenVotes: question.hiddenVotes,
+    ...voteVisibilityFields(question),
     ...(await loadSocial([question.id], authUserId)).get(question.id)!,
   };
 }
@@ -373,7 +384,7 @@ export async function listQuestionSummaries(
         createdAt: q.createdAt.toISOString(),
         updatedAt: q.updatedAt.toISOString(),
         author: authorToPublic(q.author),
-        aggregate: visibleAggregate(aggregate, q.hiddenVotes),
+        aggregate: visibleAggregate(aggregate, votesHiddenNow(q)),
         quality,
         commentCount: commentCountByQuestion.get(q.id) ?? 0,
         myVote: myVoteByQuestion.get(q.id) ?? null,
@@ -388,7 +399,7 @@ export async function listQuestionSummaries(
         flashMinutes: q.flashMinutes,
         league: leagueToQuestionDto(q.league),
         matchFixture: q.matchFixture,
-        hiddenVotes: q.hiddenVotes,
+        ...voteVisibilityFields(q),
         ...social.get(q.id)!,
       };
     }),
@@ -477,7 +488,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
           createdAt: q.createdAt.toISOString(),
           updatedAt: q.updatedAt.toISOString(),
           author: authorToPublic(q.author),
-          aggregate: visibleAggregate(aggregate, q.hiddenVotes),
+          aggregate: visibleAggregate(aggregate, votesHiddenNow(q)),
           quality,
           commentCount,
           myVote: null,
@@ -496,7 +507,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
           flashMinutes: q.flashMinutes,
           league: leagueToQuestionDto(q.league),
           matchFixture: q.matchFixture,
-          hiddenVotes: q.hiddenVotes,
+          ...voteVisibilityFields(q),
           ...social.get(q.id)!,
         };
       }),
@@ -545,7 +556,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
     const question = await prisma.question.findUnique({
       where: { id },
-      select: { id: true, groupId: true, status: true, authorId: true, hiddenVotes: true },
+      select: { id: true, groupId: true, status: true, authorId: true, hiddenVotes: true, revealVotesAtClose: true, closesAt: true },
     });
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
@@ -559,7 +570,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       where: {
         questionId: id,
         ...(windowMs ? { timestamp: { gte: new Date(Date.now() - windowMs) } } : {}),
-        ...(question.hiddenVotes ? { totalVotes: { gte: HIDDEN_SPLIT_MIN_VOTES } } : {}),
+        ...(votesHiddenNow(question) ? { totalVotes: { gte: HIDDEN_SPLIT_MIN_VOTES } } : {}),
       },
       orderBy: { timestamp: "asc" },
       take: 1000,
@@ -619,6 +630,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         leagueId: body.leagueId ?? null,
         matchFixture: body.matchFixture || null,
         hiddenVotes: Boolean(body.groupId && body.hiddenVotes),
+        revealVotesAtClose: Boolean(body.groupId && body.hiddenVotes && body.revealVotesAtClose),
         authorId,
         groupId: body.groupId,
         type: body.type,
@@ -925,7 +937,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
     const rawAggregate = await computeAggregate(id);
     const snapshot = await maybeRecordSnapshot(id, rawAggregate);
-    const aggregate = visibleAggregate(rawAggregate, question.hiddenVotes);
+    const aggregate = visibleAggregate(rawAggregate, votesHiddenNow(question));
 
     emitQuestionUpdate(app.io, {
       questionId: id,
@@ -1050,11 +1062,52 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
   // Public timeline for the Activity tab. Individual votes stay anonymous —
   // only a hot take (which already shows its author's side) carries a name.
+  // Who called what on a circle question — members only, once voting is over,
+  // and never for "keep secret forever" questions.
+  app.get("/questions/:id/calls", async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const question = await prisma.question.findUnique({
+      where: { id },
+      select: { id: true, groupId: true, status: true, authorId: true, hiddenVotes: true, revealVotesAtClose: true, closesAt: true, resolution: true },
+    });
+    const viewerId = await optionalViewerId(request);
+    if (!question || !question.groupId || !viewerId || !(await canAccessQuestion(question, viewerId))) {
+      return reply.code(404).send({ error: "Question not found" });
+    }
+    const votingOver = !(question.status === "OPEN" || question.status === "PENDING") || question.closesAt.getTime() <= Date.now();
+    if (!votingOver || votesHiddenNow(question)) return { calls: [] satisfies CircleCallDTO[] };
+
+    const votes = await prisma.vote.findMany({
+      where: { questionId: id },
+      select: { userId: true, direction: true, confidence: true, user: { select: { displayName: true } } },
+      orderBy: [{ confidence: "desc" }, { createdAt: "asc" }],
+    });
+    const calls: CircleCallDTO[] = votes.map((v) => ({
+      userId: v.userId,
+      displayName: v.user.displayName,
+      direction: v.direction,
+      confidence: v.confidence,
+      correct: question.status === "RESOLVED" && question.resolution ? v.direction === question.resolution : null,
+    }));
+    return { calls };
+  });
+
   app.get("/questions/:id/activity", async (request, reply) => {
     const { id } = request.params as { id: string };
     const question = await prisma.question.findUnique({
       where: { id },
-      select: { id: true, groupId: true, status: true, authorId: true, type: true, optionA: true, optionB: true, hiddenVotes: true },
+      select: {
+        id: true,
+        groupId: true,
+        status: true,
+        authorId: true,
+        type: true,
+        optionA: true,
+        optionB: true,
+        hiddenVotes: true,
+        revealVotesAtClose: true,
+        closesAt: true,
+      },
     });
     if (!question) return reply.code(404).send({ error: "Question not found" });
     const viewerId = await optionalViewerId(request);
@@ -1085,7 +1138,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     const takeSide = new Map(
       (
         await prisma.vote.findMany({
-          where: { questionId: id, userId: { in: question.hiddenVotes ? [] : takes.map((t) => t.userId) } },
+          where: { questionId: id, userId: { in: votesHiddenNow(question) ? [] : takes.map((t) => t.userId) } },
           select: { userId: true, direction: true },
         })
       ).map((v) => [v.userId, v.direction]),
@@ -1119,7 +1172,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       ...votes.map((v) => {
         const earlier = (priorByVoter.get(v.userId) ?? []).find((p) => p.version === v.version - 1);
         const isFirst = v.type === "CREATED" || !earlier;
-        const text = question.hiddenVotes
+        const text = votesHiddenNow(question)
           ? isFirst
             ? "Someone made a call"
             : "Someone changed their call"

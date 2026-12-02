@@ -51,6 +51,8 @@ import type {
   SuspiciousSignupDTO,
   ReactionKey,
   QuestionActivityDTO,
+  CircleCallDTO,
+  CircleChallengeDTO,
   PointsLeaderboardEntryDTO,
   SiteSettingsDTO,
   UpdateSiteSettingsInput,
@@ -142,6 +144,8 @@ function withSocialDefaults<T extends QuestionSummaryDTO>(q: T): T {
     league: q.league ?? null,
     matchFixture: q.matchFixture ?? null,
     hiddenVotes: q.hiddenVotes ?? false,
+    revealVotesAtClose: q.revealVotesAtClose ?? false,
+    votesRevealed: q.votesRevealed ?? false,
   };
 }
 
@@ -197,6 +201,7 @@ export const api = {
     request<AggregateSnapshotDTO[]>(`/questions/${id}/history?range=${range}`),
   getQuestionEvents: (id: string) => request<QuestionEventDTO[]>(`/questions/${id}/events`),
   getQuestionActivity: (id: string) => request<QuestionActivityDTO[]>(`/questions/${id}/activity`),
+  getCircleCalls: (id: string) => request<{ calls: CircleCallDTO[] }>(`/questions/${id}/calls`).then((r) => r.calls),
   getMyPredictions: () => request<PredictionHistoryEntryDTO[]>("/users/me/predictions"),
   getVoteHistory: (id: string) => request<VoteEventDTO[]>(`/questions/${id}/vote-history`),
   createQuestion: (input: CreateQuestionInput & { groupId?: string }) =>
@@ -322,8 +327,13 @@ export const api = {
     request<GroupSummaryDTO>("/groups", { method: "POST", body: JSON.stringify(input) }),
   getMyGroups: () => request<GroupSummaryDTO[]>("/groups/mine").then((list) => list.map(withGroupDefaults)),
   getGroup: (id: string) => request<GroupDetailDTO>(`/groups/${id}`).then(withMemberStats),
-  previewInvite: (code: string, questionId?: string | null) =>
-    request<GroupPreviewDTO>(`/groups/join/${code}${questionId ? `?q=${encodeURIComponent(questionId)}` : ""}`),
+  previewInvite: (code: string, questionId?: string | null, ref?: string | null) => {
+    const params = new URLSearchParams();
+    if (questionId) params.set("q", questionId);
+    if (ref) params.set("ref", ref);
+    const query = params.toString();
+    return request<GroupPreviewDTO>(`/groups/join/${code}${query ? `?${query}` : ""}`);
+  },
   joinGroup: (code: string) => request<GroupSummaryDTO>(`/groups/join/${code}`, { method: "POST" }),
   leaveGroup: (id: string) => request<{ left: boolean }>(`/groups/${id}/members/me`, { method: "DELETE" }),
   removeGroupMember: (id: string, userId: string) =>
@@ -347,5 +357,7 @@ export const api = {
     request<(CreatorLeaderboardEntryDTO | AccuracyLeaderboardEntryDTO | ForecasterLeaderboardEntryDTO)[]>(
       `/groups/${id}/leaderboard?type=${type}`,
     ),
-  getCircleStandings: (id: string) => request<StandingDTO[]>(`/groups/${id}/leaderboard?type=points`),
+  getCircleStandings: (id: string, slice: "all" | "flash" = "all") =>
+    request<StandingDTO[]>(`/groups/${id}/leaderboard?type=points${slice === "flash" ? "&flash=1" : ""}`),
+  getCircleChallenge: (id: string) => request<CircleChallengeDTO>(`/groups/${id}/challenge`),
 };

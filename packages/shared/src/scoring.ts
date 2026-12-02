@@ -76,3 +76,16 @@ export function resolvedPoints({
 export function crowdShareFor(direction: "YES" | "NO", yesWeightedPct: number): number {
   return direction === "YES" ? yesWeightedPct : 100 - yesWeightedPct;
 }
+
+const IST_OFFSET_MS = 330 * 60_000;
+const WEEK_MS = 7 * 86_400_000;
+
+/** Monday 00:00 IST of the week containing `now`; circle weekly challenges run Monday to Sunday, IST. */
+export function istWeekStart(now: Date | number = Date.now()): Date {
+  const ist = new Date(new Date(now).getTime() + IST_OFFSET_MS);
+  const daysSinceMonday = (ist.getUTCDay() + 6) % 7;
+  const mondayIst = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - daysSinceMonday);
+  return new Date(mondayIst - IST_OFFSET_MS);
+}
+
+export const addWeeks = (d: Date, weeks: number) => new Date(d.getTime() + weeks * WEEK_MS);

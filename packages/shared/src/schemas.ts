@@ -143,6 +143,7 @@ export const createQuestionSchema = questionFieldsSchema
       .refine((m) => (FLASH_ROOM_MINUTES as readonly number[]).includes(m), "Flash rooms last 1 or 3 hours")
       .optional(),
     hiddenVotes: z.boolean().optional(),
+    revealVotesAtClose: z.boolean().optional(),
   })
   .superRefine(closesAtMustBeFuture)
   .superRefine(optionsMatchType);

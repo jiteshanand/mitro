@@ -36,7 +36,7 @@ export function SpotlightCard({ question: q, loggedIn, onVote, onPatch }: Spotli
 
       <div className="spot__top">
         <div className="spot__kicker">
-          <span className="spot__badge">Most predicted</span>
+          <span className="spot__badge">Most predicted this week</span>
           <span aria-hidden="true">·</span>
           <span>{q.category}</span>
           <span aria-hidden="true">·</span>
@@ -65,7 +65,7 @@ export function SpotlightCard({ question: q, loggedIn, onVote, onPatch }: Spotli
                   onClick={() => choose(d)}
                 >
                   <span className="sopt__label">
-                    {on && <span aria-hidden="true">✓</span>}
+                    {on ? <span aria-hidden="true">✓</span> : <i className="fopt__dot" aria-hidden="true" />}
                     {outcomeLabel(q, d)}
                   </span>
                   <span className="num">{d === "YES" ? yes : 100 - yes}%</span>

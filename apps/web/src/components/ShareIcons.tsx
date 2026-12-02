@@ -36,6 +36,16 @@ export function LinkedInIcon({ size = 14 }: IconProps) {
   );
 }
 
+export function InstagramIcon({ size = 14 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+      <rect x="3" y="3" width="18" height="18" rx="5" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function LinkIcon({ size = 14 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
@@ -58,6 +68,27 @@ export function MoreIcon({ size = 14 }: IconProps) {
 /** WhatsApp has no separate URL parameter, so the link rides at the end of the message. */
 export function whatsappShareUrl(url: string, text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`;
+}
+
+/**
+ * Instagram has no web share link. On a phone the system share sheet lists Instagram DMs and
+ * Stories; elsewhere the link is copied and Instagram's inbox opened to paste it into.
+ * Returns "copied" when the viewer has to paste it themselves.
+ */
+export async function shareToInstagram(url: string, text: string): Promise<"shared" | "copied"> {
+  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  if (coarse && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ text, url });
+      return "shared";
+    } catch {
+      // Cancelled: fall through to copying, so the link is still at hand.
+    }
+  } else {
+    window.open("https://www.instagram.com/direct/inbox/", "_blank", "noopener,noreferrer");
+  }
+  await navigator.clipboard.writeText(url).catch(() => {});
+  return "copied";
 }
 
 /** Per-channel share intents. `text` is the message body. WhatsApp's link preview already

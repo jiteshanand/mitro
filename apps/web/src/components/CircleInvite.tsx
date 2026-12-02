@@ -1,0 +1,124 @@
+import { useEffect, useState } from "react";
+import type { GroupSummaryDTO } from "@predictor/shared";
+import { getGroupShareUrl, getShareCardImageUrl, warmShareCard } from "../lib/apiBase.js";
+import { useAuth } from "../lib/AuthContext.js";
+import { InstagramIcon, LinkedInIcon, LinkIcon, MoreIcon, WhatsAppIcon, XIcon, shareLinks, shareToInstagram } from "./ShareIcons.js";
+
+type InviteGroup = Pick<GroupSummaryDTO, "name" | "inviteCode">;
+
+export function circleInviteUrl(inviteCode: string, ref?: string | null): string {
+  return `${window.location.origin}/groups/join/${inviteCode}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
+}
+
+/** The invite card, WhatsApp up front, then X, Instagram, LinkedIn, copy and the phone's share sheet. */
+export function CircleInvitePanel({ group }: { group: InviteGroup }) {
+  const { user } = useAuth();
+  const [copied, setCopied] = useState<"link" | "instagram" | null>(null);
+  const [cardFailed, setCardFailed] = useState(false);
+  const ref = user?.referralCode;
+  const url = circleInviteUrl(group.inviteCode, ref);
+  const shareUrl = getGroupShareUrl(group.inviteCode, ref);
+  const card = getShareCardImageUrl(shareUrl);
+  const text = `Join "${group.name}" on Mitro. Make your calls and let's see who really knows 👇`;
+  const links = shareLinks(url, `Join "${group.name}" on Mitro. Make your calls and let's see who really knows.`, text);
+
+  useEffect(() => warmShareCard(shareUrl), [shareUrl]);
+
+  const flashCopied = (what: "link" | "instagram") => {
+    setCopied(what);
+    setTimeout(() => setCopied(null), what === "instagram" ? 5000 : 2000);
+  };
+  const copy = async () => {
+    await navigator.clipboard.writeText(url);
+    flashCopied("link");
+  };
+  const instagram = async () => {
+    if ((await shareToInstagram(url, text)) === "copied") flashCopied("instagram");
+  };
+  const nativeShare = () => navigator.share?.({ title: `Join ${group.name} on Mitro`, text, url }).catch(() => {});
+
+  return (
+    <div className="cinv">
+      {card && !cardFailed && (
+        <img className="cinv__card" src={card} alt={`Invite card for ${group.name}`} width={1200} height={630} onError={() => setCardFailed(true)} />
+      )}
+      <a className="btn btn--whatsapp cinv__wa" href={links.whatsapp} target="_blank" rel="noopener noreferrer">
+        <WhatsAppIcon size={18} /> Invite on WhatsApp
+      </a>
+      <div className="cinv__channels" role="group" aria-label="More ways to invite">
+        <a href={links.x} target="_blank" rel="noopener noreferrer">
+          <span className="share-channel share-channel--x">
+            <XIcon />
+          </span>
+          X
+        </a>
+        <button type="button" onClick={instagram}>
+          <span className="share-channel share-channel--instagram">
+            <InstagramIcon />
+          </span>
+          Instagram
+        </button>
+        <a href={links.linkedin} target="_blank" rel="noopener noreferrer">
+          <span className="share-channel share-channel--linkedin">
+            <LinkedInIcon />
+          </span>
+          LinkedIn
+        </a>
+        <button type="button" onClick={copy}>
+          <span className="share-channel share-channel--link">
+            <LinkIcon />
+          </span>
+          {copied === "link" ? "Copied" : "Copy link"}
+        </button>
+        {typeof navigator.share === "function" && (
+          <button type="button" onClick={nativeShare}>
+            <span className="share-channel share-channel--link">
+              <MoreIcon />
+            </span>
+            More
+          </button>
+        )}
+      </div>
+      {copied === "instagram" && (
+        <p className="cinv__note">Link copied. Paste it into an Instagram DM, your Story's link sticker or your bio.</p>
+      )}
+    </div>
+  );
+}
+
+/** The invite as a sheet: right after a circle is created (`justCreated`), or from an Invite button. */
+export function CircleInviteSheet({
+  group,
+  onClose,
+  justCreated = true,
+}: {
+  group: InviteGroup;
+  onClose: () => void;
+  justCreated?: boolean;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="csheet" role="presentation" onClick={onClose}>
+      <div className="csheet__panel card" role="dialog" aria-modal="true" aria-labelledby="csheet-title" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="csheet__close" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+        <h2 id="csheet-title">{justCreated ? `${group.name} is ready` : `Invite people to ${group.name}`}</h2>
+        <p>
+          {justCreated
+            ? "A circle is only as fun as its people. Send the invite to your group chat and the card shows up right in it."
+            : "Send the link wherever your people are. Anyone with it can join and start calling."}
+        </p>
+        <CircleInvitePanel group={group} />
+        <button type="button" className="csheet__skip" onClick={onClose}>
+          {justCreated ? "I'll invite people later" : "Done"}
+        </button>
+      </div>
+    </div>
+  );
+}

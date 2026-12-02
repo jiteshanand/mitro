@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   initialsOf,
   type CastVoteInput,
+  type CircleChallengeDTO,
   type GroupDetailDTO,
   type GroupSummaryDTO,
   type QuestionSummaryDTO,
@@ -10,14 +11,23 @@ import {
   type StandingDTO,
 } from "@predictor/shared";
 import { api } from "../lib/api.js";
-import { resolveApiBase, warmShareCard } from "../lib/apiBase.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { CIRCLE_STARTERS, starterHref } from "../lib/circleStarters.js";
 import { FeedCard } from "../components/feed/FeedCard.js";
 import { AvatarStack } from "../components/feed/AvatarStack.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";
+import { CircleInvitePanel, CircleInviteSheet } from "../components/CircleInvite.js";
+import { CircleChallenge } from "../components/CircleChallenge.js";
+import { FlashRooms, isLiveFlashRoom } from "../components/feed/FlashRooms.js";
 
 type Tab = "questions" | "standings" | "members" | "disputes";
+type Board = "week" | "all" | "flash";
+
+const BOARDS: { id: Board; label: string; note: string }[] = [
+  { id: "week", label: "This week", note: "Mitro points from questions resolved this week (Monday to Sunday, IST)" },
+  { id: "all", label: "All time", note: "Mitro points from all of this circle's resolved questions" },
+  { id: "flash", label: "Flash rounds", note: "Mitro points from this circle's resolved flash rooms only" },
+];
 
 const pts = (n: number) => `${n > 0 ? "+" : ""}${n} pts`;
 
@@ -25,10 +35,16 @@ export function GroupDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showInvite = searchParams.get("invite") === "1";
+  const closeInvite = useCallback(() => setSearchParams({}, { replace: true }), [setSearchParams]);
   const [group, setGroup] = useState<GroupDetailDTO | null>(null);
   const [circles, setCircles] = useState<GroupSummaryDTO[]>([]);
   const [questions, setQuestions] = useState<QuestionSummaryDTO[] | null>(null);
   const [standings, setStandings] = useState<StandingDTO[] | null>(null);
+  const [flashStandings, setFlashStandings] = useState<StandingDTO[] | null>(null);
+  const [challenge, setChallenge] = useState<CircleChallengeDTO | null>(null);
+  const [board, setBoard] = useState<Board>("week");
   const [tab, setTab] = useState<Tab>("questions");
   const [error, setError] = useState<string | null>(null);
 
@@ -40,12 +56,16 @@ export function GroupDetailPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load this circle"));
     api.getGroupQuestions(id).then(setQuestions).catch(() => setQuestions([]));
     api.getCircleStandings(id).then(setStandings).catch(() => setStandings([]));
+    api.getCircleChallenge(id).then(setChallenge).catch(() => setChallenge(null));
   }, [id]);
 
   useEffect(() => {
     setGroup(null);
     setQuestions(null);
     setStandings(null);
+    setFlashStandings(null);
+    setChallenge(null);
+    setBoard("week");
     setError(null);
     setTab("questions");
     load();
@@ -81,9 +101,22 @@ export function GroupDetailPage() {
   }
   if (!group) return <p className="muted-text">Loading…</p>;
 
-  const open = (questions ?? []).filter((q) => q.status === "OPEN");
+  const liveFlash = (questions ?? []).filter((q) => isLiveFlashRoom(q));
+  const open = (questions ?? []).filter((q) => q.status === "OPEN" && !liveFlash.includes(q));
   const past = (questions ?? []).filter((q) => q.status !== "OPEN");
-  const leader = standings?.[0];
+  const weekLeader = challenge?.standings[0];
+  const leader = weekLeader && weekLeader.points > 0 ? weekLeader : standings?.[0];
+  const leadsThisWeek = leader === weekLeader;
+  const boardRows = board === "week" ? (challenge?.standings ?? null) : board === "flash" ? flashStandings : standings;
+
+  const pickBoard = (b: Board) => {
+    setBoard(b);
+    if (b === "flash" && flashStandings === null) api.getCircleStandings(group.id, "flash").then(setFlashStandings).catch(() => setFlashStandings([]));
+  };
+  const seeWeekTable = () => {
+    pickBoard("week");
+    setTab("standings");
+  };
 
   return (
     <div className="circle">
@@ -114,7 +147,11 @@ export function GroupDetailPage() {
                 {leader && leader.points > 0 && (
                   <>
                     {" "}
-                    · <span className="chead__leader">{leader.userId === user?.id ? "You lead" : `${leader.displayName} leads`} with {pts(leader.points)}</span>
+                    ·{" "}
+                    <span className="chead__leader">
+                      👑 {leader.userId === user?.id ? "You lead" : `${leader.displayName} leads`}
+                      {leadsThisWeek ? " this week" : ""} with {pts(leader.points)}
+                    </span>
                   </>
                 )}
               </p>
@@ -122,6 +159,12 @@ export function GroupDetailPage() {
           </div>
           <div className="chead__actions">
             <AvatarStack initials={group.members.map((m) => initialsOf(m.displayName))} total={group.memberCount} members />
+            <button type="button" className="btn btn--ghost" onClick={() => setSearchParams({ invite: "1" }, { replace: true })}>
+              Invite
+            </button>
+            <Link className="btn btn--ghost" to={`/new?groupId=${group.id}&flash=1`} title="A 1–3 hour call for something happening right now">
+              ⚡ Flash round
+            </Link>
             <Link className="btn" to={`/new?groupId=${group.id}`}>
               + Ask in this circle
             </Link>
@@ -156,7 +199,7 @@ export function GroupDetailPage() {
                 <Link key={s.label} to={starterHref(group.id, s)} className="cstart__idea">
                   <span className="cstart__label">
                     {s.label}
-                    {s.hidden && <span className="hidden-votes">Hidden</span>}
+                    {s.votes !== "open" && <span className="hidden-votes">{s.votes === "never" ? "Secret" : "Hidden till close"}</span>}
                   </span>
                   <strong>“{s.title}”</strong>
                   <small>{s.hint}</small>
@@ -166,12 +209,23 @@ export function GroupDetailPage() {
           </section>
         ) : (
           <div className="circle__questions">
+            {challenge && <CircleChallenge challenge={challenge} meId={user?.id} onSeeAll={seeWeekTable} />}
+            {liveFlash.length > 0 && (
+              <FlashRooms
+                questions={liveFlash}
+                loggedIn={Boolean(user)}
+                onVote={vote}
+                heading={`Live in ${group.name}`}
+                sub="Quick calls that close within hours"
+                newHref={`/new?groupId=${group.id}&flash=1`}
+              />
+            )}
             <div className="cquick">
               <span>Quick starts:</span>
               {CIRCLE_STARTERS.slice(0, 4).map((s) => (
                 <Link key={s.label} to={starterHref(group.id, s)} title={s.title}>
                   {s.label}
-                  {s.hidden && <span className="hidden-votes" aria-label="hidden votes" />}
+                  {s.votes !== "open" && <span className="hidden-votes" aria-label="hidden votes" />}
                 </Link>
               ))}
             </div>
@@ -199,15 +253,33 @@ export function GroupDetailPage() {
         <section className="card cstand">
           <div className="cstand__head">
             <h2>{group.name} standings</h2>
-            <span>Mitro points from this circle's resolved questions</span>
+            <span>{BOARDS.find((b) => b.id === board)!.note}</span>
           </div>
-          {standings === null ? (
+          <div className="cstand__boards" role="tablist" aria-label="Standings period">
+            {BOARDS.map((b) => (
+              <button key={b.id} type="button" role="tab" aria-selected={board === b.id} className={board === b.id ? "is-active" : ""} onClick={() => pickBoard(b.id)}>
+                {b.label}
+              </button>
+            ))}
+          </div>
+          {board === "week" && challenge?.lastWeek.champion && (
+            <p className="cstand__champ">
+              👑 Last week's champion: <strong>{challenge.lastWeek.champion.displayName}</strong> with {pts(challenge.lastWeek.champion.points)}
+            </p>
+          )}
+          {boardRows === null ? (
             <p className="muted-text">Loading…</p>
-          ) : standings.length === 0 ? (
-            <p className="lstand__empty">No one's ranked yet. Standings fill in once a circle question is resolved.</p>
+          ) : boardRows.length === 0 ? (
+            <p className="lstand__empty">
+              {board === "week"
+                ? "No one's scored this week yet. The table fills in as circle questions resolve."
+                : board === "flash"
+                  ? "No flash rounds have resolved yet. Start one with ⚡ Flash round."
+                  : "No one's ranked yet. Standings fill in once a circle question is resolved."}
+            </p>
           ) : (
             <ol className="cstand__list">
-              {standings.map((s) => (
+              {boardRows.map((s) => (
                 <li key={s.userId} className={s.userId === user?.id ? "is-me" : ""}>
                   <span className="cstand__rank num">#{s.rank}</span>
                   <span className="cstand__avatar" aria-hidden="true">
@@ -228,6 +300,8 @@ export function GroupDetailPage() {
         </section>
       )}
 
+      {showInvite && <CircleInviteSheet group={group} onClose={closeInvite} />}
+
       {tab === "members" && <MembersTab group={group} onChanged={load} onGone={() => navigate("/groups")} />}
 
       {tab === "disputes" && group.isOwner && (
@@ -243,19 +317,13 @@ export function GroupDetailPage() {
 }
 
 function MembersTab({ group, onChanged, onGone }: { group: GroupDetailDTO; onChanged: () => void; onGone: () => void }) {
-  const [copied, setCopied] = useState<"code" | "link" | null>(null);
+  const [copied, setCopied] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const inviteUrl = `${window.location.origin}/groups/join/${group.inviteCode}`;
-  useEffect(() => warmShareCard(`${resolveApiBase()}/share/groups/${group.inviteCode}`), [group.inviteCode]);
-  const whatsapp = `https://wa.me/?text=${encodeURIComponent(
-    `Join my "${group.name}" prediction circle on Mitro so we can keep receipts:\n${inviteUrl}`,
-  )}`;
-
-  const copy = async (what: "code" | "link") => {
-    await navigator.clipboard.writeText(what === "code" ? group.inviteCode : inviteUrl);
-    setCopied(what);
-    setTimeout(() => setCopied(null), 2000);
+  const copyCode = async () => {
+    await navigator.clipboard.writeText(group.inviteCode);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const run = async (action: () => Promise<unknown>, after: () => void) => {
@@ -332,13 +400,14 @@ function MembersTab({ group, onChanged, onGone }: { group: GroupDetailDTO; onCha
       <section className="card cinvite">
         <h2 className="cmembers__title">Invite friends to {group.name}</h2>
         <p>Anyone with this link or code can join, ask questions without public review, and compete on your standings.</p>
+        <CircleInvitePanel group={group} />
         <div className="cinvite__code">
           <span>
             Code: <strong className="num">{group.inviteCode}</strong>
           </span>
           <span>
-            <button type="button" className="btn btn--ghost" onClick={() => copy("code")}>
-              {copied === "code" ? "Copied" : "Copy code"}
+            <button type="button" className="btn btn--ghost" onClick={copyCode}>
+              {copied ? "Copied" : "Copy code"}
             </button>
             {group.isOwner && (
               <button type="button" className="btn btn--ghost" onClick={regenerate} title="Make a new link and code">
@@ -346,15 +415,6 @@ function MembersTab({ group, onChanged, onGone }: { group: GroupDetailDTO; onCha
               </button>
             )}
           </span>
-        </div>
-        <input className="cinvite__link num" readOnly value={inviteUrl} onFocus={(e) => e.target.select()} aria-label="Invite link" />
-        <div className="cinvite__actions">
-          <button type="button" className="btn" onClick={() => copy("link")}>
-            {copied === "link" ? "✓ Link copied" : "Copy invite link"}
-          </button>
-          <a className="btn btn--whatsapp" href={whatsapp} target="_blank" rel="noopener noreferrer">
-            Share on WhatsApp
-          </a>
         </div>
       </section>
     </div>

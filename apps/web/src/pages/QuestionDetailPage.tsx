@@ -28,6 +28,7 @@ import { CrowdCard } from "../components/question/CrowdCard.js";
 import { ForecastForm, ForecastGuest, ForecastResult } from "../components/question/ForecastRail.js";
 import { TakesPanel } from "../components/question/TakesPanel.js";
 import { ActivityPanel } from "../components/question/ActivityPanel.js";
+import { CircleCalls } from "../components/question/CircleCalls.js";
 
 const EDITABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
 const WITHDRAWABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
@@ -588,6 +589,8 @@ export function QuestionDetailPage() {
             {socialActions}
           </div>
 
+          <CircleCalls question={question} />
+
           <div className="card qfacts">
             <h3>Question details</h3>
             <dl>
@@ -615,10 +618,14 @@ export function QuestionDetailPage() {
                   <dd>🔒 {question.groupName}</dd>
                 </div>
               )}
-              {question.hiddenVotes && (
+              {question.groupId && (question.hiddenVotes || question.votesRevealed) && (
                 <div>
                   <dt>Votes</dt>
-                  <dd>Hidden: split shows after {HIDDEN_SPLIT_MIN_VOTES} calls</dd>
+                  <dd>
+                    {question.votesRevealed
+                      ? "Revealed at close"
+                      : `${question.revealVotesAtClose ? "Hidden until close" : "Secret"}: split shows after ${HIDDEN_SPLIT_MIN_VOTES} calls`}
+                  </dd>
                 </div>
               )}
               <div>

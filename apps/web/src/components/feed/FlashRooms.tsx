@@ -1,7 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { outcomeLabel, type CastVoteInput, type QuestionSummaryDTO, type VoteDirection } from "@predictor/shared";
+import {
+  outcomeLabel,
+  type CastVoteInput,
+  type QuestionSummaryDTO,
+  type QuestionUpdateEvent,
+  type VoteDirection,
+} from "@predictor/shared";
+import { getAccessToken } from "../../lib/api.js";
+import { getSocket } from "../../lib/socket.js";
 import { VoteTray } from "./VoteTray.js";
+
+const URGENT_MS = 30 * 60_000;
+const BUMP_MS = 900;
 
 /** The current time, re-read every second while mounted. */
 function useNow(): number {
@@ -18,6 +29,15 @@ function hms(ms: number): string {
   return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
+/** "1:54:07" for long rooms, "23:41" once under an hour. */
+function clock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
 export const isLiveFlashRoom = (q: QuestionSummaryDTO, now = Date.now()) =>
   q.flashMinutes !== null && q.status === "OPEN" && new Date(q.closesAt).getTime() > now;
 
@@ -31,33 +51,94 @@ export function FlashCountdown({ closesAt }: { closesAt: string }) {
   );
 }
 
+/**
+ * The room's split as votes land, from the question's socket room. `swing` and `newCalls`
+ * are measured from when the card mounted, so they only ever describe real movement.
+ */
+function useLiveAggregate(q: QuestionSummaryDTO) {
+  const [live, setLive] = useState<QuestionSummaryDTO["aggregate"]>(q.aggregate);
+  const [bumped, setBumped] = useState(false);
+  const start = useRef({ yes: q.aggregate.yesWeightedPct, total: q.aggregate.totalVotes });
+  const bumpTimer = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => setLive(q.aggregate), [q.aggregate]);
+
+  useEffect(() => {
+    const socket = getSocket();
+    socket.emit("question:join", q.id, getAccessToken());
+    const onUpdate = (payload: QuestionUpdateEvent) => {
+      if (payload.questionId !== q.id) return;
+      const { yesWeightedPct, totalVotes, splitHidden } = payload;
+      setLive({ yesWeightedPct, totalVotes, splitHidden });
+      setBumped(true);
+      clearTimeout(bumpTimer.current);
+      bumpTimer.current = setTimeout(() => setBumped(false), BUMP_MS);
+    };
+    socket.on("question:update", onUpdate);
+    return () => {
+      socket.emit("question:leave", q.id);
+      socket.off("question:update", onUpdate);
+      clearTimeout(bumpTimer.current);
+    };
+  }, [q.id]);
+
+  return {
+    live,
+    bumped,
+    newCalls: Math.max(0, live.totalVotes - start.current.total),
+    swing: live.splitHidden ? 0 : Math.round(live.yesWeightedPct - start.current.yes),
+  };
+}
+
 interface FlashRoomsProps {
   questions: QuestionSummaryDTO[];
   loggedIn: boolean;
   onVote: (id: string, input: CastVoteInput) => Promise<void>;
+  heading?: string;
+  sub?: string;
+  newHref?: string;
+  /** Shown when nothing is live; leave out to hide the whole strip instead. */
+  empty?: string;
+  limit?: number;
 }
 
-/** Live 1–3 hour questions with a ticking clock and an inline quick call. */
-export function FlashRooms({ questions, loggedIn, onVote }: FlashRoomsProps) {
+/** Live 1–3 hour questions as scoreboards: draining clock, moving split, one-tap call. */
+export function FlashRooms({
+  questions,
+  loggedIn,
+  onVote,
+  heading = "Live now",
+  sub,
+  newHref = "/new?flash=1",
+  empty,
+  limit,
+}: FlashRoomsProps) {
+  if (questions.length === 0 && !empty) return null;
+  const rooms = limit ? questions.slice(0, limit) : questions;
+  const inRooms = rooms.reduce((n, q) => n + q.aggregate.totalVotes, 0);
+
   return (
     <section className="flash" aria-labelledby="flash-heading">
-      <div className="home__head">
+      <div className="home__head flash__head">
         <div className="flash__title">
-          <span className="flash__live">
-            <span className="flash__dot" aria-hidden="true" /> Live flash rooms
+          <span className="flash__dot" aria-hidden="true" />
+          <h2 id="flash-heading">{heading}</h2>
+          <span className="num">
+            {sub ??
+              (rooms.length > 0
+                ? `${rooms.length} ${rooms.length === 1 ? "room" : "rooms"} · ${inRooms} ${inRooms === 1 ? "call" : "calls"} in`
+                : "")}
           </span>
-          <h2 id="flash-heading">1–3 hour live-moment calls</h2>
-          <span>Powerplays, opening days and breaking news</span>
         </div>
-        <Link to={loggedIn ? "/new?flash=1" : "/login"} className="flash__new">
+        <Link to={loggedIn ? newHref : "/login"} className="flash__new">
           + New flash room
         </Link>
       </div>
-      {questions.length === 0 ? (
-        <p className="flash__empty">No rooms live right now. Start one for the match or launch you're watching.</p>
+      {rooms.length === 0 ? (
+        <p className="flash__empty">{empty}</p>
       ) : (
         <div className="flash__grid">
-          {questions.map((q) => (
+          {rooms.map((q) => (
             <FlashRoomCard key={q.id} question={q} loggedIn={loggedIn} onVote={(input) => onVote(q.id, input)} />
           ))}
         </div>
@@ -78,12 +159,20 @@ function FlashRoomCard({
   const navigate = useNavigate();
   const location = useLocation();
   const now = useNow();
+  const { live: agg, bumped, newCalls, swing } = useLiveAggregate(q);
   const [draft, setDraft] = useState<VoteDirection | null>(null);
-  const live = new Date(q.closesAt).getTime() > now;
-  const yes = Math.round(q.aggregate.yesWeightedPct);
-  const share = (d: VoteDirection) => (q.aggregate.splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`);
+
+  const left = new Date(q.closesAt).getTime() - now;
+  const open = left > 0;
+  const urgent = open && left < URGENT_MS;
+  const windowMs = (q.flashMinutes ?? 60) * 60_000;
+  const drain = open ? Math.max(0.02, Math.min(1, left / windowMs)) : 0;
+  const hidden = Boolean(agg.splitHidden);
+  const yes = Math.round(agg.yesWeightedPct);
+  const pct = (d: VoteDirection) => (hidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`);
   const picked = draft ?? q.myVote?.direction ?? null;
   const href = `/questions/${q.id}`;
+  const tag = q.groupName ? `🔒 ${q.groupName}` : q.league?.shortName ?? q.category;
 
   const choose = (direction: VoteDirection) => {
     if (!loggedIn) return navigate("/login", { state: { from: location } });
@@ -91,12 +180,22 @@ function FlashRoomCard({
   };
 
   return (
-    <article className={`froom${q.type === "AB" ? " is-ab" : ""}${draft ? " is-voting" : ""}`}>
-      <div className="froom__meta">
-        <span className="froom__cat">{q.groupName ? `🔒 ${q.groupName}` : q.category}</span>
-        <span aria-hidden="true">·</span>
-        <span className="num">{q.aggregate.totalVotes} in room</span>
-        <FlashCountdown closesAt={q.closesAt} />
+    <article
+      className={`froom${q.type === "AB" ? " is-ab" : ""}${draft ? " is-voting" : ""}${urgent ? " is-urgent" : ""}${bumped ? " is-bumped" : ""}`}
+    >
+      <div className="froom__drain" aria-hidden="true">
+        <span style={{ width: `${drain * 100}%` }} />
+      </div>
+
+      <div className="froom__top">
+        <div className="froom__tag">
+          <span className="froom__live">{!open ? "Closed" : urgent ? "Final minutes" : "Live"}</span>
+          <span className="froom__cat">{tag}</span>
+        </div>
+        <div className="froom__clock" role="timer" aria-label={open ? `${hms(left)} left` : "Closed"}>
+          <strong className="num">{open ? clock(left) : "—"}</strong>
+          <span>{open ? "to lock" : "locked"}</span>
+        </div>
       </div>
 
       <Link to={href} className="froom__title">
@@ -104,23 +203,38 @@ function FlashRoomCard({
       </Link>
 
       <div className="froom__split">
-        <div className="froom__split-labels num">
-          <span className="is-yes">
-            {outcomeLabel(q, "YES")} {share("YES")}
-          </span>
-          <span className="is-no">
-            {outcomeLabel(q, "NO")} {share("NO")}
-          </span>
-        </div>
-        {!q.aggregate.splitHidden && (
-          <div className="froom__bar" aria-hidden="true">
-            <span className="is-yes" style={{ width: `${yes}%` }} />
-            <span className="is-no" style={{ width: `${100 - yes}%` }} />
-          </div>
+        {hidden ? (
+          <p className="froom__hidden">Votes stay hidden until the room locks. Make your call blind.</p>
+        ) : (
+          <>
+            <div className="froom__scores">
+              <span className="is-yes">
+                <strong className="num">{yes}%</strong> {outcomeLabel(q, "YES")}
+              </span>
+              <span className="is-no">
+                {outcomeLabel(q, "NO")} <strong className="num">{100 - yes}%</strong>
+              </span>
+            </div>
+            <div className="froom__bar" aria-hidden="true">
+              <span className="is-yes" style={{ width: `${yes}%` }} />
+              <span className="is-no" />
+            </div>
+          </>
         )}
+        <div className="froom__pulse num">
+          <span>
+            {agg.totalVotes} {agg.totalVotes === 1 ? "call" : "calls"} in
+            {newCalls > 0 && <b> · +{newCalls} just now</b>}
+          </span>
+          {swing !== 0 && (
+            <span className={swing > 0 ? "is-yes" : "is-no"}>
+              {swing > 0 ? "▲" : "▼"} {Math.abs(swing)}% to {outcomeLabel(q, swing > 0 ? "YES" : "NO")}
+            </span>
+          )}
+        </div>
       </div>
 
-      {live ? (
+      {open ? (
         <>
           <div className="fcard__options froom__options">
             {(["YES", "NO"] as const).map((d) => {
@@ -134,10 +248,10 @@ function FlashRoomCard({
                   onClick={() => choose(d)}
                 >
                   <span className="fopt__label">
-                    {on && <span aria-hidden="true">✓</span>}
+                    {on ? <span aria-hidden="true">✓</span> : <i className="fopt__dot" aria-hidden="true" />}
                     <span>{outcomeLabel(q, d)}</span>
                   </span>
-                  <span className="num">{share(d)}</span>
+                  <span className="num">{pct(d)}</span>
                 </button>
               );
             })}
@@ -146,7 +260,7 @@ function FlashRoomCard({
             <VoteTray
               idPrefix={`flash-${q.id}`}
               direction={draft}
-              yesWeightedPct={q.aggregate.yesWeightedPct}
+              yesWeightedPct={agg.yesWeightedPct}
               initialConfidence={q.myVote?.confidence ?? 80}
               initialHotTake={q.myVote?.hotTake ?? ""}
               isUpdate={Boolean(q.myVote)}

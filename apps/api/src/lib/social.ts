@@ -38,12 +38,13 @@ export async function loadSocial(questionIds: string[], viewerId: string | undef
         })
       : Promise.resolve([]),
     // Newest voters per question; a window function keeps it to a few rows each.
+    // Both queries skip questions whose picks are hidden right now (votesHiddenNow in SQL).
     prisma.$queryRaw<{ questionId: string; displayName: string }[]>`
       SELECT "questionId", "displayName" FROM (
         SELECT v."questionId", u."displayName",
                ROW_NUMBER() OVER (PARTITION BY v."questionId" ORDER BY v."updatedAt" DESC) AS rn
         FROM "Vote" v JOIN "User" u ON u.id = v."userId" JOIN "Question" q ON q.id = v."questionId"
-        WHERE v."questionId" = ANY(${questionIds}) AND NOT q."hiddenVotes"
+        WHERE v."questionId" = ANY(${questionIds}) AND NOT (q."hiddenVotes" AND NOT (q."revealVotesAtClose" AND (q.status NOT IN ('OPEN', 'PENDING') OR q."closesAt" <= now())))
       ) ranked
       WHERE rn <= ${AVATARS_SHOWN}
       ORDER BY "questionId", rn`,
@@ -53,7 +54,7 @@ export async function loadSocial(questionIds: string[], viewerId: string | undef
       JOIN "User" u ON u.id = c."userId"
       JOIN "Vote" v ON v."questionId" = c."questionId" AND v."userId" = c."userId"
       JOIN "Question" q ON q.id = c."questionId"
-      WHERE c."questionId" = ANY(${questionIds}) AND NOT q."hiddenVotes" AND c."isHotTake" = true AND c."deletedAt" IS NULL
+      WHERE c."questionId" = ANY(${questionIds}) AND NOT (q."hiddenVotes" AND NOT (q."revealVotesAtClose" AND (q.status NOT IN ('OPEN', 'PENDING') OR q."closesAt" <= now()))) AND c."isHotTake" = true AND c."deletedAt" IS NULL
       ORDER BY c."questionId", c."createdAt" DESC`,
   ]);
 

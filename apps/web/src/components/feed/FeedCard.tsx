@@ -9,6 +9,7 @@ import {
 } from "@predictor/shared";
 import { photoFallback, questionPhotoUrl } from "../../lib/apiBase.js";
 import { closesInLabel } from "../../lib/time.js";
+import { voteBadge } from "../../lib/voteMode.js";
 import { BookmarkButton } from "../BookmarkButton.js";
 import { ShareButton } from "../ShareButton.js";
 import { SentimentGauge } from "./SentimentGauge.js";
@@ -21,14 +22,17 @@ interface FeedCardProps {
   loggedIn: boolean;
   onVote: (input: CastVoteInput) => Promise<void>;
   onPatch: (patch: Partial<QuestionSummaryDTO>) => void;
+  /** Home grid: no bookmark overlay or hot-take preview, just the call. */
+  lean?: boolean;
 }
 
 /** A question in the feed: photo, gauge, two-option vote with an inline confirm tray, and its social footer. */
-export function FeedCard({ question: q, loggedIn, onVote, onPatch }: FeedCardProps) {
+export function FeedCard({ question: q, loggedIn, onVote, onPatch, lean = false }: FeedCardProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const [draft, setDraft] = useState<VoteDirection | null>(null);
   const ab = q.type === "AB";
+  const badge = voteBadge(q);
   const yes = Math.round(q.aggregate.yesWeightedPct);
   const splitHidden = Boolean(q.aggregate.splitHidden);
   const open = q.status === "OPEN";
@@ -49,7 +53,7 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch }: FeedCardPro
         <Link to={href} tabIndex={-1} aria-hidden="true">
           <img src={questionPhotoUrl(q)} alt="" loading="lazy" onError={photoFallback(q.category)} />
         </Link>
-        {loggedIn && (
+        {loggedIn && !lean && (
           <span className="fcard__bookmark">
             <BookmarkButton questionId={q.id} isFollowing={q.isFollowing} />
           </span>
@@ -77,11 +81,11 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch }: FeedCardPro
             {closesInLabel(q.closesAt)}
           </span>
         </div>
-        {(q.matchFixture || q.hiddenVotes) && (
+        {(q.matchFixture || badge) && (
           <p className="fcard__fixture">
             {q.matchFixture}
-            {q.matchFixture && q.hiddenVotes && " · "}
-            {q.hiddenVotes && <span className="hidden-votes">Hidden votes</span>}
+            {q.matchFixture && badge && " · "}
+            {badge && <span className={q.votesRevealed ? "votes-revealed" : "hidden-votes"}>{badge}</span>}
           </p>
         )}
 
@@ -112,7 +116,7 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch }: FeedCardPro
                 onClick={() => choose(d)}
               >
                 <span className="fopt__label">
-                  {on && <span aria-hidden="true">✓</span>}
+                  {on ? <span aria-hidden="true">✓</span> : <i className="fopt__dot" aria-hidden="true" />}
                   <span>{outcomeLabel(q, d)}</span>
                 </span>
                 <span className="num">{splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
@@ -135,7 +139,7 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch }: FeedCardPro
               setDraft(null);
             }}
           />
-        ) : (
+        ) : lean ? null : (
           <Link to={`${href}#discussion`} className="fcard__quote">
             {q.featuredTake ? (
               <p>

@@ -84,8 +84,12 @@ export interface QuestionSummaryDTO {
   league: QuestionLeagueDTO | null;
   /** e.g. "RCB vs MI · Chinnaswamy". */
   matchFixture: string | null;
-  /** Circle questions only: voter names, avatars and the picks behind hot takes are withheld. */
+  /** Circle questions only: voter names, avatars and the picks behind hot takes are withheld right now. */
   hiddenVotes: boolean;
+  /** Hidden picks open up once voting closes (otherwise they stay secret for good). */
+  revealVotesAtClose: boolean;
+  /** Picks were hidden while voting was open and are now revealed. */
+  votesRevealed: boolean;
 }
 
 export interface QuestionLeagueDTO {
@@ -379,6 +383,10 @@ export interface GroupDetailDTO extends GroupSummaryDTO {
 export interface GroupPreviewDTO {
   name: string;
   memberCount: number;
+  /** The first few members, oldest first. */
+  memberInitials: string[];
+  /** Whoever shared the link (by referral code) if they're a member, else the owner. */
+  inviterName: string | null;
   /** Set when the invite was shared from one of the group's questions. */
   question: { id: string; title: string; totalVotes: number } | null;
 }
@@ -458,6 +466,16 @@ export interface QuestionActivityDTO {
   text: string;
   detail: string | null;
   createdAt: string;
+}
+
+/** One member's pick on a circle question, listed once voting is over. */
+export interface CircleCallDTO {
+  userId: string;
+  displayName: string;
+  direction: VoteDirection;
+  confidence: number;
+  /** null until resolved. */
+  correct: boolean | null;
 }
 
 export interface CategoryBreakdownEntryDTO {
@@ -597,4 +615,14 @@ export interface ClientToServerEvents {
   /** `accessToken` is required to join a private group question's room. */
   "question:join": (questionId: string, accessToken?: string | null) => void;
   "question:leave": (questionId: string) => void;
+}
+
+/** A circle's "best predictor this week" race: points from circle questions resolved Monday–Sunday IST. */
+export interface CircleChallengeDTO {
+  weekStartsAt: string;
+  weekEndsAt: string;
+  standings: StandingDTO[];
+  /** Open circle questions closing before the week ends — what's still up for grabs. */
+  closingThisWeek: number;
+  lastWeek: { startsAt: string; champion: StandingDTO | null };
 }

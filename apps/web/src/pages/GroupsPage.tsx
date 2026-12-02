@@ -4,6 +4,8 @@ import type { GroupSummaryDTO } from "@predictor/shared";
 import { api } from "../lib/api.js";
 import { AvatarStack } from "../components/feed/AvatarStack.js";
 
+const NAME_IDEAS = ["Family", "College gang", "Office crew", "Cricket buddies", "Flatmates"];
+
 export function GroupsPage() {
   const navigate = useNavigate();
   const { hash } = useLocation();
@@ -37,7 +39,7 @@ export function GroupsPage() {
     setCreating(true);
     try {
       const group = await api.createGroup({ name: newName.trim() });
-      navigate(`/groups/${group.id}`);
+      navigate(`/groups/${group.id}?invite=1`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't create the circle");
       setCreating(false);
@@ -75,12 +77,19 @@ export function GroupsPage() {
           }}
         >
           <h2>Start a circle</h2>
-          <p>Name it after your crew. You'll get an invite link to share.</p>
+          <p>Name it after your crew, then invite them on WhatsApp in one tap.</p>
           <div>
             <input ref={createRef} placeholder="e.g. College gang, Sharma family" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={60} aria-label="Circle name" />
             <button className="btn" type="submit" disabled={creating || !newName.trim()}>
-              {creating ? "Creating…" : "Create"}
+              {creating ? "Creating…" : "Create & invite"}
             </button>
+          </div>
+          <div className="circles__names" aria-label="Name ideas">
+            {NAME_IDEAS.map((n) => (
+              <button key={n} type="button" className={newName === n ? "is-on" : ""} onClick={() => setNewName(n)}>
+                {n}
+              </button>
+            ))}
           </div>
         </form>
         <form
