@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addWeeks, istWeekStart, votesHiddenNow } from "@predictor/shared";
+import { addWeeks, istWeekStart, votesHiddenNow } from "@mitro/shared";
 
 describe("istWeekStart", () => {
   it("starts Monday 00:00 IST, which is Sunday 18:30 UTC", () => {

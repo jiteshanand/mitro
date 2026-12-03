@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { QuestionActivityDTO } from "@predictor/shared";
+import type { QuestionActivityDTO } from "@mitro/shared";
 import { api } from "../../lib/api.js";
 import { formatTimeAgo } from "../../lib/time.js";
 

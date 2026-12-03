@@ -1,4 +1,4 @@
-import { outcomeLabel, type QuestionOutcomes } from "@predictor/shared";
+import { outcomeLabel, type QuestionOutcomes } from "@mitro/shared";
 
 interface YesNoBadgesProps {
   yesWeightedPct: number;

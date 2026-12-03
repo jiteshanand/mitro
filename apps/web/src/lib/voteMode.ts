@@ -1,4 +1,4 @@
-import type { QuestionSummaryDTO } from "@predictor/shared";
+import type { QuestionSummaryDTO } from "@mitro/shared";
 
 /** How a circle question treats who-picked-what. */
 export type VoteMode = "close" | "never" | "open";

@@ -100,7 +100,7 @@ are your real, permanent URLs (no more Cloudflare tunnel restarts).
 The app has no "first run" admin bootstrap — promote a user directly:
 
 ```bash
-docker exec -it predictor-postgres-1 psql -U predictor -d predictor \
+docker exec -it mitro-postgres-1 psql -U mitro -d mitro \
   -c "UPDATE \"User\" SET role='ADMIN' WHERE email='you@example.com';"
 ```
 

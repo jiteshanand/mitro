@@ -6,7 +6,7 @@ import {
   type CastVoteInput,
   type QuestionSummaryDTO,
   type VoteDirection,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { photoFallback, questionPhotoUrl } from "../../lib/apiBase.js";
 import { closesInLabel } from "../../lib/time.js";
 import { voteBadge } from "../../lib/voteMode.js";

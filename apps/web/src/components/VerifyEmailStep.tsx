@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { AuthResponse } from "@predictor/shared";
+import type { AuthResponse } from "@mitro/shared";
 import { api, ApiError } from "../lib/api.js";
 
 /** "Check your inbox" step: 6-digit code entry with a resend countdown. */

@@ -6,7 +6,7 @@ import {
   type QuestionSummaryDTO,
   type QuestionUpdateEvent,
   type VoteDirection,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { getAccessToken } from "../../lib/api.js";
 import { getSocket } from "../../lib/socket.js";
 import { VoteTray } from "./VoteTray.js";

@@ -3,7 +3,7 @@ import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { getChallengeShareUrl } from "../lib/apiBase.js";
 import { ShareMenu } from "./ShareMenu.js";
-import { outcomeLabel, type QuestionOutcomes } from "@predictor/shared";
+import { outcomeLabel, type QuestionOutcomes } from "@mitro/shared";
 
 interface ChallengeButtonProps {
   questionId: string;

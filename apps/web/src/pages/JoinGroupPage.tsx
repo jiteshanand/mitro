@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import type { GroupPreviewDTO } from "@predictor/shared";
+import type { GroupPreviewDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { AvatarStack } from "../components/feed/AvatarStack.js";

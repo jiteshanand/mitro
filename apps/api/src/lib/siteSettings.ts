@@ -1,4 +1,4 @@
-import { SITE_SETTING_DEFAULTS, SITE_SETTING_KEYS, type SiteSettingKey, type SiteSettingsDTO } from "@predictor/shared";
+import { SITE_SETTING_DEFAULTS, SITE_SETTING_KEYS, type SiteSettingKey, type SiteSettingsDTO } from "@mitro/shared";
 import { prisma } from "./prisma.js";
 
 const isKey = (key: string): key is SiteSettingKey => (SITE_SETTING_KEYS as string[]).includes(key);

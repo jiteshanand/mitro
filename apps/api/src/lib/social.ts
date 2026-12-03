@@ -1,4 +1,4 @@
-import { initialsOf, type FeaturedTakeDTO, type ReactionKey } from "@predictor/shared";
+import { initialsOf, type FeaturedTakeDTO, type ReactionKey } from "@mitro/shared";
 import type { ReactionKind } from "@prisma/client";
 import { prisma } from "./prisma.js";
 

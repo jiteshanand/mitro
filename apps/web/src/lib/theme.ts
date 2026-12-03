@@ -1,6 +1,6 @@
 export type Theme = "light" | "dark";
 
-const STORAGE_KEY = "predictor.theme";
+const STORAGE_KEY = "mitro.theme";
 
 /** No stored value = "follow the OS," handled entirely by the
  * prefers-color-scheme media query in styles.css — this only returns a

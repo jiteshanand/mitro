@@ -5,7 +5,7 @@ import type {
   PredictionHistoryEntryDTO,
   PredictionResult,
   ReferralStatsDTO,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { computeKarmaFor, isFoundingMember } from "./leaderboard.js";
 import { computeForecastDetail, isScoredStatus } from "../lib/forecastStats.js";

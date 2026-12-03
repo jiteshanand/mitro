@@ -6,7 +6,7 @@ import { renderShareCard, renderPredictionCard, renderGroupInviteCard, type Card
 import { getGroupInvitePreview } from "./groups.js";
 import { isValidPredictionShareSignature, predictionShareSignature } from "../lib/shareSignature.js";
 import { isScoredStatus } from "../lib/forecastStats.js";
-import { consensusSummary, outcomeLabel } from "@predictor/shared";
+import { consensusSummary, outcomeLabel } from "@mitro/shared";
 
 function escapeHtml(s: string): string {
   return s

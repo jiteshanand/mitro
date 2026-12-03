@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AuthConfigDTO } from "@predictor/shared";
+import type { AuthConfigDTO } from "@mitro/shared";
 import { api } from "./api.js";
 
 let cached: Promise<AuthConfigDTO> | null = null;

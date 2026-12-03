@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { LeagueDTO, QuestionLeagueDTO } from "@predictor/shared";
+import type { LeagueDTO, QuestionLeagueDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 
 export interface QuestionFormValues {

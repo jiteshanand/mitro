@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { SITE_SETTING_DEFAULTS, type SiteSettingsDTO, type UpdateSiteSettingsInput } from "@predictor/shared";
+import { SITE_SETTING_DEFAULTS, type SiteSettingsDTO, type UpdateSiteSettingsInput } from "@mitro/shared";
 import { api } from "./api.js";
 
 interface SiteSettingsContextValue {

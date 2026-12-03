@@ -16,10 +16,6 @@ question has a live, confidence-weighted consensus score and a historic trend
 chart, updated in real time over WebSockets. New questions go through an
 admin moderation queue before they're visible.
 
-(The codebase, npm package names, and local dev database/account names still
-use the original working title "Predictor" internally — purely a naming
-detail with no user-facing effect.)
-
 ## Stack
 
 - **apps/api** — Fastify, Prisma (PostgreSQL), Redis, Socket.IO
@@ -43,9 +39,9 @@ brew services start postgresql@16
 brew services start redis
 
 # Create the database (first time only)
-createdb predictor
-psql -d predictor -c "CREATE ROLE predictor LOGIN PASSWORD 'predictor' CREATEDB;"
-psql -d predictor -c "ALTER DATABASE predictor OWNER TO predictor; ALTER SCHEMA public OWNER TO predictor;"
+createdb mitro
+psql -d mitro -c "CREATE ROLE mitro LOGIN PASSWORD 'mitro' CREATEDB;"
+psql -d mitro -c "ALTER DATABASE mitro OWNER TO mitro; ALTER SCHEMA public OWNER TO mitro;"
 
 cp apps/api/.env.example apps/api/.env
 
@@ -53,8 +49,8 @@ npm run db:migrate   # apps/api: prisma migrate dev
 npm run db:seed      # apps/api: creates admin/alice/bob + a sample question
 ```
 
-Seeded accounts (password `password123`): `admin@predictor.local` (ADMIN),
-`alice@predictor.local`, `bob@predictor.local`.
+Seeded accounts (password `password123`): `admin@mitro.local` (ADMIN),
+`alice@mitro.local`, `bob@mitro.local`.
 
 ## Run
 

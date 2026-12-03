@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { updateSiteSettingsSchema } from "@predictor/shared";
+import { updateSiteSettingsSchema } from "@mitro/shared";
 import { getSiteSettings, updateSiteSettings } from "../lib/siteSettings.js";
 
 export async function settingsRoutes(app: FastifyInstance): Promise<void> {

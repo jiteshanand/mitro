@@ -8,7 +8,7 @@ import {
   ReferenceLine,
   Tooltip,
 } from "recharts";
-import { outcomeLabel, type AggregateSnapshotDTO, type QuestionOutcomes } from "@predictor/shared";
+import { outcomeLabel, type AggregateSnapshotDTO, type QuestionOutcomes } from "@mitro/shared";
 
 export type TrendRange = "1h" | "24h" | "7d" | "all";
 

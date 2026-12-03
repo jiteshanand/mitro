@@ -1,4 +1,4 @@
-import type { ForecastStatsDTO } from "@predictor/shared";
+import type { ForecastStatsDTO } from "@mitro/shared";
 import { forecastBadgeLabels } from "../lib/badges.js";
 
 export function ForecastStatsView({ stats }: { stats: ForecastStatsDTO }) {

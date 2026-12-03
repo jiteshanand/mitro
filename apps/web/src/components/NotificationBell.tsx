@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import type { NotificationDTO } from "@predictor/shared";
+import type { NotificationDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { formatTimeAgo } from "../lib/time.js";
 

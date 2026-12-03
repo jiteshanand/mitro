@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { AiCheckDTO, AiCheckField, AiDraftInput } from "@predictor/shared";
+import type { AiCheckDTO, AiCheckField, AiDraftInput } from "@mitro/shared";
 import { api } from "../lib/api.js";
 
 /** Runs one AI request at a time and keeps its result/error. */

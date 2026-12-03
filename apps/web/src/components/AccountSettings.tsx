@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import type { AccountDTO } from "@predictor/shared";
+import type { AccountDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { getOAuthStartUrl } from "../lib/apiBase.js";
 import { useAuthConfig } from "../lib/useAuthConfig.js";

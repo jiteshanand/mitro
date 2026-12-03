@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import type { DisputeDTO, PublicUser, UpholdDisputeInput, DismissDisputeInput } from "@predictor/shared";
+import type { DisputeDTO, PublicUser, UpholdDisputeInput, DismissDisputeInput } from "@mitro/shared";
 import { prisma } from "./prisma.js";
 import { lockQuestionForUpdate, QuestionStateError } from "./concurrency.js";
 import { recomputeForecastStatsForQuestion } from "./forecastStats.js";

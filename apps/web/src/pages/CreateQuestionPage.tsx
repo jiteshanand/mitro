@@ -9,7 +9,7 @@ import {
   type LeagueDTO,
   type QuestionSummaryDTO,
   type QuestionType,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { useAuthConfig } from "../lib/useAuthConfig.js";

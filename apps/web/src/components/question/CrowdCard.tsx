@@ -1,4 +1,4 @@
-import { HIDDEN_SPLIT_MIN_VOTES, outcomeLabel, type AggregateSnapshotDTO, type QuestionDetailDTO } from "@predictor/shared";
+import { HIDDEN_SPLIT_MIN_VOTES, outcomeLabel, type AggregateSnapshotDTO, type QuestionDetailDTO } from "@mitro/shared";
 import { SentimentGauge } from "../feed/SentimentGauge.js";
 import { TrendChart, type TrendRange } from "../TrendChart.js";
 

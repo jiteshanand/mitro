@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import type { StandingDTO } from "@predictor/shared";
+import type { StandingDTO } from "@mitro/shared";
 import { prisma } from "./prisma.js";
 import { computeResolvedOutcomes } from "./forecastStats.js";
 

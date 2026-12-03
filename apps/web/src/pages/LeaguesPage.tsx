@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import type { CastVoteInput, LeagueDTO, LeagueDetailDTO, LeagueStandingDTO, QuestionSummaryDTO } from "@predictor/shared";
+import type { CastVoteInput, LeagueDTO, LeagueDetailDTO, LeagueStandingDTO, QuestionSummaryDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { categoryPhotoUrl } from "../lib/apiBase.js";

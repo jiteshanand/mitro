@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { MyChallengeDTO } from "@predictor/shared";
+import type { MyChallengeDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { formatTimeAgo } from "../lib/time.js";
 

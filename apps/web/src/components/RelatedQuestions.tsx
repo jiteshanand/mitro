@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { QuestionSummaryDTO } from "@predictor/shared";
+import type { QuestionSummaryDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { photoFallback, questionPhotoUrl } from "../lib/apiBase.js";
 import { iconForCategory } from "../lib/categoryColors.js";

@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { outcomeLabel, type QuestionOutcomes, type VoteDirection } from "@predictor/shared";
+import { outcomeLabel, type QuestionOutcomes, type VoteDirection } from "@mitro/shared";
 
 interface OutcomeRowsProps {
   outcomes: QuestionOutcomes;

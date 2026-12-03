@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { NotificationDTO, NotificationsResponse } from "@predictor/shared";
+import type { NotificationDTO, NotificationsResponse } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 
 export async function notificationRoutes(app: FastifyInstance): Promise<void> {

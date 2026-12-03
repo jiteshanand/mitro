@@ -1,7 +1,7 @@
 import { prisma } from "./prisma.js";
 import { redis, aggregateCacheKey } from "./redis.js";
 import { env } from "./env.js";
-import { HIDDEN_SPLIT_MIN_VOTES } from "@predictor/shared";
+import { HIDDEN_SPLIT_MIN_VOTES } from "@mitro/shared";
 
 export interface AggregateResult {
   yesWeightedPct: number;

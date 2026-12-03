@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import type { GroupSummaryDTO } from "@predictor/shared";
+import type { GroupSummaryDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { AvatarStack } from "../components/feed/AvatarStack.js";
 

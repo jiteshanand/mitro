@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { onboardingSchema, type AccountDTO } from "@predictor/shared";
+import { onboardingSchema, type AccountDTO } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { sendCode } from "../lib/emailCodes.js";
 import { toPublicUser } from "./auth.js";

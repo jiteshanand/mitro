@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import fastifyJwt from "@fastify/jwt";
 import { env } from "./env.js";
-import type { UserRole } from "@predictor/shared";
+import type { UserRole } from "@mitro/shared";
 
 export interface JwtPayload {
   sub: string;

@@ -6,7 +6,7 @@ import type {
   ChallengeComparisonDTO,
   ChallengeParticipantEntryDTO,
   MyChallengeDTO,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { notifyUser } from "../lib/notify.js";
 import { isStaleParticipant } from "../lib/challengeExpiry.js";

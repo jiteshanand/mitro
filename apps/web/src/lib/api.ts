@@ -62,7 +62,7 @@ import type {
   StandingDTO,
   LeagueInput,
   UpdateLeagueInput,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { resolveApiBase } from "./apiBase.js";
 
 const API_BASE = resolveApiBase();
@@ -121,7 +121,7 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
     // of a fresh login. Clear local session state and let the UI react, rather than
     // leaving the user looking logged-in while every authenticated call 401s.
     setTokens(null);
-    window.dispatchEvent(new Event("predictor:session-expired"));
+    window.dispatchEvent(new Event("mitro:session-expired"));
     throw new Error("Your session has expired. Please log in again.");
   }
 

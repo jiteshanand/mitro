@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { createCommentSchema, votesHiddenNow, type CommentDTO, type PublicUser } from "@predictor/shared";
+import { createCommentSchema, votesHiddenNow, type CommentDTO, type PublicUser } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { optionalViewerId, canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
 

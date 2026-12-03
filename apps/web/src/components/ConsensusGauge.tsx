@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { outcomeLabel, type QuestionOutcomes } from "@predictor/shared";
+import { outcomeLabel, type QuestionOutcomes } from "@mitro/shared";
 
 interface ConsensusGaugeProps {
   yesWeightedPct: number;

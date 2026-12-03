@@ -8,7 +8,7 @@ function required(name: string, fallback?: string): string {
 
 export const env = {
   port: Number(process.env.PORT ?? 4000),
-  databaseUrl: required("DATABASE_URL", "postgresql://predictor:predictor@localhost:5432/predictor"),
+  databaseUrl: required("DATABASE_URL", "postgresql://mitro:mitro@localhost:5432/mitro"),
   redisUrl: required("REDIS_URL", "redis://localhost:6379"),
   jwtSecret: required("JWT_SECRET", "dev-secret-change-me"),
   jwtRefreshSecret: required("JWT_REFRESH_SECRET", "dev-refresh-secret-change-me"),

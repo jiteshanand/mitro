@@ -1,17 +1,19 @@
+name: mitro
+
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: predictor
-      POSTGRES_PASSWORD: predictor
-      POSTGRES_DB: predictor
+      POSTGRES_USER: mitro
+      POSTGRES_PASSWORD: mitro
+      POSTGRES_DB: mitro
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - predictor_postgres_data:/var/lib/postgresql/data
+      - mitro_postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U predictor"]
+      test: ["CMD-SHELL", "pg_isready -U mitro"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -28,4 +30,4 @@ services:
       retries: 10
 
 volumes:
-  predictor_postgres_data:
+  mitro_postgres_data:

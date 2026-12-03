@@ -10,7 +10,7 @@ import {
   type QuestionSummaryDTO,
   type ReportDTO,
   type SuspiciousSignupDTO,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { emitQuestionResolved } from "../ws/socket.js";
 import { getCachedAggregate } from "../lib/aggregate.js";

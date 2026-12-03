@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { AuthResponse, PublicUser } from "@predictor/shared";
+import type { AuthResponse, PublicUser } from "@mitro/shared";
 import { api, setTokens } from "./api.js";
 
 interface AuthContextValue {
@@ -14,8 +14,8 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const USER_STORAGE_KEY = "predictor.user";
-const ONBOARDING_STORAGE_KEY = "predictor.needsOnboarding";
+const USER_STORAGE_KEY = "mitro.user";
+const ONBOARDING_STORAGE_KEY = "mitro.needsOnboarding";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<PublicUser | null>(() => {
@@ -45,8 +45,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       persistUser(null);
       persistOnboarding(false);
     };
-    window.addEventListener("predictor:session-expired", handleSessionExpired);
-    return () => window.removeEventListener("predictor:session-expired", handleSessionExpired);
+    window.addEventListener("mitro:session-expired", handleSessionExpired);
+    return () => window.removeEventListener("mitro:session-expired", handleSessionExpired);
   }, []);
 
   // Onboarding may have been finished on another device or the role changed by an

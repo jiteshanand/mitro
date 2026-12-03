@@ -8,7 +8,7 @@ import {
   type QuestionUpdateEvent,
   type QuestionDetailDTO,
   type CastVoteInput,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { api, getAccessToken } from "../lib/api.js";
 import { getSocket } from "../lib/socket.js";
 import { useAuth } from "../lib/AuthContext.js";

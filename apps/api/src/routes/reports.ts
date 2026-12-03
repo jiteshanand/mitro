@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { createReportSchema } from "@predictor/shared";
+import { createReportSchema } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 
 export async function reportRoutes(app: FastifyInstance): Promise<void> {

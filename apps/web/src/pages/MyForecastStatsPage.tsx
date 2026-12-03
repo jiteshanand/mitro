@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ForecastStatsDTO } from "@predictor/shared";
+import type { ForecastStatsDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { ForecastStatsView } from "../components/ForecastStatsView.js";
 

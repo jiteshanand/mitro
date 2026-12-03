@@ -9,7 +9,7 @@ import {
   type AuthResponse,
   type PublicUser,
   type VerificationRequiredResponse,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { clientIp } from "../lib/clientIp.js";

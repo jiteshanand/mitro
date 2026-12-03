@@ -5,7 +5,7 @@ import type {
   ForecasterLeaderboardEntryDTO,
   MyKarmaDTO,
   PointsLeaderboardEntryDTO,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
 import { computeResolvedOutcomes } from "../lib/forecastStats.js";

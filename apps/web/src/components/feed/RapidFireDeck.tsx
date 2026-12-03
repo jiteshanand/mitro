@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { outcomeLabel, type CastVoteInput, type QuestionSummaryDTO, type VoteDirection } from "@predictor/shared";
+import { outcomeLabel, type CastVoteInput, type QuestionSummaryDTO, type VoteDirection } from "@mitro/shared";
 import { closesInLabel } from "../../lib/time.js";
 import { SentimentGauge } from "./SentimentGauge.js";
 

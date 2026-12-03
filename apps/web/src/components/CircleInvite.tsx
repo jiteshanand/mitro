@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { GroupSummaryDTO } from "@predictor/shared";
+import type { GroupSummaryDTO } from "@mitro/shared";
 import { getGroupShareUrl, getShareCardImageUrl, warmShareCard } from "../lib/apiBase.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { InstagramIcon, LinkedInIcon, LinkIcon, MoreIcon, WhatsAppIcon, XIcon, shareLinks, shareToInstagram } from "./ShareIcons.js";

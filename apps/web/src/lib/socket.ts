@@ -1,5 +1,5 @@
 import { io, Socket } from "socket.io-client";
-import type { ClientToServerEvents, ServerToClientEvents } from "@predictor/shared";
+import type { ClientToServerEvents, ServerToClientEvents } from "@mitro/shared";
 import { resolveSocketOrigin } from "./apiBase.js";
 
 const SOCKET_URL = resolveSocketOrigin();

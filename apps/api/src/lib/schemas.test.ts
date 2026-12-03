@@ -6,7 +6,7 @@ import {
   resolveQuestionSchema,
   createDisputeSchema,
   upholdDisputeSchema,
-} from "@predictor/shared";
+} from "@mitro/shared";
 
 describe("castVoteSchema", () => {
   it("accepts a valid YES vote at the confidence floor", () => {

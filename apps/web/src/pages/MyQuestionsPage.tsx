@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { outcomeLabel, type MyQuestionDTO, type QuestionStatus } from "@predictor/shared";
+import { outcomeLabel, type MyQuestionDTO, type QuestionStatus } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { YesNoBadges } from "../components/YesNoBadges.js";

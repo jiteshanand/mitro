@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crowdShareFor, forecastPoints, resolvedPoints } from "@predictor/shared";
+import { crowdShareFor, forecastPoints, resolvedPoints } from "@mitro/shared";
 
 describe("forecastPoints", () => {
   it("rewards confidence on a right call and punishes it harder on a wrong one", () => {

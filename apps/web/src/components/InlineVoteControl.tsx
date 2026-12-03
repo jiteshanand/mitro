@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { outcomeLabel, type CastVoteInput, type MyVote, type QuestionOutcomes, type VoteDirection } from "@predictor/shared";
+import { outcomeLabel, type CastVoteInput, type MyVote, type QuestionOutcomes, type VoteDirection } from "@mitro/shared";
 import { HotTakeInput } from "./HotTakeInput.js";
 import { OutcomeRows } from "./OutcomeRows.js";
 

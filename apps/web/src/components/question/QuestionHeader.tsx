@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { QuestionSummaryDTO } from "@predictor/shared";
+import type { QuestionSummaryDTO } from "@mitro/shared";
 import { photoFallback, questionPhotoUrl } from "../../lib/apiBase.js";
 import { colorForCategory, iconForCategory } from "../../lib/categoryColors.js";
 import { closesInLabel } from "../../lib/time.js";

@@ -5,7 +5,7 @@ import type {
   AccuracyLeaderboardEntryDTO,
   ForecasterLeaderboardEntryDTO,
   PointsLeaderboardEntryDTO,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { creatorBadges } from "../lib/badges.js";
 

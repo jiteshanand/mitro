@@ -9,7 +9,7 @@ import {
   type ReportDTO,
   type SiteSettingKey,
   type SuspiciousSignupDTO,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useSiteSettings } from "../lib/SiteSettingsContext.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";

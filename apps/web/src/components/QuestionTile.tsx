@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { consensusSummary, type CastVoteInput, type QuestionSummaryDTO } from "@predictor/shared";
+import { consensusSummary, type CastVoteInput, type QuestionSummaryDTO } from "@mitro/shared";
 import { colorForCategory, iconForCategory } from "../lib/categoryColors.js";
 import { photoFallback, questionPhotoUrl } from "../lib/apiBase.js";
 import { daysUntilClose } from "../lib/time.js";

@@ -9,7 +9,7 @@ import {
   type QuestionSummaryDTO,
   type Resolution,
   type StandingDTO,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { CIRCLE_STARTERS, starterHref } from "../lib/circleStarters.js";

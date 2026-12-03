@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { INTEREST_OPTIONS, aiDraftSchema, type AiCheckDTO, type AiEnhanceDTO } from "@predictor/shared";
+import { INTEREST_OPTIONS, aiDraftSchema, type AiCheckDTO, type AiEnhanceDTO } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { enforce } from "../lib/rateLimit.js";
 import { aiEnabled, generateJson } from "../lib/ai.js";

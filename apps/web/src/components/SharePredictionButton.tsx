@@ -1,4 +1,4 @@
-import { outcomeLabel, type QuestionOutcomes, type Resolution, type VoteDirection } from "@predictor/shared";
+import { outcomeLabel, type QuestionOutcomes, type Resolution, type VoteDirection } from "@mitro/shared";
 import { usePredictionShareUrl } from "../lib/usePredictionShareUrl.js";
 import { ShareMenu } from "./ShareMenu.js";
 

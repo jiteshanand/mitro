@@ -8,7 +8,7 @@ import {
   type CastVoteInput,
   type QuestionDetailDTO,
   type VoteDirection,
-} from "@predictor/shared";
+} from "@mitro/shared";
 
 const PRESETS = [60, 75, 90, 100];
 

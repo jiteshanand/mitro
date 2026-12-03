@@ -6,7 +6,7 @@ import {
   type PredictionResult,
   type QuestionOutcomes,
   type VoteEventDTO,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { SharePredictionButton } from "../components/SharePredictionButton.js";

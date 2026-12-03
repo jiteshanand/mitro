@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { outcomeLabel, type MyVote, type QuestionOutcomes } from "@predictor/shared";
+import { outcomeLabel, type MyVote, type QuestionOutcomes } from "@mitro/shared";
 import { getGroupQuestionShareUrl, getShareUrl, warmShareCard } from "../lib/apiBase.js";
 import type { GroupInvite } from "./ShareButton.js";
 import { useAuth } from "../lib/AuthContext.js";

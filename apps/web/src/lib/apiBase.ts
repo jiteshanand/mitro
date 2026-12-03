@@ -123,7 +123,7 @@ export function getOAuthStartUrl(provider: "google", linkTicket?: string): strin
   return linkTicket ? `${base}?link=${encodeURIComponent(linkTicket)}` : base;
 }
 
-const REFERRAL_STORAGE_KEY = "predictor.referredByCode";
+const REFERRAL_STORAGE_KEY = "mitro.referredByCode";
 
 /** Captures `?ref=` from the current URL into localStorage (first-touch wins —
  * browsing further with no ref param shouldn't erase an earlier one) so it

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { MyKarmaDTO, StreakDTO, ForecastStatsDTO, ReferralStatsDTO } from "@predictor/shared";
+import type { MyKarmaDTO, StreakDTO, ForecastStatsDTO, ReferralStatsDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { creatorBadges, forecastBadgeLabels } from "../lib/badges.js";

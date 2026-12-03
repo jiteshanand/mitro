@@ -6,7 +6,7 @@ import {
   MIN_RECOMMENDED_INTERESTS,
   type AccountDTO,
   type OnboardingInput,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { useReturnTo } from "../lib/useFinishSignIn.js";

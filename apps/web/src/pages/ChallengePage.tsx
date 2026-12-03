@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { outcomeLabel, type ChallengeComparisonDTO, type ChallengePreviewDTO, type CastVoteInput } from "@predictor/shared";
+import { outcomeLabel, type ChallengeComparisonDTO, type ChallengePreviewDTO, type CastVoteInput } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { VoteWidget } from "../components/VoteWidget.js";

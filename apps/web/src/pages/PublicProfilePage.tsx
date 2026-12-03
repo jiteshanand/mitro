@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import type { PublicProfileDTO, QuestionSummaryDTO, ForecastStatsDTO } from "@predictor/shared";
+import type { PublicProfileDTO, QuestionSummaryDTO, ForecastStatsDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { creatorBadges, forecastBadgeLabels } from "../lib/badges.js";

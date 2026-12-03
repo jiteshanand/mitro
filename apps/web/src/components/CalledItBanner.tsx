@@ -1,4 +1,4 @@
-import { outcomeLabel, type MyVote, type QuestionOutcomes, type Resolution } from "@predictor/shared";
+import { outcomeLabel, type MyVote, type QuestionOutcomes, type Resolution } from "@mitro/shared";
 import { useEffect } from "react";
 import { warmShareCard } from "../lib/apiBase.js";
 import { usePredictionShare } from "../lib/usePredictionShareUrl.js";

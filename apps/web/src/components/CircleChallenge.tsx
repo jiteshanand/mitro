@@ -1,4 +1,4 @@
-import { initialsOf, type CircleChallengeDTO } from "@predictor/shared";
+import { initialsOf, type CircleChallengeDTO } from "@mitro/shared";
 
 const pts = (n: number) => `${n > 0 ? "+" : ""}${n} pts`;
 

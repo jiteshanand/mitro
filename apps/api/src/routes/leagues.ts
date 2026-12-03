@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { Prisma } from "@prisma/client";
-import { leagueSchema, updateLeagueSchema, type LeagueDetailDTO, type LeagueStandingDTO } from "@predictor/shared";
+import { leagueSchema, updateLeagueSchema, type LeagueDetailDTO, type LeagueStandingDTO } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { optionalViewerId } from "../lib/questionAccess.js";
 import { computeStandings } from "../lib/standings.js";

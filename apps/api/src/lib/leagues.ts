@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import type { LeagueDTO, QuestionLeagueDTO } from "@predictor/shared";
+import type { LeagueDTO, QuestionLeagueDTO } from "@mitro/shared";
 import { prisma } from "./prisma.js";
 
 export const questionLeagueSelect = { select: { id: true, slug: true, shortName: true } } as const;

@@ -1,9 +1,9 @@
 import { useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { AuthResponse } from "@predictor/shared";
+import type { AuthResponse } from "@mitro/shared";
 import { useAuth } from "./AuthContext.js";
 
-const RETURN_TO_KEY = "predictor.returnTo";
+const RETURN_TO_KEY = "mitro.returnTo";
 
 /** Where the user was headed before being sent to log in. */
 export function useReturnTo(): string {

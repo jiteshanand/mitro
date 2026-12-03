@@ -14,7 +14,7 @@ import {
   istWeekStart,
   addWeeks,
   type CircleChallengeDTO,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { computeCreatorScores } from "./leaderboard.js";
 import { computeResolvedOutcomes } from "../lib/forecastStats.js";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { initialsOf, outcomeLabel, type CircleCallDTO, type QuestionDetailDTO } from "@predictor/shared";
+import { initialsOf, outcomeLabel, type CircleCallDTO, type QuestionDetailDTO } from "@mitro/shared";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/AuthContext.js";
 

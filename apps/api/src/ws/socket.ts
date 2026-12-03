@@ -7,7 +7,7 @@ import type {
   ServerToClientEvents,
   QuestionUpdateEvent,
   QuestionResolvedEvent,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { env } from "../lib/env.js";
 import { prisma } from "../lib/prisma.js";
 import { canAccessQuestion } from "../lib/questionAccess.js";

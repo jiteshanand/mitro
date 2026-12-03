@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { QuestionSummaryDTO, ReactionKey } from "@predictor/shared";
+import type { QuestionSummaryDTO, ReactionKey } from "@mitro/shared";
 import { api } from "../../lib/api.js";
 
 export const REACTIONS: { key: ReactionKey; emoji: string; label: string }[] = [

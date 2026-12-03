@@ -21,7 +21,7 @@ import {
   HIDDEN_SPLIT_MIN_VOTES,
   votesHiddenNow,
   type VoteVisibility,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { computeAggregate, getCachedAggregate, maybeRecordSnapshot, visibleAggregate, weighTally } from "../lib/aggregate.js";
 import { computeQualityRating, getCachedQualityRating } from "../lib/rating.js";
@@ -34,7 +34,7 @@ import { lockFinalPredictions } from "../lib/finalPrediction.js";
 import { lockQuestionForUpdate, QuestionStateError } from "../lib/concurrency.js";
 import { questionImageUrl } from "../lib/questionImages.js";
 import { loadSocial, KEY_TO_KIND, REACTION_KEYS } from "../lib/social.js";
-import type { QuestionLeagueDTO, ReactionKey } from "@predictor/shared";
+import type { QuestionLeagueDTO, ReactionKey } from "@mitro/shared";
 import { assertActiveLeague, leagueToQuestionDto, questionSummaryInclude } from "../lib/leagues.js";
 
 const DISPUTE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;

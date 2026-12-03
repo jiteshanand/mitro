@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { outcomeLabel, type DisputeDTO, type Resolution } from "@predictor/shared";
+import { outcomeLabel, type DisputeDTO, type Resolution } from "@mitro/shared";
 
 const RESOLUTION_OPTIONS: Resolution[] = ["YES", "NO"];
 

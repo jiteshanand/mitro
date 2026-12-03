@@ -1,5 +1,5 @@
 import { prisma } from "./prisma.js";
-import { outcomeLabel, type NotificationType, type QuestionOutcomes } from "@predictor/shared";
+import { outcomeLabel, type NotificationType, type QuestionOutcomes } from "@mitro/shared";
 
 export async function notifyQuestionFollowers(
   questionId: string,

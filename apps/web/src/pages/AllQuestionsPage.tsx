@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import type { QuestionSummaryDTO, CastVoteInput } from "@predictor/shared";
+import type { QuestionSummaryDTO, CastVoteInput } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { StarRating } from "../components/StarRating.js";

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { crowdShareFor, forecastPoints, type CastVoteInput, type VoteDirection } from "@predictor/shared";
+import { crowdShareFor, forecastPoints, type CastVoteInput, type VoteDirection } from "@mitro/shared";
 
 interface VoteTrayProps {
   direction: VoteDirection;

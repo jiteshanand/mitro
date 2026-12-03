@@ -149,7 +149,7 @@ model User {
   accuracyScore        Float?
   resolvedVoteCount    Int        @default(0)
   correctPredictionCount Int      @default(0)
-  // Sum of forecast points (see @predictor/shared forecastPoints) over the
+  // Sum of forecast points (see @mitro/shared forecastPoints) over the
   // same resolved public predictions, recomputed in full on every resolution.
   points               Int        @default(0)
   createdAt         DateTime   @default(now())
@@ -191,7 +191,7 @@ model User {
 }
 
 // Admin-controlled site-wide switches (photos, unlaunched features). A missing
-// row means the default in @predictor/shared SITE_SETTING_DEFAULTS.
+// row means the default in @mitro/shared SITE_SETTING_DEFAULTS.
 model SiteSetting {
   key         String   @id
   value       Json

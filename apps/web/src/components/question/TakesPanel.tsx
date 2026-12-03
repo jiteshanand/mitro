@@ -7,7 +7,7 @@ import {
   type MyVote,
   type QuestionOutcomes,
   type VoteDirection,
-} from "@predictor/shared";
+} from "@mitro/shared";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/AuthContext.js";
 import { formatTimeAgo } from "../../lib/time.js";

@@ -1,4 +1,4 @@
-import { HIDDEN_SPLIT_MIN_VOTES, outcomeLabel, type QuestionOutcomes } from "@predictor/shared";
+import { HIDDEN_SPLIT_MIN_VOTES, outcomeLabel, type QuestionOutcomes } from "@mitro/shared";
 
 const SIZES = {
   sm: { w: 132, h: 76, cx: 66, cy: 66, r: 49, stroke: 8.5 },

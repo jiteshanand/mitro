@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import type { AuthConfigDTO } from "@predictor/shared";
+import type { AuthConfigDTO } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { redis } from "../lib/redis.js";
 import { env } from "../lib/env.js";

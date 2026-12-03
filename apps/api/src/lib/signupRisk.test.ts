@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("./prisma.js", () => ({ prisma: {} }));
 
 const { isDisposableEmail, riskFlagsFor } = await import("./signupRisk.js");
-const { registerSchema, onboardingSchema, verifyEmailSchema } = await import("@predictor/shared");
+const { registerSchema, onboardingSchema, verifyEmailSchema } = await import("@mitro/shared");
 
 describe("isDisposableEmail", () => {
   it("rejects known throwaway domains and their subdomains", () => {

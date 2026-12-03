@@ -1,6 +1,6 @@
 import { prisma } from "./prisma.js";
 import { redis, ratingCacheKey } from "./redis.js";
-import type { QuestionQuality } from "@predictor/shared";
+import type { QuestionQuality } from "@mitro/shared";
 
 export async function computeQualityRating(questionId: string): Promise<QuestionQuality> {
   const result = await prisma.questionRating.aggregate({

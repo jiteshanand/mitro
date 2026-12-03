@@ -12,7 +12,7 @@
  *   npx tsx --env-file=.env prisma/backfill-points.ts --apply
  */
 import { PrismaClient } from "@prisma/client";
-import { crowdShareFor, resolvedPoints } from "@predictor/shared";
+import { crowdShareFor, resolvedPoints } from "@mitro/shared";
 import { weighTally, type DirectionTally } from "../src/lib/aggregate.js";
 import { loadReceiptUpvotes, receiptsFor, recomputeUserForecastStats } from "../src/lib/forecastStats.js";
 

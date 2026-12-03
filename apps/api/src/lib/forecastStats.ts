@@ -7,8 +7,8 @@ import type {
   CategoryBreakdownEntryDTO,
   CalibrationBucketDTO,
   PredictionScoreReason,
-} from "@predictor/shared";
-import { resolvedPoints } from "@predictor/shared";
+} from "@mitro/shared";
+import { resolvedPoints } from "@mitro/shared";
 import { prisma } from "./prisma.js";
 import { computeAggregate } from "./aggregate.js";
 import { getLockedPredictions } from "./finalPrediction.js";

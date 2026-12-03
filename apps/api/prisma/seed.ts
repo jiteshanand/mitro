@@ -7,10 +7,10 @@ async function main() {
   const passwordHash = await bcrypt.hash("password123", 10);
 
   const admin = await prisma.user.upsert({
-    where: { email: "admin@predictor.local" },
+    where: { email: "admin@mitro.local" },
     update: {},
     create: {
-      email: "admin@predictor.local",
+      email: "admin@mitro.local",
       passwordHash,
       displayName: "Admin",
       role: "ADMIN",
@@ -18,15 +18,15 @@ async function main() {
   });
 
   const alice = await prisma.user.upsert({
-    where: { email: "alice@predictor.local" },
+    where: { email: "alice@mitro.local" },
     update: {},
-    create: { email: "alice@predictor.local", passwordHash, displayName: "Alice" },
+    create: { email: "alice@mitro.local", passwordHash, displayName: "Alice" },
   });
 
   const bob = await prisma.user.upsert({
-    where: { email: "bob@predictor.local" },
+    where: { email: "bob@mitro.local" },
     update: {},
-    create: { email: "bob@predictor.local", passwordHash, displayName: "Bob" },
+    create: { email: "bob@mitro.local", passwordHash, displayName: "Bob" },
   });
 
   const closesAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -56,9 +56,9 @@ async function main() {
   });
 
   console.log("Seed complete. Sample accounts (password: password123):");
-  console.log("  admin@predictor.local (ADMIN)");
-  console.log("  alice@predictor.local");
-  console.log("  bob@predictor.local");
+  console.log("  admin@mitro.local (ADMIN)");
+  console.log("  alice@mitro.local");
+  console.log("  bob@mitro.local");
 }
 
 main()
