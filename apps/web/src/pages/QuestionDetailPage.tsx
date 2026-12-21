@@ -294,6 +294,7 @@ export function QuestionDetailPage() {
       status={question.status}
       resolution={question.resolution}
       outcomes={question}
+      hasEvidence={Boolean(question.resolutionNote?.trim() && question.resolutionSourceUrl?.trim())}
       groupInvite={
         question.groupId && question.groupInviteCode
           ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }
@@ -527,16 +528,16 @@ export function QuestionDetailPage() {
                 <p className="muted-text">
                   {question.groupId
                     ? "Group questions resolve directly. Add a source or a note so anyone looking back can see why."
-                    : "A source URL or a note is required: every resolution needs recorded evidence."}
+                    : "Both a specific evidence sentence and a clickable source URL are required to publish a public resolution."}
                 </p>
                 <label>
-                  Source URL
+                  Source URL {!question.groupId && "(required)"}
                   <input type="url" placeholder="https://…" value={resolveSourceUrl} onChange={(e) => setResolveSourceUrl(e.target.value)} />
                 </label>
                 <label>
-                  Note {!resolveSourceUrl.trim() && "(required if no source URL)"}
+                  Evidence sentence {!question.groupId ? "(required, min 15 chars)" : !resolveSourceUrl.trim() ? "(required if no source URL)" : ""}
                   <textarea
-                    placeholder="Evidence or context for this resolution"
+                    placeholder="Specific deciding fact (e.g. Sensex closed at 90,412 on Friday, above 90,000.)"
                     value={resolveNote}
                     onChange={(e) => setResolveNote(e.target.value)}
                   />
@@ -547,7 +548,11 @@ export function QuestionDetailPage() {
                       key={d}
                       className={d === "YES" ? "btn" : "btn btn--ghost"}
                       onClick={() => handleResolve(d)}
-                      disabled={!resolveSourceUrl.trim() && !resolveNote.trim()}
+                      disabled={
+                        question.groupId
+                          ? !resolveSourceUrl.trim() && !resolveNote.trim()
+                          : !resolveSourceUrl.trim() || resolveNote.trim().length < 15
+                      }
                     >
                       Resolve: {outcomeLabel(question, d)}
                     </button>

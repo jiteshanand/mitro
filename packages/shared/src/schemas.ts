@@ -216,6 +216,26 @@ export const resolveQuestionSchema = z
   .superRefine(resolutionEvidenceRefinement);
 export type ResolveQuestionInput = z.infer<typeof resolveQuestionSchema>;
 
+const GENERIC_NOTE_RE = /^(resolved|yes|no|done|confirmed|resolved against|see source|as expected|test|ok)\b[\s.!]*$/i;
+
+/** Public resolutions require the full evidence trio: specific fact + clickable http(s) source URL + moderator role. */
+export const publicResolveQuestionSchema = z.object({
+  resolution: z.nativeEnum(Resolution),
+  sourceUrl: z
+    .string()
+    .trim()
+    .url("Provide a valid official source URL (https://…)")
+    .max(500)
+    .refine((u) => /^https?:\/\//i.test(u), "Source URL must start with http:// or https://"),
+  note: z
+    .string()
+    .trim()
+    .min(15, "Provide a specific evidence sentence (at least 15 characters)")
+    .max(1000)
+    .refine((n) => !GENERIC_NOTE_RE.test(n), "Evidence sentence must state the specific deciding fact, not generic boilerplate"),
+});
+export type PublicResolveQuestionInput = z.infer<typeof publicResolveQuestionSchema>;
+
 export const rejectQuestionSchema = z.object({
   reason: z.string().min(5).max(500),
 });

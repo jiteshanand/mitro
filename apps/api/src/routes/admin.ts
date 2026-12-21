@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import {
-  resolveQuestionSchema,
+  publicResolveQuestionSchema,
   rejectQuestionSchema,
   upholdDisputeSchema,
   dismissDisputeSchema,
@@ -105,7 +105,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.post("/admin/questions/:id/resolve", guards, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const body = resolveQuestionSchema.parse(request.body);
+    const body = publicResolveQuestionSchema.parse(request.body);
     const adminId = request.authUser!.sub;
 
     const question = await prisma.question.findUnique({ where: { id } });

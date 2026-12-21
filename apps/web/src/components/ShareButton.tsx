@@ -16,6 +16,8 @@ interface ShareButtonProps {
   status?: QuestionStatus;
   resolution?: Resolution | null;
   outcomes?: QuestionOutcomes;
+  /** True only when both an evidence sentence and a clickable source URL exist. */
+  hasEvidence?: boolean;
   /** Set for private group questions — the shared link also invites the recipient to the group. */
   groupInvite?: GroupInvite | null;
   compact?: boolean;
@@ -30,6 +32,7 @@ export function ShareButton({
   status,
   resolution,
   outcomes,
+  hasEvidence = false,
   groupInvite,
   compact,
   pill,
@@ -53,7 +56,9 @@ export function ShareButton({
   const url = getShareUrl(questionId, user?.referralCode);
   const resolvedLabel = status === "RESOLVED" && resolution && outcomes ? outcomeLabel(outcomes, resolution) : null;
   const whatsappText = resolvedLabel
-    ? `Resolved: ${resolvedLabel} — see the crowd result & evidence on Mitro. Call the next one 👇`
+    ? hasEvidence
+      ? `Resolved: ${resolvedLabel} — see the crowd result & evidence on Mitro. Call the next one 👇`
+      : `Resolved: ${resolvedLabel} — see the crowd result on Mitro. Call the next one 👇`
     : status === "WITHDRAWN"
       ? "Voided on Mitro — see the note & call the next one 👇"
       : "What's your call? Vote on Mitro 👇";

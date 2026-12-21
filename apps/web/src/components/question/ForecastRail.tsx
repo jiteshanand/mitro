@@ -278,25 +278,18 @@ export function ForecastResult({ question: q, showWhoCalledIt = false, children 
         </p>
       )}
       {q.status === "DISPUTED" && <p className="frail__note">Under review: a member disputed this outcome.</p>}
-      <p className="frail__note">
-        {q.resolutionNote || "Resolved against the question's published resolution rule and source policy."}
-      </p>
-      {(() => {
-        const criteriaUrl = q.resolutionCriteria.match(/https?:\/\/[^\s)<>]+/)?.[0]?.replace(/[.,;!?]+$/, "");
-        const href = q.resolutionSourceUrl || criteriaUrl;
-        if (href) {
-          return (
-            <a className="frail__source" href={href} target="_blank" rel="noreferrer">
-              {q.resolutionSourceUrl ? "View resolution source ↗" : "View official source policy ↗"}
-            </a>
-          );
-        }
-        return q.status === "RESOLVED" ? (
+      {q.resolutionNote && <p className="frail__note">{q.resolutionNote}</p>}
+      {q.resolutionSourceUrl ? (
+        <a className="frail__source" href={q.resolutionSourceUrl} target="_blank" rel="noreferrer">
+          View resolution source ↗
+        </a>
+      ) : (
+        q.status === "RESOLVED" && (
           <p className="muted-text" style={{ margin: 0, fontSize: 12 }}>
-            No external evidence URL recorded for this resolution.
+            Source unavailable — outcome based on moderator record.
           </p>
-        ) : null;
-      })()}
+        )
+      )}
       {showWhoCalledIt && q.outcome && q.outcome.totalCount > 0 && (
         <div className="frail__who">
           <span className="frail__who-label">Who called it</span>

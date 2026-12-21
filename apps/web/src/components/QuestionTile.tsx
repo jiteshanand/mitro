@@ -169,6 +169,7 @@ export function QuestionTile({ question: q, loggedIn, canVote, preview = false, 
               status={q.status}
               resolution={q.resolution}
               outcomes={q}
+              hasEvidence={Boolean(q.resolutionNote?.trim() && q.resolutionSourceUrl?.trim())}
               groupInvite={groupInvite}
             />
           )}
