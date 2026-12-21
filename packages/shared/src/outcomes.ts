@@ -37,10 +37,19 @@ export function initialsOf(name: string): string {
   return (first + last).toUpperCase();
 }
 
-/** "62% say Yes", or for A/B the leading option: "62% back India". */
+/** Single rounding rule for every card, gauge, chart endpoint, and share preview:
+ * round Yes to the nearest integer (0–100) and derive No as 100 - yes so the two
+ * sides always sum to 100% and match across every surface at the same instant. */
+export function splitPercentages(yesWeightedPct: number): { yes: number; no: number } {
+  const clamped = Math.max(0, Math.min(100, yesWeightedPct));
+  const yes = Math.round(clamped);
+  return { yes, no: 100 - yes };
+}
+
+/** "Confidence-weighted crowd: Yes 62%", or for A/B the leading option: "Confidence-weighted crowd: India 62%". */
 export function consensusSummary(q: QuestionOutcomes, yesWeightedPct: number): string {
-  if (q.type !== "AB") return `${yesWeightedPct.toFixed(0)}% say Yes`;
-  const leading: VoteDirection = yesWeightedPct >= 50 ? "YES" : "NO";
-  const pct = leading === "YES" ? yesWeightedPct : 100 - yesWeightedPct;
-  return `${pct.toFixed(0)}% back ${outcomeLabel(q, leading)}`;
+  const { yes, no } = splitPercentages(yesWeightedPct);
+  const leading: VoteDirection = yes >= 50 ? "YES" : "NO";
+  const pct = leading === "YES" ? yes : no;
+  return `Confidence-weighted crowd: ${outcomeLabel(q, leading)} ${pct}%`;
 }

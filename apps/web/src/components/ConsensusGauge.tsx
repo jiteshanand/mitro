@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { outcomeLabel, type QuestionOutcomes } from "@mitro/shared";
+import { outcomeLabel, splitPercentages, type QuestionOutcomes } from "@mitro/shared";
 
 interface ConsensusGaugeProps {
   yesWeightedPct: number;
@@ -12,32 +12,31 @@ interface ConsensusGaugeProps {
 
 /** The arc plus one plain sentence; the per-option breakdown is `OutcomeRows`. */
 export function ConsensusGauge({ yesWeightedPct, outcomes, totalVotes, large, sentenceOnly }: ConsensusGaugeProps) {
-  const yes = Math.max(0, Math.min(100, yesWeightedPct));
-  const no = 100 - yes;
+  const { yes, no } = splitPercentages(yesWeightedPct);
   const ab = outcomes.type === "AB";
   const yesLabel = outcomeLabel(outcomes, "YES");
   const noLabel = outcomeLabel(outcomes, "NO");
   const empty = totalVotes === 0;
-  const even = !empty && Math.round(yes) === 50;
+  const even = !empty && yes === 50;
   const noLeads = yes < 50;
 
   let centre: string;
   let sentence: ReactNode;
   if (empty) {
     centre = "–";
-    sentence = "No predictions yet";
+    sentence = "No calls yet";
   } else if (even) {
     centre = "50/50";
     sentence = (
       <>
-        The crowd is <strong>evenly split</strong>
+        Confidence-weighted crowd: <strong>evenly split</strong>
       </>
     );
   } else {
-    centre = `${(noLeads ? no : yes).toFixed(0)}%`;
+    centre = `${noLeads ? no : yes}%`;
     sentence = (
       <>
-        of predictors say <strong>{noLeads ? noLabel : yesLabel}</strong>
+        confidence-weighted crowd: <strong>{noLeads ? noLabel : yesLabel}</strong>
       </>
     );
   }

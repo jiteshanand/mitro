@@ -309,11 +309,16 @@ export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 
 export const ANALYTICS_EVENTS = [
   "detail_view",
+  "result_view",
+  "resolved_filter_click",
   "share_click",
   "login_prompt",
   "login_success",
+  "login_success_return",
   "first_call",
+  "first_call_after_login",
   "invite_sent",
+  "invite_join_after_login",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
 

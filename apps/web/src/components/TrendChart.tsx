@@ -8,7 +8,7 @@ import {
   ReferenceLine,
   Tooltip,
 } from "recharts";
-import { outcomeLabel, type AggregateSnapshotDTO, type QuestionOutcomes } from "@mitro/shared";
+import { outcomeLabel, splitPercentages, type AggregateSnapshotDTO, type QuestionOutcomes } from "@mitro/shared";
 
 export type TrendRange = "1h" | "24h" | "7d" | "all";
 
@@ -17,6 +17,8 @@ interface TrendChartProps {
   range: TrendRange;
   onRangeChange: (range: TrendRange) => void;
   outcomes: QuestionOutcomes;
+  /** Live crowd aggregate so the chart's right-hand endpoint always matches the current gauge. */
+  currentAggregate?: { yesWeightedPct: number; totalVotes: number };
   /** When the surrounding card already names the two lines. */
   hideLegend?: boolean;
 }
@@ -93,7 +95,7 @@ function makeEndLabel(color: string, name: string, lastIndex: number) {
           {name}
         </text>
         <text x={x + 8} y={y + 12} fontSize={14} fontWeight={800} fill={color}>
-          {value.toFixed(0)}%
+          {Math.round(value)}%
         </text>
       </g>
     );
@@ -105,7 +107,7 @@ function shortLabel(label: string): string {
   return label.length > 7 ? `${label.slice(0, 6)}…` : label;
 }
 
-export function TrendChart({ snapshots, range, onRangeChange, outcomes, hideLegend }: TrendChartProps) {
+export function TrendChart({ snapshots, range, onRangeChange, outcomes, currentAggregate, hideLegend }: TrendChartProps) {
   const labels = { yes: outcomeLabel(outcomes, "YES"), no: outcomeLabel(outcomes, "NO") };
   const abClass = outcomes.type === "AB" ? " is-ab" : "";
   const legend = hideLegend ? (
@@ -147,11 +149,29 @@ export function TrendChart({ snapshots, range, onRangeChange, outcomes, hideLege
     );
   }
 
-  const data: TrendPoint[] = snapshots.map((s) => ({
-    ...s,
-    noWeightedPct: 100 - s.yesWeightedPct,
-    t: new Date(s.timestamp).getTime(),
-  }));
+  const base: TrendPoint[] = snapshots.map((s) => {
+    const { yes, no } = splitPercentages(s.yesWeightedPct);
+    return {
+      ...s,
+      yesWeightedPct: yes,
+      noWeightedPct: no,
+      t: new Date(s.timestamp).getTime(),
+    };
+  });
+  const data = [...base];
+  if (currentAggregate && currentAggregate.totalVotes > 0 && data.length > 0) {
+    const live = splitPercentages(currentAggregate.yesWeightedPct);
+    const tail = data[data.length - 1];
+    if (tail.yesWeightedPct !== live.yes || tail.totalVotes !== currentAggregate.totalVotes) {
+      data.push({
+        timestamp: new Date().toISOString(),
+        yesWeightedPct: live.yes,
+        noWeightedPct: live.no,
+        totalVotes: currentAggregate.totalVotes,
+        t: Math.max(Date.now(), tail.t + 1000),
+      });
+    }
+  }
   const lastIndex = data.length - 1;
   // A short history under a wide range would otherwise repeat the same date on every tick.
   const spanMs = data[lastIndex].t - data[0].t;

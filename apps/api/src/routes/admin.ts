@@ -364,11 +364,16 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const toMap = (rows: { name: string; _count: { _all: number } }[]) => {
       const out: Record<string, number> = {
         detail_view: 0,
+        result_view: 0,
+        resolved_filter_click: 0,
         share_click: 0,
         login_prompt: 0,
         login_success: 0,
+        login_success_return: 0,
         first_call: 0,
+        first_call_after_login: 0,
         invite_sent: 0,
+        invite_join_after_login: 0,
       };
       for (const r of rows) out[r.name] = r._count._all;
       return out;

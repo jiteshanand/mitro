@@ -230,11 +230,16 @@ function AnalyticsTab() {
             {(
               [
                 ["detail_view", "Detail views"],
+                ["result_view", "Result views"],
+                ["resolved_filter_click", "Resolved filter"],
                 ["share_click", "Share clicks"],
                 ["login_prompt", "Login prompts"],
                 ["login_success", "Logins"],
+                ["login_success_return", "Return logins"],
                 ["first_call", "First calls"],
+                ["first_call_after_login", "1st call post-login"],
                 ["invite_sent", "Invites sent"],
+                ["invite_join_after_login", "Invite joins"],
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="stat-tile">

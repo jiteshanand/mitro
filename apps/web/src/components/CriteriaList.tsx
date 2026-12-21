@@ -49,11 +49,26 @@ function parseProse(criteria: string): Item[] | null {
 }
 
 const ICONS: Record<Item["kind"], string> = { yes: "✓", no: "✓", source: "🔗", void: "⊘" };
+const URL_RE = /(https?:\/\/[^\s)<>]+)/g;
+
+function renderWithLinks(text: string) {
+  const parts = text.split(URL_RE);
+  if (parts.length === 1) return text;
+  return parts.map((part, idx) =>
+    /^https?:\/\//.test(part) ? (
+      <a key={idx} href={part.replace(/[.,;!?]+$/, "")} target="_blank" rel="noopener noreferrer" className="criteria-link">
+        {part.replace(/[.,;!?]+$/, "")} ↗
+      </a>
+    ) : (
+      part
+    ),
+  );
+}
 
 /** Resolution criteria as a checklist when they're in the wizard's format, else plain text. */
 export function CriteriaList({ criteria }: { criteria: string }) {
   const items = parse(criteria) ?? parseProse(criteria);
-  if (!items) return <p className="criteria-plain">{criteria}</p>;
+  if (!items) return <p className="criteria-plain">{renderWithLinks(criteria)}</p>;
   return (
     <ul className="criteria-list">
       {items.map((item, i) => (
@@ -62,7 +77,7 @@ export function CriteriaList({ criteria }: { criteria: string }) {
             {ICONS[item.kind]}
           </span>
           <span>
-            <b>{item.label}:</b> {item.text}
+            <b>{item.label}:</b> {renderWithLinks(item.text)}
           </span>
         </li>
       ))}

@@ -6,10 +6,12 @@ import { trackEvent } from "./analytics.js";
 
 const RETURN_TO_KEY = "mitro.returnTo";
 
-/** Where the user was headed before being sent to log in. */
+/** Where the user was headed before being sent to log in (preserving query string and hash). */
 export function useReturnTo(): string {
   const location = useLocation();
-  return (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? "/";
+  const from = (location.state as { from?: { pathname: string; search?: string; hash?: string } } | null)?.from;
+  if (!from?.pathname) return "/";
+  return `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`;
 }
 
 /** Survives the full-page round trip through Google. */
@@ -30,7 +32,15 @@ export function useFinishSignIn() {
   return useCallback(
     (res: AuthResponse, returnTo: string) => {
       startSession(res);
+      try {
+        sessionStorage.setItem("mitro.justLoggedIn", "1");
+      } catch {
+        // Ignore storage errors.
+      }
       trackEvent("login_success", { meta: { source: "page" } });
+      if (returnTo && returnTo !== "/") {
+        trackEvent("login_success_return", { meta: { target: returnTo.slice(0, 80) } });
+      }
       if (res.needsOnboarding) navigate("/welcome", { replace: true, state: { from: { pathname: returnTo } } });
       else navigate(returnTo, { replace: true });
     },

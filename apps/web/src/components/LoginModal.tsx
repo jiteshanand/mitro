@@ -53,10 +53,20 @@ export function LoginModal({ open, onClose, returnTo, initialMode = "login", tit
 
   const complete = (res: AuthResponse) => {
     startSession(res);
+    try {
+      sessionStorage.setItem("mitro.justLoggedIn", "1");
+    } catch {
+      // Ignore storage errors.
+    }
     trackEvent("login_success", { meta: { source: "modal", mode } });
+    if (returnTo && returnTo !== "/") {
+      trackEvent("login_success_return", { meta: { target: returnTo.slice(0, 80) } });
+    }
     onClose();
     if (res.needsOnboarding) {
       navigate("/welcome", { replace: true, state: { from: { pathname: returnTo } } });
+    } else if (returnTo.includes("#discussion")) {
+      window.setTimeout(() => document.getElementById("discussion")?.scrollIntoView({ behavior: "smooth" }), 80);
     }
   };
 

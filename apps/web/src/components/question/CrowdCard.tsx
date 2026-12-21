@@ -1,4 +1,4 @@
-import { HIDDEN_SPLIT_MIN_VOTES, outcomeLabel, type AggregateSnapshotDTO, type QuestionDetailDTO } from "@mitro/shared";
+import { HIDDEN_SPLIT_MIN_VOTES, outcomeLabel, splitPercentages, type AggregateSnapshotDTO, type QuestionDetailDTO } from "@mitro/shared";
 import { SentimentGauge } from "../feed/SentimentGauge.js";
 import { TrendChart, type TrendRange } from "../TrendChart.js";
 
@@ -11,8 +11,7 @@ interface CrowdCardProps {
 
 /** The crowd's current call, how far it moved this week, and the full trend. */
 export function CrowdCard({ question: q, snapshots, range, onRangeChange }: CrowdCardProps) {
-  const yes = Math.round(q.aggregate.yesWeightedPct);
-  const no = 100 - yes;
+  const { yes, no } = splitPercentages(q.aggregate.yesWeightedPct);
   const splitHidden = Boolean(q.aggregate.splitHidden);
   const yesLabel = outcomeLabel(q, "YES");
   const delta = q.weekAgoYesPct === null || splitHidden ? null : yes - Math.round(q.weekAgoYesPct);
@@ -66,7 +65,14 @@ export function CrowdCard({ question: q, snapshots, range, onRangeChange }: Crow
       {splitHidden ? (
         <div className="trend-chart--empty">The trend starts once {HIDDEN_SPLIT_MIN_VOTES} people have called.</div>
       ) : (
-        <TrendChart snapshots={snapshots} range={range} onRangeChange={onRangeChange} outcomes={q} hideLegend />
+        <TrendChart
+          snapshots={snapshots}
+          range={range}
+          onRangeChange={onRangeChange}
+          outcomes={q}
+          currentAggregate={q.aggregate}
+          hideLegend
+        />
       )}
     </section>
   );

@@ -1,8 +1,9 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import type { QuestionSummaryDTO, CastVoteInput } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
+import { trackEvent } from "../lib/analytics.js";
 import { StarRating } from "../components/StarRating.js";
 import { ConsensusGauge } from "../components/ConsensusGauge.js";
 import { CategoryTag } from "../components/CategoryTag.js";
@@ -26,6 +27,8 @@ const SORT_OPTIONS: { value: string; label: string }[] = [
  * length of the whole question catalog. */
 export function AllQuestionsPage() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const statusFilter: "OPEN" | "RESOLVED" = searchParams.get("status") === "RESOLVED" ? "RESOLVED" : "OPEN";
   const [questions, setQuestions] = useState<QuestionSummaryDTO[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,6 +39,16 @@ export function AllQuestionsPage() {
   const [category, setCategory] = useState("");
   const [sort, setSort] = useState("quality");
   const [view, setView] = useState<"grid" | "list">("grid");
+
+  const setStatusTab = (next: "OPEN" | "RESOLVED") => {
+    if (next === "RESOLVED" && statusFilter !== "RESOLVED") {
+      trackEvent("resolved_filter_click");
+    }
+    const p = new URLSearchParams(searchParams);
+    if (next === "RESOLVED") p.set("status", "RESOLVED");
+    else p.delete("status");
+    setSearchParams(p, { replace: true });
+  };
 
   useEffect(() => {
     api.getCategories().then(setCategories).catch(() => {});
@@ -52,11 +65,11 @@ export function AllQuestionsPage() {
     }
     setLoading(true);
     api
-      .listQuestions({ status: "OPEN", sort, ...(category ? { category } : {}), ...(search ? { search } : {}) })
+      .listQuestions({ status: statusFilter, sort, ...(category ? { category } : {}), ...(search ? { search } : {}) })
       .then(setQuestions)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load questions"))
       .finally(() => setLoading(false));
-  }, [search, category, sort, user?.id]);
+  }, [statusFilter, search, category, sort, user?.id]);
 
   const handleVote = async (questionId: string, input: CastVoteInput) => {
     const { aggregate, myVote, commentCount } = await api.castVote(questionId, input);
@@ -65,10 +78,24 @@ export function AllQuestionsPage() {
 
   return (
     <div>
-      <h2 style={{ marginBottom: 4 }}>All questions</h2>
-      <p className="muted-text" style={{ marginTop: 0, marginBottom: 16 }}>
-        Browse and filter every open question on Mitro.
-      </p>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 12 }}>
+        <div>
+          <h2 style={{ marginBottom: 4 }}>All questions</h2>
+          <p className="muted-text" style={{ margin: 0 }}>
+            {statusFilter === "RESOLVED"
+              ? "Public resolved questions with outcomes and evidence."
+              : "Browse and filter every open question on Mitro."}
+          </p>
+        </div>
+        <div className="sort-tabs" role="tablist" aria-label="Question status">
+          <button type="button" role="tab" aria-selected={statusFilter === "OPEN"} className={statusFilter === "OPEN" ? "is-active" : ""} onClick={() => setStatusTab("OPEN")}>
+            Open
+          </button>
+          <button type="button" role="tab" aria-selected={statusFilter === "RESOLVED"} className={statusFilter === "RESOLVED" ? "is-active" : ""} onClick={() => setStatusTab("RESOLVED")}>
+            Resolved
+          </button>
+        </div>
+      </div>
 
       <div className="controls-bar">
         <div className="controls-bar__search">

@@ -61,7 +61,11 @@ export function QuestionDetailPage() {
   const [range, setRange] = useState<TrendRange>("all");
   const [imageNote, setImageNote] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(location.hash === "#rules" ? "rules" : "discussion");
-  const [loginModal, setLoginModal] = useState<{ open: boolean; mode: "login" | "register" }>({ open: false, mode: "login" });
+  const [loginModal, setLoginModal] = useState<{ open: boolean; mode: "login" | "register"; trigger: string }>({
+    open: false,
+    mode: "login",
+    trigger: "cta",
+  });
   const [showSoftPrompt, setShowSoftPrompt] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const trackedViewRef = useRef<string | null>(null);
@@ -70,7 +74,7 @@ export function QuestionDetailPage() {
   const openLoginModal = useCallback(
     (trigger: string, mode: "login" | "register" = "login") => {
       trackEvent("login_prompt", { questionId: id, meta: { trigger } });
-      setLoginModal({ open: true, mode });
+      setLoginModal({ open: true, mode, trigger });
     },
     [id],
   );
@@ -94,12 +98,13 @@ export function QuestionDetailPage() {
     load().catch((err) => setError(err instanceof Error ? err.message : "Failed to load question"));
   }, [load, user?.id]);
 
-  // Analytics detail_view + soft login prompt on a guest's 2nd public detail view.
+  // Analytics detail_view / result_view + soft login prompt on a guest's 2nd public detail view.
   useEffect(() => {
     if (!question) return;
     if (trackedViewRef.current !== question.id) {
       trackedViewRef.current = question.id;
-      trackEvent("detail_view", {
+      const isResult = question.status === "RESOLVED" || question.status === "DISPUTED" || question.status === "WITHDRAWN";
+      trackEvent(isResult ? "result_view" : "detail_view", {
         questionId: question.id,
         meta: { loggedIn: Boolean(user), status: question.status },
       });
@@ -181,6 +186,14 @@ export function QuestionDetailPage() {
   const handleVote = async (input: CastVoteInput) => {
     if (!id) return;
     await api.castVote(id, input);
+    try {
+      if (sessionStorage.getItem("mitro.justLoggedIn") === "1") {
+        sessionStorage.removeItem("mitro.justLoggedIn");
+        trackEvent("first_call_after_login", { questionId: id });
+      }
+    } catch {
+      // Ignore storage errors.
+    }
     setQuestion(await api.getQuestion(id));
     setCommentsVersion((v) => v + 1);
   };
@@ -383,9 +396,11 @@ export function QuestionDetailPage() {
     railBody = (
       <ForecastResult question={question} showWhoCalledIt={Boolean(user)}>
         {!user && (
-          <button type="button" className="frail__submit" onClick={() => openLoginModal("cta")}>
-            Log in to make your next call
-          </button>
+          <div className="frail__row" style={{ marginTop: 4 }}>
+            <Link to="/questions" className="frail__submit" style={{ textAlign: "center", textDecoration: "none" }}>
+              Call the next one →
+            </Link>
+          </div>
         )}
         {canDispute && !disputing && (
           <button type="button" className="frail__dispute" onClick={() => setDisputing(true)}>
@@ -650,6 +665,12 @@ export function QuestionDetailPage() {
                 <dt>Closes</dt>
                 <dd className="num">{formatIst(question.closesAt)}</dd>
               </div>
+              {question.resolvedAt && (
+                <div>
+                  <dt>Resolved</dt>
+                  <dd className="num">{formatIst(question.resolvedAt)}</dd>
+                </div>
+              )}
               <div>
                 <dt>Category</dt>
                 <dd>
@@ -749,7 +770,7 @@ export function QuestionDetailPage() {
       <LoginModal
         open={loginModal.open}
         initialMode={loginModal.mode}
-        returnTo={`${location.pathname}${location.search}`}
+        returnTo={`${location.pathname}${location.search}${loginModal.trigger === "comment" ? "#discussion" : ""}`}
         onClose={() => setLoginModal((m) => ({ ...m, open: false }))}
       />
     </div>
