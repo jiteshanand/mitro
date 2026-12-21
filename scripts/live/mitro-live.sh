@@ -38,7 +38,7 @@ plist() { echo "$AGENTS/$(label "$1").plist"; }
 program_args() {
   case "$1" in
     # Homebrew installs, run here because `brew services` also needs ~/Library/LaunchAgents.
-    postgres) printf '<string>/opt/homebrew/opt/postgresql@16/bin/postgres</string><string>-D</string><string>/opt/homebrew/var/postgresql@16</string>' ;;
+    postgres) printf '<string>/bin/bash</string><string>%s</string>' "$AGENTS/postgres-run.sh" ;;
     redis) printf '<string>/opt/homebrew/opt/redis/bin/redis-server</string><string>/opt/homebrew/etc/redis.conf</string>' ;;
     # No `tsx watch` for the API: its watcher outlives a crashed server, so
     # launchd would never see the exit. After API code changes: `restart api`.
@@ -108,6 +108,7 @@ case "${1:-status}" in
   install)
     mkdir -p "$AGENTS" "$LOGS"
     cp "$ROOT/scripts/live/tunnel-run.sh" "$AGENTS/tunnel-run.sh"
+    cp "$ROOT/scripts/live/postgres-run.sh" "$AGENTS/postgres-run.sh"
     shift
     [ -d "$ROOT/apps/web/dist" ] || build_site
     for svc in "${@:-${SERVICES[@]}}"; do
@@ -123,7 +124,8 @@ case "${1:-status}" in
     echo "Waiting for the servers and the tunnel…"
     for _ in $(seq 1 45); do
       [ -n "$(tunnel_url)" ] && grep -aqE "Registered tunnel connection|Registered connection" "$LOGS/tunnel.log" &&
-        curl -s -o /dev/null --max-time 2 http://localhost:4000/health && break
+        curl -s -o /dev/null --max-time 2 http://localhost:4000/health &&
+        /opt/homebrew/opt/postgresql@16/bin/pg_isready -q -h localhost -p 5432 && break
       sleep 2
     done
     "$0" status
