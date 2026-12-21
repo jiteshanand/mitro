@@ -216,6 +216,7 @@ function AppShell() {
       <Routes>
             <Route path="/" element={<QuestionFeedPage />} />
             <Route path="/questions" element={<AllQuestionsPage />} />
+            <Route path="/questions/new" element={<Navigate to="/new" replace />} />
             <Route path="/questions/:id" element={<QuestionDetailPage />} />
             <Route path="/leagues" element={<LeaguesIndexPage />} />
             <Route path="/leagues/:slug" element={<LeaguePage />} />

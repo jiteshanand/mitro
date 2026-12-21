@@ -97,7 +97,9 @@ export function QuestionHeader({ question: q, description, edited, hideIdentity 
             <span className="num">
               {q.status === "OPEN"
                 ? `${closesInLabel(q.closesAt)} · ${formatExactCloseIst(q.closesAt)}`
-                : `${status} · ${formatExactCloseIst(q.closesAt)}`}
+                : q.status === "RESOLVED" && q.resolvedAt
+                  ? `${status} · ${formatExactCloseIst(q.resolvedAt)}`
+                  : `${status} · ${formatExactCloseIst(q.closesAt)}`}
             </span>
           )}
           {edited && (

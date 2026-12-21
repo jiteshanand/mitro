@@ -5,7 +5,7 @@ import { api, ApiError } from "../lib/api.js";
 import { consumeStoredReferralCode } from "../lib/apiBase.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { useAuthConfig } from "../lib/useAuthConfig.js";
-import { peekPendingCall } from "../lib/pendingCall.js";
+import { clearPendingCall, peekPendingCall } from "../lib/pendingCall.js";
 import { trackEvent } from "../lib/analytics.js";
 import { GoogleSignInButton } from "./OAuthButtons.js";
 import { Turnstile } from "./Turnstile.js";
@@ -137,19 +137,28 @@ export function LoginModal({ open, onClose, returnTo, initialMode = "login", tit
         ) : (
           <>
             {(() => {
-              const pending = peekPendingCall();
+              const isDebate = returnTo.includes("#discussion");
+              const rawPending = peekPendingCall();
+              const pending = !isDebate && rawPending && returnTo.startsWith(`/questions/${rawPending.questionId}`) ? rawPending : null;
+              if (rawPending && !pending) clearPendingCall();
               const heading =
                 title ??
                 (pending
                   ? `${mode === "login" ? "Log in" : "Sign up"} to lock in “${pending.label}”`
-                  : mode === "login"
-                    ? "Log in to lock your call"
-                    : "Join Mitro");
+                  : isDebate
+                    ? mode === "login"
+                      ? "Log in to join the debate"
+                      : "Sign up to join the debate"
+                    : mode === "login"
+                      ? "Log in to lock your call"
+                      : "Join Mitro");
               const sub =
                 subtitle ??
                 (pending
                   ? `You'll stay on this question with “${pending.label}” pre-selected so you can set confidence and confirm.`
-                  : "You'll stay right on this question once you're in.");
+                  : isDebate
+                    ? "You'll jump straight to the hot takes once you're in."
+                    : "You'll stay right on this question once you're in.");
               return (
                 <>
                   <h2 id="auth-modal-title">{heading}</h2>

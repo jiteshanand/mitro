@@ -31,6 +31,7 @@ import { ActivityPanel } from "../components/question/ActivityPanel.js";
 import { CircleCalls } from "../components/question/CircleCalls.js";
 import { LoginModal } from "../components/LoginModal.js";
 import { recordGuestDetailView, trackEvent } from "../lib/analytics.js";
+import { clearPendingCall } from "../lib/pendingCall.js";
 
 const EDITABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
 const WITHDRAWABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
@@ -73,6 +74,7 @@ export function QuestionDetailPage() {
 
   const openLoginModal = useCallback(
     (trigger: string, mode: "login" | "register" = "login") => {
+      if (trigger !== "vote") clearPendingCall();
       trackEvent("login_prompt", { questionId: id, meta: { trigger } });
       setLoginModal({ open: true, mode, trigger });
     },

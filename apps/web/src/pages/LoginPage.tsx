@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../lib/api.js";
 import { useAuthConfig } from "../lib/useAuthConfig.js";
 import { useFinishSignIn, useReturnTo } from "../lib/useFinishSignIn.js";
-import { peekPendingCall } from "../lib/pendingCall.js";
+import { clearPendingCall, peekPendingCall } from "../lib/pendingCall.js";
 import { GoogleSignInButton } from "../components/OAuthButtons.js";
 import { VerifyEmailStep } from "../components/VerifyEmailStep.js";
 
@@ -50,17 +50,36 @@ export function LoginPage() {
     );
   }
 
-  const pendingCall = peekPendingCall();
+  const rawPending = peekPendingCall();
+  // Only apply a pending Yes/No intent if we're actually returning to that exact question (not Ask, Circles, or Debate).
+  const pendingCall =
+    rawPending && returnTo === `/questions/${rawPending.questionId}` ? rawPending : null;
+  if (rawPending && !pendingCall) clearPendingCall();
+
+  const heading = pendingCall
+    ? `Log in to lock in “${pendingCall.label}”`
+    : returnTo === "/new"
+      ? "Log in to ask a question"
+      : returnTo.startsWith("/groups")
+        ? "Log in to open your circle"
+        : returnTo.includes("#discussion")
+          ? "Log in to join the debate"
+          : "Log in to Mitro";
+
+  const sub = pendingCall
+    ? `You'll return to the question with “${pendingCall.label}” pre-selected so you can set your confidence and confirm.`
+    : returnTo === "/new"
+      ? "You'll go straight to the question form once you're in."
+      : returnTo.startsWith("/groups")
+        ? "You'll return right to your circle once you're in."
+        : returnTo.includes("#discussion")
+          ? "You'll return straight to the debate section once you're in."
+          : null;
+
   return (
     <div className="card auth-card">
-      <h2 className="auth-card__title">
-        {pendingCall ? `Log in to lock in “${pendingCall.label}”` : "Log in to Mitro"}
-      </h2>
-      {pendingCall && (
-        <p className="muted-text auth-card__sub">
-          You'll return to the question with “{pendingCall.label}” pre-selected so you can set your confidence and confirm.
-        </p>
-      )}
+      <h2 className="auth-card__title">{heading}</h2>
+      {sub && <p className="muted-text auth-card__sub">{sub}</p>}
       {config?.google && (
         <>
           <GoogleSignInButton returnTo={returnTo} />

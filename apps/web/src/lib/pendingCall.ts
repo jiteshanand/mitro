@@ -31,14 +31,19 @@ export function peekPendingCall(questionId?: string): PendingCall | null {
   }
 }
 
-/** Read and clear once ForecastForm pre-selects the side for this question. */
-export function consumePendingCall(questionId: string): VoteDirection | null {
-  const pending = peekPendingCall(questionId);
-  if (!pending) return null;
+/** Clear any pending vote intent (e.g. when the visitor switches to Ask, Circles, or Debate login). */
+export function clearPendingCall(): void {
   try {
     sessionStorage.removeItem(PENDING_CALL_KEY);
   } catch {
     // Ignore storage errors.
   }
+}
+
+/** Read and clear once ForecastForm pre-selects the side for this question. */
+export function consumePendingCall(questionId: string): VoteDirection | null {
+  const pending = peekPendingCall(questionId);
+  if (!pending) return null;
+  clearPendingCall();
   return pending.direction;
 }
