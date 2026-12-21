@@ -39,7 +39,7 @@ export function CrowdCard({ question: q, snapshots, range, onRangeChange }: Crow
             <p className="crowd__note">
               {splitHidden
                 ? `Hidden votes · ${q.aggregate.totalVotes} of ${HIDDEN_SPLIT_MIN_VOTES} calls needed before the split shows`
-                : `Confidence-weighted · ${q.aggregate.totalVotes} prediction${q.aggregate.totalVotes === 1 ? "" : "s"}`}
+                : `% is confidence-weighted (50–100% caller confidence) · ${q.aggregate.totalVotes} called`}
             </p>
           </div>
         </div>

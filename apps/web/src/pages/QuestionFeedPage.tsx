@@ -64,6 +64,11 @@ export function QuestionFeedPage() {
   const [sort, setSort] = useState<SortKey>("trending");
 
   useEffect(() => {
+    if (!user) {
+      // Clear pressed vote states & rapid-fire sheet immediately on logout.
+      setQuestions((prev) => prev.map((q) => (q.myVote ? { ...q, myVote: null } : q)));
+      setRapidOpen(false);
+    }
     api
       .listQuestions({ status: "OPEN", sort: "active" })
       .then(setQuestions)
@@ -362,6 +367,7 @@ export function QuestionFeedPage() {
               ×
             </button>
             <RapidFireDeck
+              key={user?.id ?? "guest"}
               questions={rapid}
               loggedIn={loggedIn}
               weeklyCalls={weeklyCalls}

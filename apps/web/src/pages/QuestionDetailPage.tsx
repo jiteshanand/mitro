@@ -81,6 +81,16 @@ export function QuestionDetailPage() {
   }, [id]);
 
   useEffect(() => {
+    if (!user) {
+      // Immediately strip per-user state on logout so previous pressed states never linger.
+      setQuestion((prev) =>
+        prev ? { ...prev, myVote: null, myRating: null, isFollowing: false, myPoints: null, myScore: null, myCrowdPct: null } : prev,
+      );
+      setEditing(false);
+      setReporting(false);
+      setResolving(false);
+      setDisputing(false);
+    }
     load().catch((err) => setError(err instanceof Error ? err.message : "Failed to load question"));
   }, [load, user?.id]);
 
@@ -371,7 +381,7 @@ export function QuestionDetailPage() {
     railBody = <ForecastGuest question={question} onRequireLogin={openLoginModal} />;
   } else if (scored) {
     railBody = (
-      <ForecastResult question={question}>
+      <ForecastResult question={question} showWhoCalledIt={Boolean(user)}>
         {!user && (
           <button type="button" className="frail__submit" onClick={() => openLoginModal("cta")}>
             Log in to make your next call
@@ -431,7 +441,13 @@ export function QuestionDetailPage() {
       {backLink}
       <div className="qlayout">
         <div className="qlayout__main">
-          <QuestionHeader question={question} description={question.description} edited={wasEdited} actions={headerActions} />
+          <QuestionHeader
+            question={question}
+            description={question.description}
+            edited={wasEdited}
+            hideIdentity={!user}
+            actions={headerActions}
+          />
 
           {(imageNote || reportSent) && (
             <p className="muted-text qpage__note">{reportSent ? "Report sent. Thanks for flagging it." : imageNote}</p>
@@ -573,14 +589,20 @@ export function QuestionDetailPage() {
                   upvotesOpen={question.status === "OPEN" || question.status === "CLOSED"}
                   reloadKey={commentsVersion}
                   hiddenVotes={question.hiddenVotes}
+                  initialCount={takesCount}
                   onCountChange={setCommentCount}
                   onRequireLogin={openLoginModal}
                 />
               )}
               {tab === "rules" && (
                 <div className="qrules">
-                  <h3>How this resolves</h3>
+                  <h3>Resolution rule &amp; source policy</h3>
                   <CriteriaList criteria={question.resolutionCriteria} />
+                  <p className="qrules__void muted-text">
+                    <strong>Void conditions:</strong> If the underlying event is cancelled, abandoned without an official result, or
+                    becomes impossible to verify from a public source, the question is withdrawn and all predictions are voided so
+                    nobody's points change.
+                  </p>
                   <div className="qrules__rate">
                     <div>
                       <h4>Rate question clarity</h4>
@@ -658,12 +680,14 @@ export function QuestionDetailPage() {
                   </dd>
                 </div>
               )}
-              <div>
-                <dt>Asked by</dt>
-                <dd>
-                  <Link to={`/u/${question.author.id}`}>{question.author.displayName}</Link>
-                </dd>
-              </div>
+              {user && (
+                <div>
+                  <dt>Asked by</dt>
+                  <dd>
+                    <Link to={`/u/${question.author.id}`}>{question.author.displayName}</Link>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>Asked on</dt>
                 <dd className="num">{formatIst(question.createdAt, false)}</dd>

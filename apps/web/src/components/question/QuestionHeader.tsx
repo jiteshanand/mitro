@@ -22,12 +22,27 @@ interface QuestionHeaderProps {
   /** Omitted for logged-out visitors. */
   description?: string;
   edited?: boolean;
+  /** When true (logged-out view), show explicit "N called" count with no voter initials/avatars. */
+  hideIdentity?: boolean;
   /** Follow and the ⋯ menu. */
   actions?: ReactNode;
 }
 
+function formatExactCloseIst(iso: string): string {
+  return (
+    new Date(iso).toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }) + " IST"
+  );
+}
+
 /** Category and timing, who's called it, the title and summary, with a small photo. */
-export function QuestionHeader({ question: q, description, edited, actions }: QuestionHeaderProps) {
+export function QuestionHeader({ question: q, description, edited, hideIdentity = false, actions }: QuestionHeaderProps) {
   const status = STATUS_LABELS[q.status];
   const badge = voteBadge(q);
   const badgeTitle = q.votesRevealed
@@ -75,9 +90,15 @@ export function QuestionHeader({ question: q, description, edited, actions }: Qu
             <>
               <span className="qhead__flash">Flash room</span>
               <FlashCountdown closesAt={q.closesAt} />
+              <span aria-hidden="true">·</span>
+              <span className="num">{formatExactCloseIst(q.closesAt)}</span>
             </>
           ) : (
-            <span className="num">{q.status === "OPEN" ? closesInLabel(q.closesAt) : status}</span>
+            <span className="num">
+              {q.status === "OPEN"
+                ? `${closesInLabel(q.closesAt)} · ${formatExactCloseIst(q.closesAt)}`
+                : `${status} · ${formatExactCloseIst(q.closesAt)}`}
+            </span>
           )}
           {edited && (
             <>
@@ -87,7 +108,11 @@ export function QuestionHeader({ question: q, description, edited, actions }: Qu
           )}
         </div>
         <div className="qhead__right">
-          <AvatarStack initials={q.voterInitials} total={q.aggregate.totalVotes} />
+          {hideIdentity ? (
+            <span className="num qhead__calls">{q.aggregate.totalVotes} called</span>
+          ) : (
+            <AvatarStack initials={q.voterInitials} total={q.aggregate.totalVotes} />
+          )}
           {actions}
         </div>
       </div>

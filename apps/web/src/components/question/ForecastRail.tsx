@@ -11,6 +11,28 @@ import {
 } from "@mitro/shared";
 
 const PRESETS = [60, 75, 90, 100];
+const PENDING_CALL_KEY = "mitro.pendingCall";
+
+function rememberPendingCall(questionId: string, direction: VoteDirection): void {
+  try {
+    sessionStorage.setItem(PENDING_CALL_KEY, JSON.stringify({ questionId, direction }));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function consumePendingCall(questionId: string): VoteDirection | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_CALL_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { questionId?: string; direction?: VoteDirection };
+    if (parsed.questionId !== questionId || (parsed.direction !== "YES" && parsed.direction !== "NO")) return null;
+    sessionStorage.removeItem(PENDING_CALL_KEY);
+    return parsed.direction;
+  } catch {
+    return null;
+  }
+}
 
 interface ForecastFormProps {
   question: QuestionDetailDTO;
@@ -20,7 +42,7 @@ interface ForecastFormProps {
 /** Pick a side, set confidence, see what's at stake, add an optional hot take. */
 export function ForecastForm({ question: q, onVote }: ForecastFormProps) {
   const mine = q.myVote;
-  const [direction, setDirection] = useState<VoteDirection | null>(mine?.direction ?? null);
+  const [direction, setDirection] = useState<VoteDirection | null>(() => mine?.direction ?? consumePendingCall(q.id));
   const [confidence, setConfidence] = useState(mine?.confidence ?? 75);
   const [hotTake, setHotTake] = useState(mine?.hotTake ?? "");
   const [showTake, setShowTake] = useState(Boolean(mine?.hotTake));
@@ -29,7 +51,7 @@ export function ForecastForm({ question: q, onVote }: ForecastFormProps) {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    setDirection(mine?.direction ?? null);
+    setDirection(mine?.direction ?? consumePendingCall(q.id));
     setConfidence(mine?.confidence ?? 75);
     setHotTake(mine?.hotTake ?? "");
     setShowTake(Boolean(mine?.hotTake));
@@ -214,13 +236,22 @@ export function ForecastGuest({
               key={d}
               type="button"
               className={`frail__side frail__side--${d.toLowerCase()}`}
-              onClick={() => onRequireLogin("vote")}
+              onClick={() => {
+                rememberPendingCall(q.id, d);
+                onRequireLogin("vote");
+              }}
             >
               <span>{outcomeLabel(q, d)}</span>
               <span className="num frail__side-pct">{q.aggregate.splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
             </button>
           ) : (
-            <Link key={d} to="/login" state={{ from: location }} className={`frail__side frail__side--${d.toLowerCase()}`}>
+            <Link
+              key={d}
+              to="/login"
+              state={{ from: location }}
+              className={`frail__side frail__side--${d.toLowerCase()}`}
+              onClick={() => rememberPendingCall(q.id, d)}
+            >
               <span>{outcomeLabel(q, d)}</span>
               <span className="num frail__side-pct">{q.aggregate.splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
             </Link>
@@ -243,11 +274,13 @@ export function ForecastGuest({
 
 interface ForecastResultProps {
   question: QuestionDetailDTO;
+  /** "Who called it" summary is shown only for logged-in/circle viewers. */
+  showWhoCalledIt?: boolean;
   children?: ReactNode;
 }
 
 /** After resolution: the outcome, the evidence, and the viewer's points. */
-export function ForecastResult({ question: q, children }: ForecastResultProps) {
+export function ForecastResult({ question: q, showWhoCalledIt = false, children }: ForecastResultProps) {
   const won = q.myVote && q.resolution ? q.myVote.direction === q.resolution : null;
   return (
     <div className="frail__form">
@@ -267,7 +300,7 @@ export function ForecastResult({ question: q, children }: ForecastResultProps) {
           View resolution source ↗
         </a>
       )}
-      {q.outcome && q.outcome.totalCount > 0 && (
+      {showWhoCalledIt && q.outcome && q.outcome.totalCount > 0 && (
         <div className="frail__who">
           <span className="frail__who-label">Who called it</span>
           <strong className="num">

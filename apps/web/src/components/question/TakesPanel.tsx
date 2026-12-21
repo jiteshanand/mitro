@@ -26,8 +26,10 @@ interface TakesPanelProps {
   reloadKey: number;
   /** Picks behind takes are withheld by the API, so side filters have nothing to filter. */
   hiddenVotes?: boolean;
+  /** Total takes count known from the question summary (used for guest count-only teaser). */
+  initialCount?: number;
   onCountChange?: (count: number) => void;
-  /** Opens the in-place login modal when a guest tries to read more takes, comment, or upvote. */
+  /** Opens the in-place login modal when a guest tries to join the debate. */
   onRequireLogin?: (trigger: string) => void;
 }
 
@@ -42,6 +44,7 @@ export function TakesPanel({
   upvotesOpen,
   reloadKey,
   hiddenVotes = false,
+  initialCount = 0,
   onCountChange,
   onRequireLogin,
 }: TakesPanelProps) {
@@ -55,6 +58,7 @@ export function TakesPanel({
   const [reported, setReported] = useState<Set<string>>(new Set());
 
   const load = () => {
+    if (!user) return;
     api
       .getComments(questionId)
       .then((list) => {
@@ -63,7 +67,7 @@ export function TakesPanel({
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load the debate"));
   };
-  useEffect(load, [questionId, reloadKey]);
+  useEffect(load, [questionId, reloadKey, user?.id]);
 
   // Newest first, but the best-backed take for each side heads the clash.
   const ordered = useMemo(() => [...comments].reverse(), [comments]);
@@ -71,19 +75,37 @@ export function TakesPanel({
     comments.filter((c) => c.hotTake?.direction === d).sort((a, b) => b.upvotes - a.upvotes || b.createdAt.localeCompare(a.createdAt))[0];
   const topYes = topFor("YES");
   const topNo = topFor("NO");
-  const guestTeaser = useMemo(() => {
-    if (topYes && topNo) return [topYes, topNo];
-    return [...comments]
-      .sort((a, b) => b.upvotes - a.upvotes || b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 2);
-  }, [comments, topYes, topNo]);
-  const shown = user
-    ? filter === "all"
-      ? ordered
-      : ordered.filter((c) => c.hotTake?.direction === filter)
-    : guestTeaser;
-  const hiddenForGuest = user ? 0 : Math.max(0, comments.length - guestTeaser.length);
+  const shown = filter === "all" ? ordered : ordered.filter((c) => c.hotTake?.direction === filter);
   const ab = outcomes.type === "AB" ? " is-ab" : "";
+
+  if (!user) {
+    const count = initialCount;
+    return (
+      <div className="takes">
+        <div className="takes__gate" style={{ marginTop: 0 }}>
+          <div>
+            <strong>
+              {count > 0
+                ? `${count} hot ${count === 1 ? "take" : "takes"} — log in to join`
+                : "No hot takes yet — log in to start the debate"}
+            </strong>
+            <p className="muted-text">
+              Read everyone's reasoning, upvote the best calls, and put your own take on record.
+            </p>
+          </div>
+          {onRequireLogin ? (
+            <button type="button" className="btn" onClick={() => onRequireLogin("comment")}>
+              Log in to join the debate
+            </button>
+          ) : (
+            <Link to="/login" state={{ from: location }} className="btn">
+              Log in to join the debate
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const post = async (e: FormEvent) => {
     e.preventDefault();
@@ -185,13 +207,9 @@ export function TakesPanel({
 
       <div className="takes__bar">
         <span className="muted-text">
-          {user
-            ? `${shown.length} ${shown.length === 1 ? "take" : "takes"}`
-            : comments.length > 0
-              ? `Top ${shown.length} of ${comments.length} ${comments.length === 1 ? "take" : "takes"}`
-              : "0 takes"}
+          {shown.length} {shown.length === 1 ? "take" : "takes"}
         </span>
-        {user && !hiddenVotes && (
+        {!hiddenVotes && (
           <div className="seg" role="group" aria-label="Filter takes by side">
             {(["all", "YES", "NO"] as const).map((f) => (
               <button key={f} type="button" className={filter === f ? "is-on" : ""} onClick={() => setFilter(f)}>
@@ -274,32 +292,6 @@ export function TakesPanel({
             );
           })}
         </ul>
-      )}
-
-      {!user && (
-        <div className="takes__gate">
-          <div>
-            <strong>
-              {hiddenForGuest > 0
-                ? `${hiddenForGuest} more ${hiddenForGuest === 1 ? "take" : "takes"} in this debate`
-                : "Have a stronger take?"}
-            </strong>
-            <p className="muted-text">
-              {hiddenForGuest > 0
-                ? "Log in to read the full debate, upvote takes, and lock your call."
-                : "Log in to drop your reasoning on record and lock your call."}
-            </p>
-          </div>
-          {onRequireLogin ? (
-            <button type="button" className="btn" onClick={() => onRequireLogin("comment")}>
-              Log in to join the debate
-            </button>
-          ) : (
-            <Link to="/login" state={{ from: location }} className="btn">
-              Log in to join the debate
-            </Link>
-          )}
-        </div>
       )}
     </div>
   );

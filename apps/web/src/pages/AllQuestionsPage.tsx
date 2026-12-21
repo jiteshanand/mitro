@@ -47,13 +47,16 @@ export function AllQuestionsPage() {
   }, [searchInput]);
 
   useEffect(() => {
+    if (!user) {
+      setQuestions((prev) => prev.map((q) => (q.myVote ? { ...q, myVote: null } : q)));
+    }
     setLoading(true);
     api
       .listQuestions({ status: "OPEN", sort, ...(category ? { category } : {}), ...(search ? { search } : {}) })
       .then(setQuestions)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load questions"))
       .finally(() => setLoading(false));
-  }, [search, category, sort]);
+  }, [search, category, sort, user?.id]);
 
   const handleVote = async (questionId: string, input: CastVoteInput) => {
     const { aggregate, myVote, commentCount } = await api.castVote(questionId, input);
