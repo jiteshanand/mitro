@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { consensusSummary, type CastVoteInput, type QuestionSummaryDTO } from "@mitro/shared";
+import { consensusSummary, outcomeLabel, type CastVoteInput, type QuestionSummaryDTO } from "@mitro/shared";
 import { colorForCategory, iconForCategory } from "../lib/categoryColors.js";
 import { photoFallback, questionPhotoUrl } from "../lib/apiBase.js";
 import { daysUntilClose } from "../lib/time.js";
@@ -23,8 +23,19 @@ interface QuestionTileProps {
 }
 
 export function QuestionTile({ question: q, loggedIn, canVote, preview = false, ambient = false, onVote }: QuestionTileProps) {
+  const isResolved = q.status === "RESOLVED";
+  const isVoid = q.status === "WITHDRAWN";
   const closesInDays = daysUntilClose(q.closesAt);
-  const closesLabel = closesInDays <= 0 ? "Closed" : `Closes in ${closesInDays}d`;
+  const closesLabel = isResolved
+    ? q.resolvedAt
+      ? `Resolved ${new Date(q.resolvedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+      : "Resolved"
+    : isVoid
+      ? "Voided"
+      : closesInDays <= 0
+        ? "Closed"
+        : `Closes in ${closesInDays}d`;
+  const effectiveCanVote = canVote && q.status === "OPEN";
   // A private group question is shared as an invite to its group.
   const groupInvite = q.groupId && q.groupInviteCode ? { inviteCode: q.groupInviteCode, groupName: q.groupName ?? "the group" } : null;
   const shareable = !preview && (!q.groupId || Boolean(groupInvite));
@@ -82,6 +93,21 @@ export function QuestionTile({ question: q, loggedIn, canVote, preview = false, 
           )}
         </h3>
 
+        {isResolved && q.resolution && (
+          <div className="tile__outcome-row">
+            <span className={`frail__outcome frail__outcome--${q.resolution.toLowerCase()}${q.type === "AB" ? " is-ab" : ""}`}>
+              ✓ Resolved: {outcomeLabel(q, q.resolution)}
+            </span>
+            {q.resolutionSourceUrl && (
+              <a href={q.resolutionSourceUrl} target="_blank" rel="noreferrer" className="tile__evidence-link">
+                Evidence ↗
+              </a>
+            )}
+          </div>
+        )}
+        {isResolved && q.resolutionNote && <p className="tile__evidence-note muted-text">{q.resolutionNote}</p>}
+        {isVoid && <span className="frail__outcome">⊘ Voided</span>}
+
         <ConsensusGauge
           yesWeightedPct={q.aggregate.yesWeightedPct}
           outcomes={q}
@@ -91,7 +117,7 @@ export function QuestionTile({ question: q, loggedIn, canVote, preview = false, 
 
         {preview ? (
           <OutcomeRows outcomes={q} yesWeightedPct={q.aggregate.yesWeightedPct} fill={!ambient} />
-        ) : canVote ? (
+        ) : effectiveCanVote ? (
           <InlineVoteControl
             myVote={q.myVote}
             outcomes={q}
@@ -103,7 +129,7 @@ export function QuestionTile({ question: q, loggedIn, canVote, preview = false, 
           <OutcomeRows
             outcomes={q}
             yesWeightedPct={q.aggregate.yesWeightedPct}
-            to={loggedIn ? undefined : "/login"}
+            to={!loggedIn && q.status === "OPEN" ? `/questions/${q.id}` : undefined}
             fill={!ambient}
           />
         )}
@@ -131,7 +157,7 @@ export function QuestionTile({ question: q, loggedIn, canVote, preview = false, 
                 {q.commentCount} comment{q.commentCount === 1 ? "" : "s"}
               </Link>
             )}{" "}
-            · <span className={closesInDays <= 7 ? "tile__meta-soon" : ""}>{closesLabel}</span>
+            · <span className={!isResolved && !isVoid && closesInDays <= 7 ? "tile__meta-soon" : ""}>{closesLabel}</span>
           </span>
           {shareable && (
             <ShareButton
@@ -139,7 +165,10 @@ export function QuestionTile({ question: q, loggedIn, canVote, preview = false, 
               dropUp
               questionId={q.id}
               title={q.title}
-              summary={`${consensusSummary(q, q.aggregate.yesWeightedPct)} · ${q.aggregate.totalVotes} votes`}
+              summary={`${consensusSummary(q, q.aggregate.yesWeightedPct)} · ${q.aggregate.totalVotes} called`}
+              status={q.status}
+              resolution={q.resolution}
+              outcomes={q}
               groupInvite={groupInvite}
             />
           )}

@@ -5,6 +5,7 @@ import { api, ApiError } from "../lib/api.js";
 import { consumeStoredReferralCode } from "../lib/apiBase.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { useAuthConfig } from "../lib/useAuthConfig.js";
+import { peekPendingCall } from "../lib/pendingCall.js";
 import { trackEvent } from "../lib/analytics.js";
 import { GoogleSignInButton } from "./OAuthButtons.js";
 import { Turnstile } from "./Turnstile.js";
@@ -135,10 +136,27 @@ export function LoginModal({ open, onClose, returnTo, initialMode = "login", tit
           />
         ) : (
           <>
-            <h2 id="auth-modal-title">{title ?? (mode === "login" ? "Log in to lock your call" : "Join Mitro")}</h2>
-            <p className="muted-text auth-modal__sub">
-              {subtitle ?? "You'll stay right on this question once you're in."}
-            </p>
+            {(() => {
+              const pending = peekPendingCall();
+              const heading =
+                title ??
+                (pending
+                  ? `${mode === "login" ? "Log in" : "Sign up"} to lock in “${pending.label}”`
+                  : mode === "login"
+                    ? "Log in to lock your call"
+                    : "Join Mitro");
+              const sub =
+                subtitle ??
+                (pending
+                  ? `You'll stay on this question with “${pending.label}” pre-selected so you can set confidence and confirm.`
+                  : "You'll stay right on this question once you're in.");
+              return (
+                <>
+                  <h2 id="auth-modal-title">{heading}</h2>
+                  <p className="muted-text auth-modal__sub">{sub}</p>
+                </>
+              );
+            })()}
 
             <div className="auth-modal__tabs" role="tablist">
               <button

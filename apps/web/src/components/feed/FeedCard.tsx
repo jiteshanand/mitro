@@ -13,6 +13,7 @@ import { voteBadge } from "../../lib/voteMode.js";
 import { BookmarkButton } from "../BookmarkButton.js";
 import { ShareButton } from "../ShareButton.js";
 import { SentimentGauge } from "./SentimentGauge.js";
+import { rememberPendingCall } from "../../lib/pendingCall.js";
 import { AvatarStack } from "./AvatarStack.js";
 import { ReactionBar } from "./ReactionBar.js";
 import { VoteTray } from "./VoteTray.js";
@@ -42,7 +43,10 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch, lean = false 
   const href = `/questions/${q.id}`;
 
   const choose = (direction: VoteDirection) => {
-    if (!loggedIn) return navigate("/login", { state: { from: location } });
+    if (!loggedIn) {
+      rememberPendingCall(q.id, direction, outcomeLabel(q, direction));
+      return navigate("/login", { state: { from: { pathname: href } } });
+    }
     if (!open) return navigate(href);
     setDraft(direction);
   };

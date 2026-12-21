@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { outcomeLabel, type CastVoteInput, type QuestionSummaryDTO, type VoteDirection } from "@mitro/shared";
 import { closesInLabel } from "../../lib/time.js";
+import { rememberPendingCall } from "../../lib/pendingCall.js";
 import { SentimentGauge } from "./SentimentGauge.js";
 
 const QUICK_CONFIDENCE = 75;
@@ -32,7 +33,10 @@ export function RapidFireDeck({ questions, loggedIn, weeklyCalls, weeklyTarget, 
 
   const pick = async (direction: VoteDirection) => {
     if (!card || busy) return;
-    if (!loggedIn) return navigate("/login", { state: { from: location } });
+    if (!loggedIn) {
+      rememberPendingCall(card.id, direction, outcomeLabel(card, direction));
+      return navigate("/login", { state: { from: { pathname: `/questions/${card.id}` } } });
+    }
     const yes = Math.round(card.aggregate.yesWeightedPct);
     const share = direction === "YES" ? yes : 100 - yes;
     setBusy(true);

@@ -9,6 +9,7 @@ import {
 } from "@mitro/shared";
 import { getAccessToken } from "../../lib/api.js";
 import { getSocket } from "../../lib/socket.js";
+import { rememberPendingCall } from "../../lib/pendingCall.js";
 import { VoteTray } from "./VoteTray.js";
 
 const URGENT_MS = 30 * 60_000;
@@ -175,7 +176,10 @@ function FlashRoomCard({
   const tag = q.groupName ? `🔒 ${q.groupName}` : q.league?.shortName ?? q.category;
 
   const choose = (direction: VoteDirection) => {
-    if (!loggedIn) return navigate("/login", { state: { from: location } });
+    if (!loggedIn) {
+      rememberPendingCall(q.id, direction, outcomeLabel(q, direction));
+      return navigate("/login", { state: { from: { pathname: `/questions/${q.id}` } } });
+    }
     setDraft(direction);
   };
 

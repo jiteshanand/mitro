@@ -71,6 +71,12 @@ export interface QuestionSummaryDTO {
   /** Set only for AB questions: the labels for YES (A) and NO (B). */
   optionA: string | null;
   optionB: string | null;
+  /** Populated on resolved/withdrawn questions so list cards can show outcome & evidence. */
+  resolution?: Resolution | null;
+  resolvedAt?: string | null;
+  resolutionNote?: string | null;
+  resolutionSourceUrl?: string | null;
+  resolvedByAdmin?: boolean;
   /** The question's own cover photo; null until it's generated (show the category photo). */
   imageUrl: string | null;
   reactions: Record<ReactionKey, number>;

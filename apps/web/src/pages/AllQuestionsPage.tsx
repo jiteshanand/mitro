@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { QuestionSummaryDTO, CastVoteInput } from "@mitro/shared";
+import { outcomeLabel, type QuestionSummaryDTO, type CastVoteInput } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { trackEvent } from "../lib/analytics.js";
@@ -173,7 +173,7 @@ export function AllQuestionsPage() {
               key={q.id}
               question={q}
               loggedIn={Boolean(user)}
-              canVote={Boolean(user)}
+              canVote={Boolean(user) && q.status === "OPEN"}
               onVote={(input) => handleVote(q.id, input)}
             />
           ))}
@@ -194,24 +194,44 @@ export function AllQuestionsPage() {
                   <p className="question-card__title">{q.title}</p>
                 </Link>
 
+                {q.status === "RESOLVED" && q.resolution && (
+                  <div className="tile__outcome-row">
+                    <span className={`frail__outcome frail__outcome--${q.resolution.toLowerCase()}${q.type === "AB" ? " is-ab" : ""}`}>
+                      ✓ Resolved: {outcomeLabel(q, q.resolution)}
+                    </span>
+                    {q.resolutionSourceUrl && (
+                      <a href={q.resolutionSourceUrl} target="_blank" rel="noreferrer" className="tile__evidence-link">
+                        Evidence ↗
+                      </a>
+                    )}
+                  </div>
+                )}
+                {q.status === "RESOLVED" && q.resolutionNote && <p className="tile__evidence-note muted-text">{q.resolutionNote}</p>}
+
                 <ConsensusGauge yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} totalVotes={q.aggregate.totalVotes} />
 
                 <div className="question-card__footer-stats">
                   <span className="muted-text">
-                    👥 {q.aggregate.totalVotes} vote{q.aggregate.totalVotes === 1 ? "" : "s"}
+                    {q.aggregate.totalVotes} called
                   </span>
                   <Link to={`/questions/${q.id}#discussion`} className="comment-count-link">
                     💬 {q.commentCount}
                   </Link>
                   <StarRating readOnly avgRating={q.quality.avgRating} count={q.quality.ratingCount} />
-                  <span className="muted-text">{formatCloses(q.closesAt)}</span>
+                  <span className="muted-text">
+                    {q.status === "RESOLVED"
+                      ? q.resolvedAt
+                        ? `Resolved ${new Date(q.resolvedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`
+                        : "Resolved"
+                      : formatCloses(q.closesAt)}
+                  </span>
                 </div>
               </div>
 
               <div className="question-card__divider" />
 
               <div className="question-card__action">
-                {user ? (
+                {user && q.status === "OPEN" ? (
                   <InlineVoteControl
                     myVote={q.myVote}
                     outcomes={q}
@@ -219,7 +239,11 @@ export function AllQuestionsPage() {
                     onVote={(input) => handleVote(q.id, input)}
                   />
                 ) : (
-                  <OutcomeRows outcomes={q} yesWeightedPct={q.aggregate.yesWeightedPct} to="/login" />
+                  <OutcomeRows
+                    outcomes={q}
+                    yesWeightedPct={q.aggregate.yesWeightedPct}
+                    to={!user && q.status === "OPEN" ? `/questions/${q.id}` : undefined}
+                  />
                 )}
                 <Link to={`/questions/${q.id}`} className="view-details-link">
                   View details →

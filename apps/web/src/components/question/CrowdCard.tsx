@@ -29,8 +29,8 @@ export function CrowdCard({ question: q, snapshots, range, onRangeChange }: Crow
             size="lg"
           />
           <div className="crowd__copy">
-            <p className="crowd__kicker">Current crowd consensus</p>
-            {delta !== null && q.aggregate.totalVotes > 0 && (
+            <p className="crowd__kicker">{q.status === "OPEN" ? "Current crowd consensus" : "Final crowd consensus"}</p>
+            {q.status === "OPEN" && delta !== null && delta !== 0 && q.aggregate.totalVotes > 0 && (
               <p className="crowd__delta num">
                 {delta > 0 ? `+${delta}` : delta}% {yesLabel} over 7d
               </p>

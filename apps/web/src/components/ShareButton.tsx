@@ -1,3 +1,4 @@
+import { outcomeLabel, type QuestionOutcomes, type QuestionStatus, type Resolution } from "@mitro/shared";
 import { getGroupQuestionShareUrl, getShareUrl } from "../lib/apiBase.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { ShareMenu } from "./ShareMenu.js";
@@ -11,6 +12,10 @@ interface ShareButtonProps {
   questionId: string;
   title: string;
   summary: string;
+  /** Set on resolved/withdrawn questions so the share copy reflects the outcome instead of "What's your call?". */
+  status?: QuestionStatus;
+  resolution?: Resolution | null;
+  outcomes?: QuestionOutcomes;
   /** Set for private group questions — the shared link also invites the recipient to the group. */
   groupInvite?: GroupInvite | null;
   compact?: boolean;
@@ -18,7 +23,18 @@ interface ShareButtonProps {
   dropUp?: boolean;
 }
 
-export function ShareButton({ questionId, title, summary, groupInvite, compact, pill, dropUp }: ShareButtonProps) {
+export function ShareButton({
+  questionId,
+  title,
+  summary,
+  status,
+  resolution,
+  outcomes,
+  groupInvite,
+  compact,
+  pill,
+  dropUp,
+}: ShareButtonProps) {
   const { user } = useAuth();
   if (groupInvite) {
     return (
@@ -35,13 +51,20 @@ export function ShareButton({ questionId, title, summary, groupInvite, compact, 
     );
   }
   const url = getShareUrl(questionId, user?.referralCode);
+  const resolvedLabel = status === "RESOLVED" && resolution && outcomes ? outcomeLabel(outcomes, resolution) : null;
+  const whatsappText = resolvedLabel
+    ? `Resolved: ${resolvedLabel} — see the crowd result & evidence on Mitro. Call the next one 👇`
+    : status === "WITHDRAWN"
+      ? "Voided on Mitro — see the note & call the next one 👇"
+      : "What's your call? Vote on Mitro 👇";
+  const effectiveSummary = resolvedLabel && !summary.startsWith("Resolved:") ? `Resolved: ${resolvedLabel} · ${summary}` : summary;
   return (
     <ShareMenu
       url={url}
       title={title}
-      summary={summary}
+      summary={effectiveSummary}
       questionId={questionId}
-      whatsappText="What's your call? Vote on Mitro 👇"
+      whatsappText={whatsappText}
       compact={compact}
       pill={pill}
       dropUp={dropUp}

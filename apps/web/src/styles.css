@@ -9770,3 +9770,32 @@ input[type="range"].calm-slider::-moz-range-thumb {
   font-size: 13px;
   line-height: 1.5;
 }
+
+.tile__outcome-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 6px;
+}
+
+.tile__evidence-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--series-1);
+  text-decoration: none;
+}
+
+.tile__evidence-link:hover {
+  text-decoration: underline;
+}
+
+.tile__evidence-note {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

@@ -9,30 +9,9 @@ import {
   type QuestionDetailDTO,
   type VoteDirection,
 } from "@mitro/shared";
+import { consumePendingCall, rememberPendingCall } from "../../lib/pendingCall.js";
 
 const PRESETS = [60, 75, 90, 100];
-const PENDING_CALL_KEY = "mitro.pendingCall";
-
-function rememberPendingCall(questionId: string, direction: VoteDirection): void {
-  try {
-    sessionStorage.setItem(PENDING_CALL_KEY, JSON.stringify({ questionId, direction }));
-  } catch {
-    // Ignore storage errors.
-  }
-}
-
-function consumePendingCall(questionId: string): VoteDirection | null {
-  try {
-    const raw = sessionStorage.getItem(PENDING_CALL_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { questionId?: string; direction?: VoteDirection };
-    if (parsed.questionId !== questionId || (parsed.direction !== "YES" && parsed.direction !== "NO")) return null;
-    sessionStorage.removeItem(PENDING_CALL_KEY);
-    return parsed.direction;
-  } catch {
-    return null;
-  }
-}
 
 interface ForecastFormProps {
   question: QuestionDetailDTO;
@@ -237,7 +216,7 @@ export function ForecastGuest({
               type="button"
               className={`frail__side frail__side--${d.toLowerCase()}`}
               onClick={() => {
-                rememberPendingCall(q.id, d);
+                rememberPendingCall(q.id, d, outcomeLabel(q, d));
                 onRequireLogin("vote");
               }}
             >
@@ -250,7 +229,7 @@ export function ForecastGuest({
               to="/login"
               state={{ from: location }}
               className={`frail__side frail__side--${d.toLowerCase()}`}
-              onClick={() => rememberPendingCall(q.id, d)}
+              onClick={() => rememberPendingCall(q.id, d, outcomeLabel(q, d))}
             >
               <span>{outcomeLabel(q, d)}</span>
               <span className="num frail__side-pct">{q.aggregate.splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
@@ -293,12 +272,23 @@ export function ForecastResult({ question: q, showWhoCalledIt = false, children 
           ✓ Resolved: {outcomeLabel(q, q.resolution)}
         </span>
       )}
+      {q.status === "RESOLVED" && (
+        <p className="muted-text" style={{ margin: 0, fontSize: 12 }}>
+          {q.resolvedByAdmin ? "Resolved by Mitro moderator" : q.groupId ? "Resolved by circle owner" : "Resolved on Mitro"}
+        </p>
+      )}
       {q.status === "DISPUTED" && <p className="frail__note">Under review: a member disputed this outcome.</p>}
       {q.resolutionNote && <p className="frail__note">{q.resolutionNote}</p>}
-      {q.resolutionSourceUrl && (
+      {q.resolutionSourceUrl ? (
         <a className="frail__source" href={q.resolutionSourceUrl} target="_blank" rel="noreferrer">
           View resolution source ↗
         </a>
+      ) : (
+        q.status === "RESOLVED" && (
+          <p className="muted-text" style={{ margin: 0, fontSize: 12 }}>
+            No external evidence URL recorded for this resolution.
+          </p>
+        )
       )}
       {showWhoCalledIt && q.outcome && q.outcome.totalCount > 0 && (
         <div className="frail__who">

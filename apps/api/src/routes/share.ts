@@ -65,7 +65,16 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const { ref } = request.query as { ref?: string };
     const question = await prisma.question.findUnique({
       where: { id },
-      select: { title: true, groupId: true, closesAt: true, type: true, optionA: true, optionB: true },
+      select: {
+        title: true,
+        groupId: true,
+        status: true,
+        resolution: true,
+        closesAt: true,
+        type: true,
+        optionA: true,
+        optionB: true,
+      },
     });
     // Group questions are private — this route is unauthenticated (crawlers
     // can't log in), so there's no way to check membership here. Treat them
@@ -76,9 +85,14 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
 
     const aggregate = await getCachedAggregate(id);
     const title = escapeHtml(question.title);
-    const description = escapeHtml(
-      `${consensusSummary(question, aggregate.yesWeightedPct)} · ${aggregate.totalVotes} vote${aggregate.totalVotes === 1 ? "" : "s"} · closes ${formatCloseDate(question.closesAt)} · Mitro`,
-    );
+    const votesText = `${aggregate.totalVotes} call${aggregate.totalVotes === 1 ? "" : "s"}`;
+    const summaryText =
+      question.status === "RESOLVED" && question.resolution
+        ? `Resolved: ${outcomeLabel(question, question.resolution)} · ${consensusSummary(question, aggregate.yesWeightedPct)} · ${votesText} · Call the next one on Mitro`
+        : question.status === "WITHDRAWN"
+          ? `Voided · ${votesText} · Call the next one on Mitro`
+          : `${consensusSummary(question, aggregate.yesWeightedPct)} · ${votesText} · closes ${formatCloseDate(question.closesAt)} · Mitro`;
+    const description = escapeHtml(summaryText);
     const shareUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
     // The ref rides along into the SPA so the frontend can remember it
     // (localStorage) in case this visitor signs up later in the session,

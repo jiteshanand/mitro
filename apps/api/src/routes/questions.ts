@@ -83,6 +83,7 @@ type QuestionWithAuthor = {
   resolvedAt: Date | null;
   resolutionNote: string | null;
   resolutionSourceUrl: string | null;
+  resolvedById: string | null;
   rejectionReason: string | null;
   closesAt: Date;
   createdAt: Date;
@@ -194,6 +195,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     resolvedAt: question.resolvedAt?.toISOString() ?? null,
     resolutionNote: question.resolutionNote,
     resolutionSourceUrl: question.resolutionSourceUrl,
+    resolvedByAdmin: Boolean(question.resolvedById),
     rejectionReason: question.rejectionReason,
     closesAt: question.closesAt.toISOString(),
     createdAt: question.createdAt.toISOString(),
@@ -396,6 +398,11 @@ export async function listQuestionSummaries(
         type: q.type,
         optionA: q.optionA,
         optionB: q.optionB,
+        resolution: q.resolution,
+        resolvedAt: q.resolvedAt ? q.resolvedAt.toISOString() : null,
+        resolutionNote: q.resolutionNote,
+        resolutionSourceUrl: q.resolutionSourceUrl,
+        resolvedByAdmin: Boolean(q.resolvedById),
         imageUrl: questionImageUrl(q),
         flashMinutes: q.flashMinutes,
         league: leagueToQuestionDto(q.league),

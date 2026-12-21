@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../lib/api.js";
 import { useAuthConfig } from "../lib/useAuthConfig.js";
 import { useFinishSignIn, useReturnTo } from "../lib/useFinishSignIn.js";
+import { peekPendingCall } from "../lib/pendingCall.js";
 import { GoogleSignInButton } from "../components/OAuthButtons.js";
 import { VerifyEmailStep } from "../components/VerifyEmailStep.js";
 
@@ -49,9 +50,17 @@ export function LoginPage() {
     );
   }
 
+  const pendingCall = peekPendingCall();
   return (
     <div className="card auth-card">
-      <h2 className="auth-card__title">Log in to Mitro</h2>
+      <h2 className="auth-card__title">
+        {pendingCall ? `Log in to lock in “${pendingCall.label}”` : "Log in to Mitro"}
+      </h2>
+      {pendingCall && (
+        <p className="muted-text auth-card__sub">
+          You'll return to the question with “{pendingCall.label}” pre-selected so you can set your confidence and confirm.
+        </p>
+      )}
       {config?.google && (
         <>
           <GoogleSignInButton returnTo={returnTo} />

@@ -286,9 +286,12 @@ export function QuestionDetailPage() {
       title={question.title}
       summary={
         question.aggregate.splitHidden
-          ? `${question.aggregate.totalVotes} votes`
-          : `${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} votes`
+          ? `${question.aggregate.totalVotes} called`
+          : `${consensusSummary(question, question.aggregate.yesWeightedPct)} · ${question.aggregate.totalVotes} called`
       }
+      status={question.status}
+      resolution={question.resolution}
+      outcomes={question}
       groupInvite={
         question.groupId && question.groupInviteCode
           ? { inviteCode: question.groupInviteCode, groupName: question.groupName ?? "the group" }

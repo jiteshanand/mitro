@@ -4,6 +4,7 @@ import { outcomeLabel, type CastVoteInput, type QuestionSummaryDTO, type VoteDir
 import { photoFallback, questionPhotoUrl } from "../../lib/apiBase.js";
 import { closesInLabel } from "../../lib/time.js";
 import { SentimentGauge } from "./SentimentGauge.js";
+import { rememberPendingCall } from "../../lib/pendingCall.js";
 import { AvatarStack } from "./AvatarStack.js";
 import { ReactionBar } from "./ReactionBar.js";
 import { VoteTray } from "./VoteTray.js";
@@ -25,7 +26,10 @@ export function SpotlightCard({ question: q, loggedIn, onVote, onPatch }: Spotli
   const href = `/questions/${q.id}`;
 
   const choose = (d: VoteDirection) => {
-    if (!loggedIn) return navigate("/login", { state: { from: location } });
+    if (!loggedIn) {
+      rememberPendingCall(q.id, d, outcomeLabel(q, d));
+      return navigate("/login", { state: { from: { pathname: `/questions/${q.id}` } } });
+    }
     setDraft(d);
   };
 

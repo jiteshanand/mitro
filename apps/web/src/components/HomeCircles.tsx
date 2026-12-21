@@ -234,7 +234,11 @@ function CirclesPitch({ loggedIn }: { loggedIn: boolean }) {
           and the weekly table settles who actually knows.
         </p>
         <div className="hpitch__cta">
-          <Link to={loggedIn ? "/groups" : "/register"} className="btn">
+          <Link
+            to={loggedIn ? "/groups" : "/register"}
+            state={loggedIn ? undefined : { from: { pathname: "/groups" } }}
+            className="btn"
+          >
             {loggedIn ? "Start a circle" : "Sign up free to start one"}
           </Link>
           <span>Invite on WhatsApp, Instagram, X or LinkedIn</span>
