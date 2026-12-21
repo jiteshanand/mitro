@@ -18,6 +18,7 @@ import { AvatarStack } from "../components/feed/AvatarStack.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";
 import { CircleInvitePanel, CircleInviteSheet } from "../components/CircleInvite.js";
 import { CircleChallenge } from "../components/CircleChallenge.js";
+import { CircleChecklist } from "../components/CircleChecklist.js";
 import { FlashRooms, isLiveFlashRoom } from "../components/feed/FlashRooms.js";
 
 type Tab = "questions" | "standings" | "members" | "disputes";
@@ -190,60 +191,73 @@ export function GroupDetailPage() {
       {tab === "questions" &&
         (questions === null ? (
           <p className="muted-text">Loading…</p>
-        ) : questions.length === 0 ? (
-          <section className="card cstart">
-            <h2>Start the first prediction in {group.name}</h2>
-            <p>Circle questions skip the public review queue and go live for your circle straight away. Pick a starter or write your own.</p>
-            <div className="cstart__grid">
-              {CIRCLE_STARTERS.map((s) => (
-                <Link key={s.label} to={starterHref(group.id, s)} className="cstart__idea">
-                  <span className="cstart__label">
-                    {s.label}
-                    {s.votes !== "open" && <span className="hidden-votes">{s.votes === "never" ? "Secret" : "Hidden till close"}</span>}
-                  </span>
-                  <strong>“{s.title}”</strong>
-                  <small>{s.hint}</small>
-                </Link>
-              ))}
-            </div>
-          </section>
         ) : (
           <div className="circle__questions">
-            {challenge && <CircleChallenge challenge={challenge} meId={user?.id} onSeeAll={seeWeekTable} />}
-            {liveFlash.length > 0 && (
-              <FlashRooms
-                questions={liveFlash}
-                loggedIn={Boolean(user)}
-                onVote={vote}
-                heading={`Live in ${group.name}`}
-                sub="Quick calls that close within hours"
-                newHref={`/new?groupId=${group.id}&flash=1`}
-              />
-            )}
-            <div className="cquick">
-              <span>Quick starts:</span>
-              {CIRCLE_STARTERS.slice(0, 4).map((s) => (
-                <Link key={s.label} to={starterHref(group.id, s)} title={s.title}>
-                  {s.label}
-                  {s.votes !== "open" && <span className="hidden-votes" aria-label="hidden votes" />}
-                </Link>
-              ))}
-            </div>
-            {open.length > 0 && (
-              <div className="fgrid fgrid--2">
-                {open.map((q) => (
-                  <FeedCard key={q.id} question={q} loggedIn={Boolean(user)} onVote={(input) => vote(q.id, input)} onPatch={(change) => patch(q.id, change)} />
-                ))}
-              </div>
-            )}
-            {past.length > 0 && (
-              <>
-                <h2 className="circle__sub">Closed & resolved</h2>
-                <div className="fgrid fgrid--2">
-                  {past.map((q) => (
-                    <FeedCard key={q.id} question={q} loggedIn={Boolean(user)} onVote={(input) => vote(q.id, input)} onPatch={(change) => patch(q.id, change)} />
+            <CircleChecklist group={group} questions={questions} onInvite={() => setSearchParams({ invite: "1" })} />
+            {questions.length === 0 ? (
+              <section className="card cstart">
+                <h2>Start the first prediction in {group.name}</h2>
+                <p>Circle questions skip the public review queue and go live for your circle straight away. Pick a starter or write your own.</p>
+                <div className="cstart__grid">
+                  {CIRCLE_STARTERS.map((s) => (
+                    <Link key={s.label} to={starterHref(group.id, s)} className="cstart__idea">
+                      <span className="cstart__label">
+                        {s.label}
+                        {s.votes !== "open" && <span className="hidden-votes">{s.votes === "never" ? "Secret" : "Hidden till close"}</span>}
+                      </span>
+                      <strong>“{s.title}”</strong>
+                      <small>{s.hint}</small>
+                    </Link>
                   ))}
                 </div>
+              </section>
+            ) : (
+              <>
+                {challenge && (
+                  <CircleChallenge
+                    challenge={challenge}
+                    groupId={group.id}
+                    meId={user?.id}
+                    closingSoonCount={open.filter((q) => !q.myVote && new Date(q.closesAt).getTime() - Date.now() <= 6 * 3600_000).length}
+                    onSeeAll={seeWeekTable}
+                  />
+                )}
+                {liveFlash.length > 0 && (
+                  <FlashRooms
+                    questions={liveFlash}
+                    loggedIn={Boolean(user)}
+                    onVote={vote}
+                    heading={`Live in ${group.name}`}
+                    sub="Quick calls that close within hours"
+                    newHref={`/new?groupId=${group.id}&flash=1`}
+                  />
+                )}
+                <div className="cquick">
+                  <span>Quick starts:</span>
+                  {CIRCLE_STARTERS.slice(0, 4).map((s) => (
+                    <Link key={s.label} to={starterHref(group.id, s)} title={s.title}>
+                      {s.label}
+                      {s.votes !== "open" && <span className="hidden-votes" aria-label="hidden votes" />}
+                    </Link>
+                  ))}
+                </div>
+                {open.length > 0 && (
+                  <div className="fgrid fgrid--2">
+                    {open.map((q) => (
+                      <FeedCard key={q.id} question={q} loggedIn={Boolean(user)} onVote={(input) => vote(q.id, input)} onPatch={(change) => patch(q.id, change)} />
+                    ))}
+                  </div>
+                )}
+                {past.length > 0 && (
+                  <>
+                    <h2 className="circle__sub">Closed &amp; resolved</h2>
+                    <div className="fgrid fgrid--2">
+                      {past.map((q) => (
+                        <FeedCard key={q.id} question={q} loggedIn={Boolean(user)} onVote={(input) => vote(q.id, input)} onPatch={(change) => patch(q.id, change)} />
+                      ))}
+                    </div>
+                  </>
+                )}
               </>
             )}
           </div>

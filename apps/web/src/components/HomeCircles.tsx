@@ -110,6 +110,10 @@ function CircleCard({
   const open = (snap?.questions ?? []).filter((q) => q.status === "OPEN" && new Date(q.closesAt).getTime() > Date.now());
   const waiting = open.filter((q) => !q.myVote).sort((a, b) => new Date(a.closesAt).getTime() - new Date(b.closesAt).getTime());
   const liveFlash = open.find((q) => isLiveFlashRoom(q));
+  const closingSoon = waiting.find((q) => new Date(q.closesAt).getTime() - Date.now() <= 6 * 3600_000);
+  const recentResult = (snap?.questions ?? []).find(
+    (q) => q.status === "RESOLVED" && q.resolvedAt && Date.now() - new Date(q.resolvedAt).getTime() <= 24 * 3600_000,
+  );
   const nextUp = waiting.find((q) => isLiveFlashRoom(q)) ?? waiting[0];
   const hiddenVotes = open.some((q) => q.hiddenVotes);
 
@@ -117,6 +121,8 @@ function CircleCard({
   const top = standings.slice(0, 3);
   const maxPts = Math.max(1, ...top.map((s) => s.points));
   const me = standings.find((s) => s.userId === meId);
+  const above = me && me.rank > 1 ? standings[me.rank - 2] : null;
+  const callsBehind = me && above ? Math.max(1, Math.ceil(Math.max(1, above.points - me.points) / 15)) : null;
   const leader = standings[0];
   const race = !snap?.challenge
     ? null
@@ -126,8 +132,8 @@ function CircleCard({
     ? standings[1]
       ? `You lead by ${me.points - standings[1].points} pts`
       : "You lead this week"
-    : me
-    ? `You're #${me.rank} · ${leader.points - me.points} pts off the top`
+    : me && callsBehind !== null
+    ? `You're #${me.rank} · ${callsBehind === 1 ? "one call" : `${callsBehind} calls`} behind #${me.rank - 1}`
     : `${leader.displayName} leads this week`;
 
   return (
@@ -137,6 +143,10 @@ function CircleCard({
           <span>🔒 Private · {g.memberCount} {g.memberCount === 1 ? "member" : "members"}</span>
           {liveFlash ? (
             <span className="hcircle__badge is-live">⚡ Flash live</span>
+          ) : closingSoon ? (
+            <span className="hcircle__badge is-live">⏰ Closing soon</span>
+          ) : recentResult ? (
+            <span className="hcircle__badge">✓ Result revealed</span>
           ) : (
             hiddenVotes && <span className="hcircle__badge">Hidden votes</span>
           )}

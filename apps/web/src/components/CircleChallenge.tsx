@@ -1,4 +1,5 @@
 import { initialsOf, type CircleChallengeDTO } from "@mitro/shared";
+import { ShareMenu } from "./ShareMenu.js";
 
 const pts = (n: number) => `${n > 0 ? "+" : ""}${n} pts`;
 
@@ -16,16 +17,31 @@ const MEDALS = ["🥇", "🥈", "🥉"];
 /** "Best predictor this week": points from circle questions resolved Monday–Sunday IST. */
 export function CircleChallenge({
   challenge,
+  groupId,
   meId,
+  closingSoonCount = 0,
   onSeeAll,
 }: {
   challenge: CircleChallengeDTO;
+  groupId?: string;
   meId?: string;
+  closingSoonCount?: number;
   onSeeAll: () => void;
 }) {
   const top = challenge.standings.slice(0, 3);
   const me = challenge.standings.find((s) => s.userId === meId);
+  const above = me && me.rank > 1 ? challenge.standings[me.rank - 2] : null;
+  const gapToAbove = me && above ? Math.max(1, above.points - me.points) : null;
+  const callsBehind = gapToAbove !== null ? Math.max(1, Math.ceil(gapToAbove / 15)) : null;
   const champ = challenge.lastWeek.champion;
+
+  // Aggregates-only share copy: never leaks member names or personal scores outside the circle.
+  const leadMargin = top.length >= 2 ? top[0].points - top[1].points : null;
+  const tableShareUrl = groupId ? `${window.location.origin}/groups/${groupId}` : window.location.href;
+  const tableShareSummary =
+    top.length > 0
+      ? `Weekly circle standings on Mitro: ${challenge.standings.length} players on the board${leadMargin !== null && leadMargin > 0 ? `, #1 leads by ${leadMargin} pts` : ""}${challenge.closingThisWeek > 0 ? `, ${challenge.closingThisWeek} calls left before Sunday IST` : ""}. Open the circle to see the full table.`
+      : `Weekly circle race is live on Mitro (${challenge.closingThisWeek} calls closing before Sunday IST). Open the circle to get on the board.`;
 
   return (
     <section className="card cweek" aria-labelledby="cweek-title">
@@ -34,8 +50,34 @@ export function CircleChallenge({
           <span className="cweek__kicker">Weekly challenge</span>
           <h2 id="cweek-title">Best predictor this week</h2>
         </div>
-        <span className="cweek__clock num">{endsIn(challenge.weekEndsAt)}</span>
+        <div className="cweek__head-right">
+          <span className="cweek__clock num">{endsIn(challenge.weekEndsAt)}</span>
+          <ShareMenu
+            url={tableShareUrl}
+            title="Weekly circle standings on Mitro"
+            summary={tableShareSummary}
+            whatsappText={`🏆 ${tableShareSummary} 👇`}
+            label="Share table"
+            note="Shares aggregate race stats only — member names and scores stay inside the circle."
+            pill
+          />
+        </div>
       </div>
+
+      {(callsBehind !== null || closingSoonCount > 0) && (
+        <div className="cweek__nudges">
+          {me && callsBehind !== null && (
+            <span className="cweek__nudge cweek__nudge--rank">
+              🔥 You're #{me.rank} — {callsBehind === 1 ? "one call" : `${callsBehind} calls`} behind #{me.rank - 1} ({gapToAbove} pts)
+            </span>
+          )}
+          {closingSoonCount > 0 && (
+            <span className="cweek__nudge cweek__nudge--soon">
+              ⏰ {closingSoonCount} {closingSoonCount === 1 ? "call" : "calls"} closing within 6h
+            </span>
+          )}
+        </div>
+      )}
 
       {top.length === 0 ? (
         <p className="cweek__empty">
