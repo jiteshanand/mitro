@@ -27,6 +27,8 @@ interface TakesPanelProps {
   /** Picks behind takes are withheld by the API, so side filters have nothing to filter. */
   hiddenVotes?: boolean;
   onCountChange?: (count: number) => void;
+  /** Opens the in-place login modal when a guest tries to read more takes, comment, or upvote. */
+  onRequireLogin?: (trigger: string) => void;
 }
 
 type Filter = "all" | VoteDirection;
@@ -41,6 +43,7 @@ export function TakesPanel({
   reloadKey,
   hiddenVotes = false,
   onCountChange,
+  onRequireLogin,
 }: TakesPanelProps) {
   const { user } = useAuth();
   const location = useLocation();
@@ -68,7 +71,18 @@ export function TakesPanel({
     comments.filter((c) => c.hotTake?.direction === d).sort((a, b) => b.upvotes - a.upvotes || b.createdAt.localeCompare(a.createdAt))[0];
   const topYes = topFor("YES");
   const topNo = topFor("NO");
-  const shown = filter === "all" ? ordered : ordered.filter((c) => c.hotTake?.direction === filter);
+  const guestTeaser = useMemo(() => {
+    if (topYes && topNo) return [topYes, topNo];
+    return [...comments]
+      .sort((a, b) => b.upvotes - a.upvotes || b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 2);
+  }, [comments, topYes, topNo]);
+  const shown = user
+    ? filter === "all"
+      ? ordered
+      : ordered.filter((c) => c.hotTake?.direction === filter)
+    : guestTeaser;
+  const hiddenForGuest = user ? 0 : Math.max(0, comments.length - guestTeaser.length);
   const ab = outcomes.type === "AB" ? " is-ab" : "";
 
   const post = async (e: FormEvent) => {
@@ -121,7 +135,7 @@ export function TakesPanel({
 
   return (
     <div className="takes">
-      {topYes && topNo && (
+      {user && topYes && topNo && (
         <div className={`takes__clash${ab}`}>
           {[topYes, topNo].map((c) => (
             <div key={c.id} className={`takes__case takes__case--${c.hotTake!.direction.toLowerCase()}`}>
@@ -137,7 +151,7 @@ export function TakesPanel({
         </div>
       )}
 
-      {user ? (
+      {user && (
         <form onSubmit={post} className="takes__composer">
           <label htmlFor="takes-draft" className="sr-only">
             Drop your take
@@ -166,21 +180,18 @@ export function TakesPanel({
             </button>
           </div>
         </form>
-      ) : (
-        <p className="muted-text">
-          <Link to="/login" state={{ from: location }}>
-            Log in
-          </Link>{" "}
-          to join the debate.
-        </p>
       )}
       {error && <p className="error-text">{error}</p>}
 
       <div className="takes__bar">
         <span className="muted-text">
-          {shown.length} {shown.length === 1 ? "take" : "takes"}
+          {user
+            ? `${shown.length} ${shown.length === 1 ? "take" : "takes"}`
+            : comments.length > 0
+              ? `Top ${shown.length} of ${comments.length} ${comments.length === 1 ? "take" : "takes"}`
+              : "0 takes"}
         </span>
-        {!hiddenVotes && (
+        {user && !hiddenVotes && (
           <div className="seg" role="group" aria-label="Filter takes by side">
             {(["all", "YES", "NO"] as const).map((f) => (
               <button key={f} type="button" className={filter === f ? "is-on" : ""} onClick={() => setFilter(f)}>
@@ -230,9 +241,17 @@ export function TakesPanel({
                     className={`take__up num${c.myUpvoted ? " is-on" : ""}`}
                     aria-pressed={c.myUpvoted}
                     aria-label={`Upvote (${c.upvotes})`}
-                    disabled={!user || mine || !upvotesOpen}
-                    title={mine ? "You can't upvote your own take" : !upvotesOpen ? "Upvotes lock once the question resolves" : "Upvote"}
-                    onClick={() => upvote(c)}
+                    disabled={Boolean(user) && (mine || !upvotesOpen)}
+                    title={
+                      !user
+                        ? "Log in to upvote"
+                        : mine
+                          ? "You can't upvote your own take"
+                          : !upvotesOpen
+                            ? "Upvotes lock once the question resolves"
+                            : "Upvote"
+                    }
+                    onClick={() => (user ? upvote(c) : onRequireLogin?.("comment"))}
                   >
                     ▲ {c.upvotes}
                   </button>
@@ -255,6 +274,32 @@ export function TakesPanel({
             );
           })}
         </ul>
+      )}
+
+      {!user && (
+        <div className="takes__gate">
+          <div>
+            <strong>
+              {hiddenForGuest > 0
+                ? `${hiddenForGuest} more ${hiddenForGuest === 1 ? "take" : "takes"} in this debate`
+                : "Have a stronger take?"}
+            </strong>
+            <p className="muted-text">
+              {hiddenForGuest > 0
+                ? "Log in to read the full debate, upvote takes, and lock your call."
+                : "Log in to drop your reasoning on record and lock your call."}
+            </p>
+          </div>
+          {onRequireLogin ? (
+            <button type="button" className="btn" onClick={() => onRequireLogin("comment")}>
+              Log in to join the debate
+            </button>
+          ) : (
+            <Link to="/login" state={{ from: location }} className="btn">
+              Log in to join the debate
+            </Link>
+          )}
+        </div>
       )}
     </div>
   );

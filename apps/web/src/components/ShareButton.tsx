@@ -26,6 +26,7 @@ export function ShareButton({ questionId, title, summary, groupInvite, compact, 
         url={getGroupQuestionShareUrl(groupInvite.inviteCode, questionId, user?.referralCode)}
         title={title}
         summary={`Join our private group “${groupInvite.groupName}” on Mitro and make your call 👇`}
+        questionId={questionId}
         note={`🔒 This link also invites them to ${groupInvite.groupName}.`}
         compact={compact}
         pill={pill}
@@ -39,6 +40,7 @@ export function ShareButton({ questionId, title, summary, groupInvite, compact, 
       url={url}
       title={title}
       summary={summary}
+      questionId={questionId}
       whatsappText="What's your call? Vote on Mitro 👇"
       compact={compact}
       pill={pill}

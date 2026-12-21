@@ -23,6 +23,7 @@ import {
   type VoteVisibility,
 } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
+import { recordAnalyticsEvent } from "./events.js";
 import { computeAggregate, getCachedAggregate, maybeRecordSnapshot, visibleAggregate, weighTally } from "../lib/aggregate.js";
 import { computeQualityRating, getCachedQualityRating } from "../lib/rating.js";
 import { notifyQuestionFollowers, notifyAdmins, notifyUser, notifyResolution } from "../lib/notify.js";
@@ -883,8 +884,9 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     // Whichever side gets the lock first wins outright — there's no window
     // where a vote can commit after the snapshot was already taken.
     let myVote: MyVote;
+    let isFirstVoteOnQuestion = false;
     try {
-      myVote = await prisma.$transaction(async (tx) => {
+      const result = await prisma.$transaction(async (tx) => {
         await lockQuestionForUpdate(tx, id);
         const current = await tx.question.findUniqueOrThrow({ where: { id } });
         if (current.status !== "OPEN") {
@@ -928,11 +930,23 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
             },
           });
         }
-        return { direction: saved.direction, confidence: saved.confidence, hotTake: saved.hotTake };
+        return {
+          vote: { direction: saved.direction, confidence: saved.confidence, hotTake: saved.hotTake },
+          isNew: !existingVote,
+        };
       });
+      myVote = result.vote;
+      isFirstVoteOnQuestion = result.isNew;
     } catch (err) {
       if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
       throw err;
+    }
+
+    if (isFirstVoteOnQuestion) {
+      const totalUserVotes = await prisma.vote.count({ where: { userId } });
+      if (totalUserVotes === 1) {
+        void recordAnalyticsEvent({ name: "first_call", userId, questionId: id });
+      }
     }
 
     const rawAggregate = await computeAggregate(id);

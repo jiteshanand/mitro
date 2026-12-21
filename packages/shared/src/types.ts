@@ -425,6 +425,10 @@ export interface AdminAnalyticsDTO {
   categoryBreakdown: { category: string; count: number }[];
   mostContested: QuestionSummaryDTO[];
   overdue: QuestionSummaryDTO[];
+  funnel?: {
+    last7d: Record<string, number>;
+    total: Record<string, number>;
+  };
 }
 
 export interface CreatorLeaderboardEntryDTO {

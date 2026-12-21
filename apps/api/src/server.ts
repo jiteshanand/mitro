@@ -20,6 +20,7 @@ import { aiRoutes } from "./routes/ai.js";
 import { mediaRoutes } from "./routes/media.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { leagueRoutes } from "./routes/leagues.js";
+import { eventRoutes } from "./routes/events.js";
 import { createSocketServer } from "./ws/socket.js";
 import { clientIp } from "./lib/clientIp.js";
 import { enforce } from "./lib/rateLimit.js";
@@ -76,6 +77,7 @@ async function main() {
   await app.register(mediaRoutes);
   await app.register(settingsRoutes);
   await app.register(leagueRoutes);
+  await app.register(eventRoutes);
 
   app.get("/health", async () => ({ status: "ok" }));
 

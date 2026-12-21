@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { warmShareCard } from "../lib/apiBase.js";
+import { trackEvent } from "../lib/analytics.js";
 import { InstagramIcon, LinkedInIcon, LinkIcon, MoreIcon, ShareIcon, WhatsAppIcon, XIcon, shareLinks, shareToInstagram } from "./ShareIcons.js";
 
 interface ShareMenuProps {
   url: string;
   title: string;
   summary: string;
+  questionId?: string;
   compact?: boolean;
   /** The labelled "Share" pill used on question cards. */
   pill?: boolean;
@@ -21,11 +23,13 @@ interface ShareMenuProps {
 /** The actual dropdown UI, shared by ShareButton (a question) and
  * SharePredictionButton (one user's own vote on a question) — they only
  * differ in which URL/title/summary they hand in. */
-export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = "Share", note, whatsappText }: ShareMenuProps) {
+export function ShareMenu({ url, title, summary, questionId, compact, pill, dropUp, label = "Share", note, whatsappText }: ShareMenuProps) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [instaCopied, setInstaCopied] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const trackShare = (channel: string) => trackEvent("share_click", { questionId, meta: { channel } });
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -42,6 +46,7 @@ export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = 
   const handleNativeShare = async () => {
     if (navigator.share) {
       try {
+        trackShare("native");
         await navigator.share({ title, text: summary, url });
         setOpen(false);
         return;
@@ -53,6 +58,7 @@ export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = 
   };
 
   const handleCopy = async () => {
+    trackShare("copy");
     await navigator.clipboard.writeText(url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -77,19 +83,25 @@ export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = 
       {open && (
         <div className={`share-button__dropdown ${dropUp ? "share-button__dropdown--up" : ""}`}>
           {note && <p className="share-button__invite-note">{note}</p>}
-          <a className="share-button__item share-button__item--primary" href={links.whatsapp} target="_blank" rel="noreferrer">
+          <a
+            className="share-button__item share-button__item--primary"
+            href={links.whatsapp}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => trackShare("whatsapp")}
+          >
             <span className="share-channel share-channel--whatsapp">
               <WhatsAppIcon />
             </span>
             WhatsApp
           </a>
-          <a className="share-button__item" href={links.x} target="_blank" rel="noreferrer">
+          <a className="share-button__item" href={links.x} target="_blank" rel="noreferrer" onClick={() => trackShare("x")}>
             <span className="share-channel share-channel--x">
               <XIcon />
             </span>
             X (Twitter)
           </a>
-          <a className="share-button__item" href={links.linkedin} target="_blank" rel="noreferrer">
+          <a className="share-button__item" href={links.linkedin} target="_blank" rel="noreferrer" onClick={() => trackShare("linkedin")}>
             <span className="share-channel share-channel--linkedin">
               <LinkedInIcon />
             </span>
@@ -98,7 +110,10 @@ export function ShareMenu({ url, title, summary, compact, pill, dropUp, label = 
           <button
             type="button"
             className="share-button__item"
-            onClick={async () => setInstaCopied((await shareToInstagram(url, `${title} — ${summary}`)) === "copied")}
+            onClick={async () => {
+              trackShare("instagram");
+              setInstaCopied((await shareToInstagram(url, `${title} — ${summary}`)) === "copied");
+            }}
           >
             <span className="share-channel share-channel--instagram">
               <InstagramIcon />

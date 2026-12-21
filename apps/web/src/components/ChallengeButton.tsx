@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
+import { trackEvent } from "../lib/analytics.js";
 import { getChallengeShareUrl } from "../lib/apiBase.js";
 import { ShareMenu } from "./ShareMenu.js";
 import { outcomeLabel, type QuestionOutcomes } from "@mitro/shared";
@@ -29,6 +30,7 @@ export function ChallengeButton({ questionId, title, myVote, outcomes }: Challen
     try {
       const challenge = await api.createChallenge(questionId);
       setInviteCode(challenge.inviteCode);
+      trackEvent("invite_sent", { questionId, meta: { kind: "challenge" } });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't create a challenge link");
     } finally {

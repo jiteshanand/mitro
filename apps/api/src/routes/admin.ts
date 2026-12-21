@@ -356,6 +356,24 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
     const overdue = await Promise.all(overdueQuestions.map(toSummary));
 
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const [funnelTotalRows, funnel7dRows] = await Promise.all([
+      prisma.analyticsEvent.groupBy({ by: ["name"], _count: { _all: true } }),
+      prisma.analyticsEvent.groupBy({ by: ["name"], where: { createdAt: { gte: weekAgo } }, _count: { _all: true } }),
+    ]);
+    const toMap = (rows: { name: string; _count: { _all: number } }[]) => {
+      const out: Record<string, number> = {
+        detail_view: 0,
+        share_click: 0,
+        login_prompt: 0,
+        login_success: 0,
+        first_call: 0,
+        invite_sent: 0,
+      };
+      for (const r of rows) out[r.name] = r._count._all;
+      return out;
+    };
+
     const analytics: AdminAnalyticsDTO = {
       totalsByStatus,
       totalUsers,
@@ -364,6 +382,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       categoryBreakdown,
       mostContested,
       overdue,
+      funnel: { last7d: toMap(funnel7dRows), total: toMap(funnelTotalRows) },
     };
     return analytics;
   });

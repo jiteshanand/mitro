@@ -608,3 +608,18 @@ model ChallengeParticipant {
 
   @@unique([challengeId, userId])
 }
+
+// Lightweight funnel events (detail_view -> login_prompt -> login_success -> first_call -> share/invite).
+// No foreign keys so anonymous visitors and deleted questions never fail inserts.
+model AnalyticsEvent {
+  id         String   @id @default(uuid())
+  name       String
+  userId     String?
+  anonId     String?
+  questionId String?
+  meta       Json?
+  createdAt  DateTime @default(now())
+
+  @@index([name, createdAt])
+  @@index([questionId])
+}

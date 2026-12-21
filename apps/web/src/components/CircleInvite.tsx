@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { GroupSummaryDTO } from "@mitro/shared";
 import { getGroupShareUrl, getShareCardImageUrl, warmShareCard } from "../lib/apiBase.js";
 import { useAuth } from "../lib/AuthContext.js";
+import { trackEvent } from "../lib/analytics.js";
 import { InstagramIcon, LinkedInIcon, LinkIcon, MoreIcon, WhatsAppIcon, XIcon, shareLinks, shareToInstagram } from "./ShareIcons.js";
 
 type InviteGroup = Pick<GroupSummaryDTO, "name" | "inviteCode">;
@@ -28,25 +29,31 @@ export function CircleInvitePanel({ group }: { group: InviteGroup }) {
     setCopied(what);
     setTimeout(() => setCopied(null), what === "instagram" ? 5000 : 2000);
   };
+  const trackInvite = (channel: string) => trackEvent("invite_sent", { meta: { kind: "circle", channel } });
   const copy = async () => {
+    trackInvite("copy");
     await navigator.clipboard.writeText(url);
     flashCopied("link");
   };
   const instagram = async () => {
+    trackInvite("instagram");
     if ((await shareToInstagram(url, text)) === "copied") flashCopied("instagram");
   };
-  const nativeShare = () => navigator.share?.({ title: `Join ${group.name} on Mitro`, text, url }).catch(() => {});
+  const nativeShare = () => {
+    trackInvite("native");
+    void navigator.share?.({ title: `Join ${group.name} on Mitro`, text, url }).catch(() => {});
+  };
 
   return (
     <div className="cinv">
       {card && !cardFailed && (
         <img className="cinv__card" src={card} alt={`Invite card for ${group.name}`} width={1200} height={630} onError={() => setCardFailed(true)} />
       )}
-      <a className="btn btn--whatsapp cinv__wa" href={links.whatsapp} target="_blank" rel="noopener noreferrer">
+      <a className="btn btn--whatsapp cinv__wa" href={links.whatsapp} target="_blank" rel="noopener noreferrer" onClick={() => trackInvite("whatsapp")}>
         <WhatsAppIcon size={18} /> Invite on WhatsApp
       </a>
       <div className="cinv__channels" role="group" aria-label="More ways to invite">
-        <a href={links.x} target="_blank" rel="noopener noreferrer">
+        <a href={links.x} target="_blank" rel="noopener noreferrer" onClick={() => trackInvite("x")}>
           <span className="share-channel share-channel--x">
             <XIcon />
           </span>
@@ -58,7 +65,7 @@ export function CircleInvitePanel({ group }: { group: InviteGroup }) {
           </span>
           Instagram
         </button>
-        <a href={links.linkedin} target="_blank" rel="noopener noreferrer">
+        <a href={links.linkedin} target="_blank" rel="noopener noreferrer" onClick={() => trackInvite("linkedin")}>
           <span className="share-channel share-channel--linkedin">
             <LinkedInIcon />
           </span>

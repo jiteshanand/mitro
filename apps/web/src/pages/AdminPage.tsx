@@ -223,6 +223,35 @@ function AnalyticsTab() {
         </div>
       </div>
 
+      {data.funnel && (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>Growth funnel (last 7 days / all time)</h3>
+          <div className="stat-tiles" style={{ marginBottom: 0 }}>
+            {(
+              [
+                ["detail_view", "Detail views"],
+                ["share_click", "Share clicks"],
+                ["login_prompt", "Login prompts"],
+                ["login_success", "Logins"],
+                ["first_call", "First calls"],
+                ["invite_sent", "Invites sent"],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key} className="stat-tile">
+                <div className="stat-tile__value">
+                  {data.funnel!.last7d[key] ?? 0}
+                  <span className="muted-text" style={{ fontSize: 13, fontWeight: 500 }}>
+                    {" "}
+                    / {data.funnel!.total[key] ?? 0}
+                  </span>
+                </div>
+                <div className="stat-tile__label">{label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Questions by category</h3>
         {data.categoryBreakdown.length === 0 ? (

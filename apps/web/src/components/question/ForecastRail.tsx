@@ -192,8 +192,14 @@ export function ForecastForm({ question: q, onVote }: ForecastFormProps) {
   );
 }
 
-/** For logged-out visitors: the two sides, each leading to log in. */
-export function ForecastGuest({ question: q }: { question: QuestionDetailDTO }) {
+/** For logged-out visitors: the two sides and a CTA that opens the login modal right on the question. */
+export function ForecastGuest({
+  question: q,
+  onRequireLogin,
+}: {
+  question: QuestionDetailDTO;
+  onRequireLogin?: (trigger: string) => void;
+}) {
   const location = useLocation();
   const yes = Math.round(q.aggregate.yesWeightedPct);
   return (
@@ -202,17 +208,35 @@ export function ForecastGuest({ question: q }: { question: QuestionDetailDTO }) 
         <h2>Your forecast</h2>
       </div>
       <div className={`frail__sides${q.type === "AB" ? " is-ab" : ""}`}>
-        {(["YES", "NO"] as const).map((d) => (
-          <Link key={d} to="/login" state={{ from: location }} className={`frail__side frail__side--${d.toLowerCase()}`}>
-            <span>{outcomeLabel(q, d)}</span>
-            <span className="num frail__side-pct">{q.aggregate.splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
-          </Link>
-        ))}
+        {(["YES", "NO"] as const).map((d) =>
+          onRequireLogin ? (
+            <button
+              key={d}
+              type="button"
+              className={`frail__side frail__side--${d.toLowerCase()}`}
+              onClick={() => onRequireLogin("vote")}
+            >
+              <span>{outcomeLabel(q, d)}</span>
+              <span className="num frail__side-pct">{q.aggregate.splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
+            </button>
+          ) : (
+            <Link key={d} to="/login" state={{ from: location }} className={`frail__side frail__side--${d.toLowerCase()}`}>
+              <span>{outcomeLabel(q, d)}</span>
+              <span className="num frail__side-pct">{q.aggregate.splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
+            </Link>
+          ),
+        )}
       </div>
-      <p className="frail__guest">Log in to make your call, earn points, and join the debate.</p>
-      <Link to="/register" state={{ from: location }} className="frail__submit">
-        Sign up free
-      </Link>
+      <p className="frail__guest">Pick your side, set your confidence, and put your call on record.</p>
+      {onRequireLogin ? (
+        <button type="button" className="frail__submit" onClick={() => onRequireLogin("cta")}>
+          Log in to lock your call
+        </button>
+      ) : (
+        <Link to="/login" state={{ from: location }} className="frail__submit">
+          Log in to lock your call
+        </Link>
+      )}
     </div>
   );
 }
@@ -242,6 +266,17 @@ export function ForecastResult({ question: q, children }: ForecastResultProps) {
         <a className="frail__source" href={q.resolutionSourceUrl} target="_blank" rel="noreferrer">
           View resolution source ↗
         </a>
+      )}
+      {q.outcome && q.outcome.totalCount > 0 && (
+        <div className="frail__who">
+          <span className="frail__who-label">Who called it</span>
+          <strong className="num">
+            {Math.round((q.outcome.correctCount / q.outcome.totalCount) * 100)}% got it right
+          </strong>
+          <span className="muted-text num">
+            {q.outcome.correctCount} of {q.outcome.totalCount} {q.outcome.totalCount === 1 ? "caller" : "callers"}
+          </span>
+        </div>
       )}
       {q.myVote && (
         <div className={`frail__mine${won ? " is-won" : " is-lost"}`}>

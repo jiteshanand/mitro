@@ -29,6 +29,8 @@ import { ForecastForm, ForecastGuest, ForecastResult } from "../components/quest
 import { TakesPanel } from "../components/question/TakesPanel.js";
 import { ActivityPanel } from "../components/question/ActivityPanel.js";
 import { CircleCalls } from "../components/question/CircleCalls.js";
+import { LoginModal } from "../components/LoginModal.js";
+import { recordGuestDetailView, trackEvent } from "../lib/analytics.js";
 
 const EDITABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
 const WITHDRAWABLE_STATUSES = new Set(["PENDING", "OPEN", "CLOSED"]);
@@ -59,7 +61,19 @@ export function QuestionDetailPage() {
   const [range, setRange] = useState<TrendRange>("all");
   const [imageNote, setImageNote] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(location.hash === "#rules" ? "rules" : "discussion");
+  const [loginModal, setLoginModal] = useState<{ open: boolean; mode: "login" | "register" }>({ open: false, mode: "login" });
+  const [showSoftPrompt, setShowSoftPrompt] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const trackedViewRef = useRef<string | null>(null);
+  const trackedSoftRef = useRef(false);
+
+  const openLoginModal = useCallback(
+    (trigger: string, mode: "login" | "register" = "login") => {
+      trackEvent("login_prompt", { questionId: id, meta: { trigger } });
+      setLoginModal({ open: true, mode });
+    },
+    [id],
+  );
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -68,7 +82,49 @@ export function QuestionDetailPage() {
 
   useEffect(() => {
     load().catch((err) => setError(err instanceof Error ? err.message : "Failed to load question"));
-  }, [load]);
+  }, [load, user?.id]);
+
+  // Analytics detail_view + soft login prompt on a guest's 2nd public detail view.
+  useEffect(() => {
+    if (!question) return;
+    if (trackedViewRef.current !== question.id) {
+      trackedViewRef.current = question.id;
+      trackEvent("detail_view", {
+        questionId: question.id,
+        meta: { loggedIn: Boolean(user), status: question.status },
+      });
+    }
+    if (!user && !question.groupId) {
+      const views = recordGuestDetailView(question.id);
+      const dismissed = sessionStorage.getItem("mitro.softPromptDismissed") === "1";
+      if (views >= 2 && !dismissed) {
+        setShowSoftPrompt(true);
+        if (!trackedSoftRef.current) {
+          trackedSoftRef.current = true;
+          trackEvent("login_prompt", { questionId: question.id, meta: { trigger: "second_view" } });
+        }
+      }
+    } else {
+      setShowSoftPrompt(false);
+    }
+  }, [question, user]);
+
+  // Per-question title & meta description for public questions (SEO / tab clarity).
+  useEffect(() => {
+    if (!question || question.groupId) return;
+    const prevTitle = document.title;
+    const metaDesc = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    const prevDesc = metaDesc?.content ?? "";
+    document.title = `${question.title} — Mitro`;
+    if (metaDesc) {
+      const votes = question.aggregate.totalVotes;
+      metaDesc.content = `${question.category} · ${votes} ${votes === 1 ? "call" : "calls"} · closes ${formatIst(question.closesAt, false)} · Mitro`;
+    }
+    return () => {
+      document.title = prevTitle;
+      if (metaDesc) metaDesc.content = prevDesc;
+    };
+  }, [question]);
 
   useEffect(() => {
     if (!id) return;
@@ -199,11 +255,8 @@ export function QuestionDetailPage() {
     </Link>
   );
 
-  // Logged-out visitors (whether they clicked a home-page card or opened a
-  // shared link) only ever see what a card already shows — title, category,
-  // consensus, vote count, closing date. Discussion, who asked it, and
-  // resolution evidence stay behind a sign-up/login wall, consistent
-  // regardless of how they arrived here.
+  // Public questions and resolved outcomes are viewable without login; only
+  // actions (voting, commenting, challenging, rating, flagging) require login.
   const shareQuestion = (!question.groupId || question.groupInviteCode) && (
     <ShareButton
       questionId={question.id}
@@ -222,59 +275,19 @@ export function QuestionDetailPage() {
     />
   );
 
-  if (!user) {
-    return (
-      <div className="qpage">
-        {backLink}
-        <div className="qlayout">
-          <div className="qlayout__main">
-            <QuestionHeader question={question} actions={shareQuestion} />
-            <div className="card qwall">
-              <p>
-                <strong>Log in or sign up</strong> to see who asked this, read the debate, and make your call.
-              </p>
-              <div className="qwall__actions">
-                <Link className="btn" to="/login" state={{ from: location }}>
-                  Log in
-                </Link>
-                <Link className="btn btn--ghost" to="/register" state={{ from: location }}>
-                  Sign up
-                </Link>
-              </div>
-            </div>
-          </div>
-          <aside className="qlayout__rail">
-            <div className="card frail">
-              {question.status === "OPEN" ? (
-                <ForecastGuest question={question} />
-              ) : (
-                <div className="frail__form">
-                  <div className="frail__head">
-                    <h2>Voting closed</h2>
-                  </div>
-                  <p className="frail__note">Log in to see how this one turned out.</p>
-                </div>
-              )}
-            </div>
-          </aside>
-        </div>
-        {!question.groupId && <RelatedQuestions questionId={question.id} category={question.category} />}
-      </div>
-    );
-  }
-
-  const canVote = question.status === "OPEN";
+  const canVote = Boolean(user) && question.status === "OPEN";
   const resolvableStatus = question.status === "OPEN" || question.status === "CLOSED";
-  const isAuthor = user.id === question.author.id;
+  const isAuthor = Boolean(user && user.id === question.author.id);
   const canResolve =
-    resolvableStatus && (question.groupId ? isAuthor || question.viewerIsGroupOwner : user.role === "ADMIN");
-  const isOwnerOrAdmin = isAuthor || user.role === "ADMIN";
-  const canEdit = isOwnerOrAdmin && EDITABLE_STATUSES.has(question.status);
-  const canWithdraw = (isOwnerOrAdmin || question.viewerIsGroupOwner) && WITHDRAWABLE_STATUSES.has(question.status);
-  const canReport = !reportSent && !question.groupId && !isAuthor;
+    Boolean(user) && resolvableStatus && (question.groupId ? isAuthor || question.viewerIsGroupOwner : user!.role === "ADMIN");
+  const isOwnerOrAdmin = isAuthor || user?.role === "ADMIN";
+  const canEdit = Boolean(user) && isOwnerOrAdmin && EDITABLE_STATUSES.has(question.status);
+  const canWithdraw = Boolean(user) && (isOwnerOrAdmin || question.viewerIsGroupOwner) && WITHDRAWABLE_STATUSES.has(question.status);
+  const canReport = Boolean(user) && !reportSent && !question.groupId && !isAuthor;
   const wasEdited = new Date(question.updatedAt).getTime() - new Date(question.createdAt).getTime() > 2000;
   const scored = question.status === "RESOLVED" || question.status === "DISPUTED";
   const canDispute =
+    Boolean(user) &&
     question.status === "RESOLVED" &&
     question.resolvedAt !== null &&
     Date.now() - new Date(question.resolvedAt).getTime() <= DISPUTE_WINDOW_MS;
@@ -298,14 +311,14 @@ export function QuestionDetailPage() {
   const menuItems = [
     canEdit && { label: "Edit question", onClick: () => openPanel(() => setEditing(true)) },
     canWithdraw && { label: "Withdraw", onClick: handleWithdraw },
-    user.role === "ADMIN" && { label: "New image", onClick: () => handleImage("regenerate") },
-    user.role === "ADMIN" && question.imageUrl && { label: "Remove image", onClick: () => handleImage("remove") },
+    user?.role === "ADMIN" && { label: "New image", onClick: () => handleImage("regenerate") },
+    user?.role === "ADMIN" && question.imageUrl && { label: "Remove image", onClick: () => handleImage("remove") },
   ].filter((item): item is { label: string; onClick: () => void } => Boolean(item));
 
   const headerActions = (
     <>
       {shareQuestion}
-      <FollowButton key={question.id} questionId={question.id} isFollowing={question.isFollowing} />
+      {user && <FollowButton key={question.id} questionId={question.id} isFollowing={question.isFollowing} />}
       {menuItems.length > 0 && (
         <details className="qmenu">
           <summary aria-label="More actions">⋯</summary>
@@ -354,9 +367,16 @@ export function QuestionDetailPage() {
   let railBody;
   if (canVote) {
     railBody = <ForecastForm question={question} onVote={handleVote} />;
+  } else if (!user && question.status === "OPEN") {
+    railBody = <ForecastGuest question={question} onRequireLogin={openLoginModal} />;
   } else if (scored) {
     railBody = (
       <ForecastResult question={question}>
+        {!user && (
+          <button type="button" className="frail__submit" onClick={() => openLoginModal("cta")}>
+            Log in to make your next call
+          </button>
+        )}
         {canDispute && !disputing && (
           <button type="button" className="frail__dispute" onClick={() => setDisputing(true)}>
             ⚠ Dispute outcome
@@ -431,7 +451,7 @@ export function QuestionDetailPage() {
                     matchFixture: question.matchFixture ?? "",
                   }}
                   lockCriteriaAndClose={question.aggregate.totalVotes > 0}
-                  lockTitleAndDescription={question.aggregate.totalVotes > 0 && user.role !== "ADMIN"}
+                  lockTitleAndDescription={question.aggregate.totalVotes > 0 && user?.role !== "ADMIN"}
                   submitLabel="Save changes"
                   submittingLabel="Saving…"
                   onSubmit={handleUpdate}
@@ -526,7 +546,7 @@ export function QuestionDetailPage() {
                 [
                   ["discussion", `Hot takes & Debate (${takesCount})`],
                   ["rules", "Rules & Clarity"],
-                  ["activity", "Activity"],
+                  ...(user ? ([["activity", "Activity"]] as const) : []),
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -554,6 +574,7 @@ export function QuestionDetailPage() {
                   reloadKey={commentsVersion}
                   hiddenVotes={question.hiddenVotes}
                   onCountChange={setCommentCount}
+                  onRequireLogin={openLoginModal}
                 />
               )}
               {tab === "rules" && (
@@ -566,19 +587,28 @@ export function QuestionDetailPage() {
                       <p className="muted-text">Clear, well-defined criteria help good questions surface.</p>
                     </div>
                     <div className="qrules__stars">
-                      {isAuthor ? (
-                        <span className="muted-text">You can't rate your own question</span>
+                      {!user ? (
+                        <StarRating readOnly avgRating={question.quality.avgRating} count={question.quality.ratingCount} />
+                      ) : isAuthor ? (
+                        <>
+                          <span className="muted-text">You can't rate your own question</span>
+                          <span className="num muted-text">
+                            {question.quality.avgRating.toFixed(1)} ({question.quality.ratingCount})
+                          </span>
+                        </>
                       ) : (
-                        <StarRating value={question.myRating} onRate={handleRate} />
+                        <>
+                          <StarRating value={question.myRating} onRate={handleRate} />
+                          <span className="num muted-text">
+                            {question.quality.avgRating.toFixed(1)} ({question.quality.ratingCount})
+                          </span>
+                        </>
                       )}
-                      <span className="num muted-text">
-                        {question.quality.avgRating.toFixed(1)} ({question.quality.ratingCount})
-                      </span>
                     </div>
                   </div>
                 </div>
               )}
-              {tab === "activity" && <ActivityPanel questionId={question.id} reloadKey={commentsVersion} />}
+              {user && tab === "activity" && <ActivityPanel questionId={question.id} reloadKey={commentsVersion} />}
             </div>
           </section>
         </div>
@@ -589,7 +619,7 @@ export function QuestionDetailPage() {
             {socialActions}
           </div>
 
-          <CircleCalls question={question} />
+          {user && <CircleCalls question={question} />}
 
           <div className="card qfacts">
             <h3>Question details</h3>
@@ -666,6 +696,38 @@ export function QuestionDetailPage() {
       </div>
 
       {!question.groupId && <RelatedQuestions questionId={question.id} category={question.category} />}
+
+      {!user && showSoftPrompt && (
+        <div className="soft-gate" role="region" aria-label="Sign in prompt">
+          <div className="soft-gate__text">
+            <strong>Liking the calls?</strong>
+            <span>Log in to lock yours, earn points, and prove you called it.</span>
+          </div>
+          <div className="soft-gate__actions">
+            <button type="button" className="btn" onClick={() => openLoginModal("second_view_cta")}>
+              Log in to lock your call
+            </button>
+            <button
+              type="button"
+              className="soft-gate__close"
+              aria-label="Dismiss"
+              onClick={() => {
+                sessionStorage.setItem("mitro.softPromptDismissed", "1");
+                setShowSoftPrompt(false);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
+      <LoginModal
+        open={loginModal.open}
+        initialMode={loginModal.mode}
+        returnTo={`${location.pathname}${location.search}`}
+        onClose={() => setLoginModal((m) => ({ ...m, open: false }))}
+      />
     </div>
   );
 }

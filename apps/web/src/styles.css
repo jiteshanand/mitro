@@ -9620,3 +9620,138 @@ input[type="range"].calm-slider::-moz-range-thumb {
   background: color-mix(in srgb, #f59e0b 12%, transparent);
   font-size: 13px;
 }
+
+/* Public detail page: comment gate, "Who called it" summary, login modal, 2nd-view soft prompt */
+.takes__gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-top: 14px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--series-1) 25%, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--series-1) 5%, var(--surface-1));
+}
+
+.takes__gate strong {
+  display: block;
+  font-size: 14px;
+}
+
+.takes__gate p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
+.frail__who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.frail__who-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.auth-modal {
+  max-width: 420px;
+  text-align: left;
+}
+
+.auth-modal__sub {
+  margin: 4px 0 14px;
+  font-size: 13px;
+}
+
+.auth-modal__tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.auth-modal__tabs button {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-modal__tabs button.is-on {
+  background: var(--surface-1);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.soft-gate {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  width: min(640px, calc(100vw - 24px));
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--series-1) 30%, var(--border));
+  border-radius: 16px;
+  background: var(--surface-1);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+
+.soft-gate__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.soft-gate__text strong {
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.soft-gate__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.soft-gate__close {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.soft-gate__close:hover {
+  background: var(--surface-2);
+  color: var(--text-primary);
+}

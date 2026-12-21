@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { AuthResponse } from "@mitro/shared";
 import { useAuth } from "./AuthContext.js";
+import { trackEvent } from "./analytics.js";
 
 const RETURN_TO_KEY = "mitro.returnTo";
 
@@ -29,6 +30,7 @@ export function useFinishSignIn() {
   return useCallback(
     (res: AuthResponse, returnTo: string) => {
       startSession(res);
+      trackEvent("login_success", { meta: { source: "page" } });
       if (res.needsOnboarding) navigate("/welcome", { replace: true, state: { from: { pathname: returnTo } } });
       else navigate(returnTo, { replace: true });
     },

@@ -306,3 +306,21 @@ export const createGroupSchema = z.object({
   name: z.string().min(2).max(60),
 });
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
+
+export const ANALYTICS_EVENTS = [
+  "detail_view",
+  "share_click",
+  "login_prompt",
+  "login_success",
+  "first_call",
+  "invite_sent",
+] as const;
+export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
+
+export const trackEventSchema = z.object({
+  name: z.enum(ANALYTICS_EVENTS),
+  questionId: z.string().uuid().optional(),
+  anonId: z.string().min(4).max(64).optional(),
+  meta: z.record(z.string(), z.union([z.string().max(120), z.number(), z.boolean()])).optional(),
+});
+export type TrackEventInput = z.infer<typeof trackEventSchema>;
