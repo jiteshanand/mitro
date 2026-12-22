@@ -11,6 +11,7 @@ import {
   type CastVoteInput,
 } from "@mitro/shared";
 import { api, getAccessToken } from "../lib/api.js";
+import { getPublicLifecycleState } from "../lib/questionState.js";
 import { getSocket } from "../lib/socket.js";
 import { useAuth } from "../lib/AuthContext.js";
 import type { TrendRange } from "../components/TrendChart.js";
@@ -58,6 +59,7 @@ export function QuestionDetailPage() {
   const [reportSent, setReportSent] = useState(false);
   const [disputing, setDisputing] = useState(false);
   const [disputeReason, setDisputeReason] = useState("");
+  const [disputeEvidenceUrl, setDisputeEvidenceUrl] = useState("");
   const [resolving, setResolving] = useState(false);
   const [resolveSourceUrl, setResolveSourceUrl] = useState("");
   const [resolveNote, setResolveNote] = useState("");
@@ -239,9 +241,10 @@ export function QuestionDetailPage() {
 
   const handleDisputeSubmit = async () => {
     if (!id || !disputeReason.trim()) return;
-    await api.disputeQuestion(id, disputeReason.trim());
+    await api.disputeQuestion(id, disputeReason.trim(), disputeEvidenceUrl.trim() || undefined);
     setDisputing(false);
     setDisputeReason("");
+    setDisputeEvidenceUrl("");
     await load();
   };
 
@@ -433,9 +436,15 @@ export function QuestionDetailPage() {
           <div className="frail__dispute-form">
             <textarea
               rows={3}
-              placeholder="Paste a counter-source or explain why the outcome should flip…"
+              placeholder="Explain why the outcome should flip (at least 10 characters)…"
               value={disputeReason}
               onChange={(e) => setDisputeReason(e.target.value)}
+            />
+            <input
+              type="url"
+              placeholder="Counter-evidence URL (https://…, optional)"
+              value={disputeEvidenceUrl}
+              onChange={(e) => setDisputeEvidenceUrl(e.target.value)}
             />
             <div className="frail__row">
               <button type="button" className="btn" disabled={!disputeReason.trim()} onClick={handleDisputeSubmit}>
@@ -450,18 +459,38 @@ export function QuestionDetailPage() {
       </ForecastResult>
     );
   } else {
+    const lifecycle = getPublicLifecycleState(question.status, question.closesAt);
     const closedCopy: Record<string, string> = {
       PENDING: "This question is waiting for a moderator to review it. Voting opens once it's approved.",
-      CLOSED: "Voting has closed. Points are settled when the outcome is confirmed.",
+      CLOSED: lifecycle.hint,
       REJECTED: question.rejectionReason ? `Rejected: ${question.rejectionReason}` : "This question was rejected.",
       WITHDRAWN: "This question was withdrawn. Every prediction on it is void.",
+      VOID: question.resolutionNote
+        ? `Voided: ${question.resolutionNote} No points were awarded or deducted.`
+        : "This question was voided. No points were awarded or deducted.",
     };
     railBody = (
       <div className="frail__form">
         <div className="frail__head">
-          <h2>{question.status === "PENDING" ? "Awaiting review" : "Voting closed"}</h2>
+          <h2>
+            {question.status === "PENDING"
+              ? "Awaiting review"
+              : question.status === "VOID"
+                ? "Void"
+                : question.status === "CLOSED"
+                  ? lifecycle.label
+                  : "Voting closed"}
+          </h2>
         </div>
         <p className="frail__note">{closedCopy[question.status]}</p>
+        {question.status === "VOID" && question.resolutionSourceUrl && (
+          <p className="frail__note">
+            Source:{" "}
+            <a href={question.resolutionSourceUrl} target="_blank" rel="noopener noreferrer">
+              {question.resolutionSourceUrl}
+            </a>
+          </p>
+        )}
         {question.myVote && (
           <div className="frail__mine">
             <span>

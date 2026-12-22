@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import {
   publicResolveQuestionSchema,
+  voidQuestionSchema,
   rejectQuestionSchema,
   upholdDisputeSchema,
   dismissDisputeSchema,
@@ -12,6 +13,11 @@ import {
   type PublicUser,
   type QuestionSummaryDTO,
   type ReportDTO,
+  type ResolutionAuditLogDTO,
+  type ResolutionMetricsBucketDTO,
+  type ResolutionMetricsDTO,
+  type ResolutionQueueItemDTO,
+  type ResolutionQueueResponseDTO,
   type SuspiciousSignupDTO,
 } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
@@ -24,6 +30,7 @@ import {
   notifyMilestonesForVoters,
   notifyQuestionFollowers,
   notifyResolution,
+  notifyVoided,
   runClosingSoonSweep,
 } from "../lib/notify.js";
 import { closeExpiredQuestions, voteVisibilityFields } from "./questions.js";
@@ -34,6 +41,28 @@ import { listOpenDisputes, upholdDispute, dismissDispute } from "../lib/disputes
 import { questionImageUrl } from "../lib/questionImages.js";
 import { emptySocial } from "../lib/social.js";
 import { questionLeagueSelect } from "../lib/leagues.js";
+
+const SENSITIVE_CATEGORY_RE = /\b(politics|markets?|economy|finance|law|legal|election|policy)\b/i;
+
+function isSensitiveCategory(category: string): boolean {
+  return SENSITIVE_CATEGORY_RE.test(category);
+}
+
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return Math.round(sorted[idx]);
+}
+
+function buildMetricsBucket(label: string, values: number[]): ResolutionMetricsBucketDTO {
+  const sorted = [...values].sort((a, b) => a - b);
+  return {
+    label,
+    count: sorted.length,
+    medianMinutes: percentile(sorted, 50),
+    p95Minutes: percentile(sorted, 95),
+  };
+}
 
 // referralCode intentionally omitted — see comments.ts' authorToPublic.
 function authorToPublic(author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null }): PublicUser {
@@ -123,8 +152,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (question.status !== "OPEN" && question.status !== "CLOSED") {
       return reply.code(400).send({ error: "Only open or closed questions can be resolved" });
     }
+    if (isSensitiveCategory(question.category) && !body.criteriaConfirmed) {
+      return reply.code(400).send({ error: "Sensitive category (Politics/Markets/Law) requires confirming resolution criteria were checked" });
+    }
 
     const resolvedAt = new Date();
+    const sourceDate = new Date(body.sourceDate);
     try {
       await prisma.$transaction(async (tx) => {
         // Same row lock a vote/close takes — guarantees no vote can land after
@@ -141,25 +174,49 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
             status: "RESOLVED",
             resolution: body.resolution,
             resolvedAt,
-            resolutionNote: body.note ?? null,
-            resolutionSourceUrl: body.sourceUrl ?? null,
+            resolutionNote: body.note,
+            resolutionSourceUrl: body.sourceUrl,
+            resolutionSourceDate: sourceDate,
+            resolverNote: body.resolverNote ?? null,
             resolvedById: adminId,
           },
         });
         await recomputeForecastStatsForQuestion(tx, id);
+        await tx.resolutionAuditLog.create({
+          data: {
+            questionId: id,
+            resolverId: adminId,
+            outcome: body.resolution,
+            previousOutcome: current.resolution ?? null,
+            evidence: body.note,
+            sourceUrl: body.sourceUrl,
+            sourceDate,
+            resolverNote: body.resolverNote ?? null,
+          },
+        });
         await logQuestionEvent(tx, {
           questionId: id,
           type: "RESOLVED",
           actorId: adminId,
           fromStatus: current.status,
           toStatus: "RESOLVED",
-          detail: `${body.resolution}${body.sourceUrl ? ` · source: ${body.sourceUrl}` : ""}${body.note ? ` · ${body.note}` : ""}`,
+          detail: `${body.resolution} · source: ${body.sourceUrl} (${body.sourceDate}) · ${body.note}`,
         });
       });
     } catch (err) {
       if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
       throw err;
     }
+
+    const ttrMinutes = Math.max(0, Math.round((resolvedAt.getTime() - question.closesAt.getTime()) / 60_000));
+    await prisma.analyticsEvent
+      .createMany({
+        data: [
+          { name: "resolved", questionId: id, userId: adminId, meta: { category: question.category, flash: Boolean(question.flashMinutes) } },
+          { name: "time_to_resolve", questionId: id, userId: adminId, meta: { minutes: ttrMinutes, category: question.category, flash: Boolean(question.flashMinutes) } },
+        ],
+      })
+      .catch(() => {});
 
     emitQuestionResolved(app.io, {
       questionId: id,
@@ -172,6 +229,227 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     void notifyFollowersOnPublicResolution(id, question.title, body.resolution).catch(() => {});
 
     return reply.send({ id, status: "RESOLVED", resolution: body.resolution });
+  });
+
+  app.post("/admin/questions/:id/void", guards, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = voidQuestionSchema.parse(request.body);
+    const adminId = request.authUser!.sub;
+
+    const question = await prisma.question.findUnique({ where: { id } });
+    if (!question || question.groupId) return reply.code(404).send({ error: "Question not found" });
+    if (question.status !== "OPEN" && question.status !== "CLOSED") {
+      return reply.code(400).send({ error: "Only open or closed questions can be voided" });
+    }
+
+    const resolvedAt = new Date();
+    const sourceDate = body.sourceDate ? new Date(body.sourceDate) : null;
+    try {
+      await prisma.$transaction(async (tx) => {
+        await lockQuestionForUpdate(tx, id);
+        const current = await tx.question.findUniqueOrThrow({ where: { id } });
+        if (current.status !== "OPEN" && current.status !== "CLOSED") {
+          throw new QuestionStateError("Only open or closed questions can be voided");
+        }
+
+        await tx.question.update({
+          where: { id },
+          data: {
+            status: "VOID",
+            resolution: null,
+            resolvedAt,
+            resolutionNote: body.reason,
+            resolutionSourceUrl: body.sourceUrl ?? null,
+            resolutionSourceDate: sourceDate,
+            resolverNote: body.resolverNote ?? null,
+            resolvedById: adminId,
+          },
+        });
+        await tx.resolutionAuditLog.create({
+          data: {
+            questionId: id,
+            resolverId: adminId,
+            outcome: "VOID",
+            previousOutcome: current.resolution ?? null,
+            evidence: body.reason,
+            sourceUrl: body.sourceUrl ?? null,
+            sourceDate,
+            resolverNote: body.resolverNote ?? null,
+          },
+        });
+        await logQuestionEvent(tx, {
+          questionId: id,
+          type: "RESOLVED",
+          actorId: adminId,
+          fromStatus: current.status,
+          toStatus: "VOID",
+          detail: `VOID · ${body.reason}${body.sourceUrl ? ` · source: ${body.sourceUrl}` : ""}`,
+        });
+      });
+    } catch (err) {
+      if (err instanceof QuestionStateError) return reply.code(400).send({ error: err.message });
+      throw err;
+    }
+
+    await prisma.analyticsEvent
+      .create({ data: { name: "voided", questionId: id, userId: adminId, meta: { category: question.category } } })
+      .catch(() => {});
+
+    await notifyVoided(id, question, body.reason);
+    return reply.send({ id, status: "VOID" });
+  });
+
+  app.get("/admin/resolutions", guards, async (request) => {
+    await closeExpiredQuestions();
+    const { category, scope = "all", ageBucket = "all", disputed } = request.query as {
+      category?: string;
+      scope?: "all" | "flash" | "public" | "league";
+      ageBucket?: "all" | "lt1h" | "1to24h" | "1to7d" | "gt7d";
+      disputed?: string;
+    };
+
+    const now = Date.now();
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const [closedRows, resolvedToday, recentResolved] = await Promise.all([
+      prisma.question.findMany({
+        where: {
+          groupId: null,
+          status: disputed === "1" ? "DISPUTED" : { in: ["CLOSED", "DISPUTED"] },
+          ...(category ? { category } : {}),
+          ...(scope === "flash" ? { flashMinutes: { not: null } } : {}),
+          ...(scope === "league" ? { leagueId: { not: null } } : {}),
+          ...(scope === "public" ? { leagueId: null, flashMinutes: null } : {}),
+        },
+        include: {
+          league: { select: { id: true, slug: true, shortName: true } },
+          _count: { select: { votes: true, disputes: true } },
+          author: { select: { _count: { select: { votes: true } } } },
+        },
+        orderBy: { closesAt: "asc" },
+      }),
+      prisma.question.count({
+        where: { groupId: null, status: { in: ["RESOLVED", "VOID"] }, resolvedAt: { gte: startOfToday } },
+      }),
+      prisma.question.findMany({
+        where: { groupId: null, status: "RESOLVED", resolvedAt: { not: null } },
+        select: { closesAt: true, resolvedAt: true },
+        orderBy: { resolvedAt: "desc" },
+        take: 200,
+      }),
+    ]);
+
+    const allItems: ResolutionQueueItemDTO[] = closedRows.map((q) => {
+      const overdueMinutes = Math.max(0, Math.round((now - q.closesAt.getTime()) / 60_000));
+      return {
+        id: q.id,
+        title: q.title,
+        type: q.type,
+        optionA: q.optionA,
+        optionB: q.optionB,
+        category: q.category,
+        status: q.status,
+        resolutionCriteria: q.resolutionCriteria,
+        closesAt: q.closesAt.toISOString(),
+        overdueMinutes,
+        callsCount: q._count.votes,
+        flashMinutes: q.flashMinutes,
+        league: q.league,
+        audience: q.flashMinutes ? "flash" : q.leagueId ? "league" : "public",
+        creatorCallCount: q.author._count.votes,
+        disputeCount: q._count.disputes,
+        sensitiveCategory: isSensitiveCategory(q.category),
+      };
+    });
+
+    const filtered = allItems.filter((item) => {
+      if (ageBucket === "lt1h") return item.overdueMinutes < 60;
+      if (ageBucket === "1to24h") return item.overdueMinutes >= 60 && item.overdueMinutes < 24 * 60;
+      if (ageBucket === "1to7d") return item.overdueMinutes >= 24 * 60 && item.overdueMinutes < 7 * 24 * 60;
+      if (ageBucket === "gt7d") return item.overdueMinutes >= 7 * 24 * 60;
+      return true;
+    });
+
+    const ttrs = recentResolved
+      .filter((r) => r.resolvedAt)
+      .map((r) => Math.max(0, Math.round((r.resolvedAt!.getTime() - r.closesAt.getTime()) / 60_000)))
+      .sort((a, b) => a - b);
+
+    const overdueOnly = allItems.filter((i) => i.status === "CLOSED");
+    const response: ResolutionQueueResponseDTO = {
+      counts: {
+        totalOverdue: overdueOnly.length,
+        oldestOverdueMinutes: overdueOnly.length > 0 ? overdueOnly[0].overdueMinutes : null,
+        resolvedToday,
+        medianResolutionMinutes: ttrs.length > 0 ? percentile(ttrs, 50) : null,
+      },
+      items: filtered,
+    };
+    return response;
+  });
+
+  app.get("/admin/resolutions/audit", guards, async (request) => {
+    const { questionId } = request.query as { questionId?: string };
+    const rows = await prisma.resolutionAuditLog.findMany({
+      where: questionId ? { questionId } : undefined,
+      orderBy: { createdAt: "desc" },
+      take: 60,
+      include: {
+        question: { select: { title: true } },
+        resolver: { select: { displayName: true } },
+      },
+    });
+    const out: ResolutionAuditLogDTO[] = rows.map((r) => ({
+      id: r.id,
+      questionId: r.questionId,
+      questionTitle: r.question.title,
+      resolverId: r.resolverId,
+      resolverName: r.resolver.displayName,
+      outcome: r.outcome as "YES" | "NO" | "VOID",
+      previousOutcome: r.previousOutcome,
+      evidence: r.evidence,
+      sourceUrl: r.sourceUrl,
+      sourceDate: r.sourceDate?.toISOString() ?? null,
+      resolverNote: r.resolverNote,
+      disputeId: r.disputeId,
+      createdAt: r.createdAt.toISOString(),
+    }));
+    return out;
+  });
+
+  app.get("/admin/resolutions/metrics", guards, async () => {
+    const rows = await prisma.question.findMany({
+      where: { groupId: null, status: "RESOLVED", resolvedAt: { not: null } },
+      select: { category: true, flashMinutes: true, closesAt: true, resolvedAt: true },
+      orderBy: { resolvedAt: "desc" },
+      take: 500,
+    });
+    const all: number[] = [];
+    const byCat = new Map<string, number[]>();
+    const flash: number[] = [];
+    const standard: number[] = [];
+    for (const r of rows) {
+      if (!r.resolvedAt) continue;
+      const mins = Math.max(0, Math.round((r.resolvedAt.getTime() - r.closesAt.getTime()) / 60_000));
+      all.push(mins);
+      const list = byCat.get(r.category) ?? [];
+      list.push(mins);
+      byCat.set(r.category, list);
+      if (r.flashMinutes) flash.push(mins);
+      else standard.push(mins);
+    }
+    const metrics: ResolutionMetricsDTO = {
+      overall: all.length > 0 ? buildMetricsBucket("Overall", all) : null,
+      byCategory: [...byCat.entries()]
+        .map(([cat, vals]) => buildMetricsBucket(cat, vals))
+        .sort((a, b) => b.count - a.count),
+      byFormat: [
+        ...(flash.length > 0 ? [buildMetricsBucket("Flash", flash)] : []),
+        ...(standard.length > 0 ? [buildMetricsBucket("Standard", standard)] : []),
+      ],
+    };
+    return metrics;
   });
 
   app.get("/admin/disputes", guards, async () => listOpenDisputes({ kind: "public" }));
@@ -586,7 +864,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       }),
     ]);
 
-    const totalsByStatus = { PENDING: 0, OPEN: 0, REJECTED: 0, CLOSED: 0, RESOLVED: 0, DISPUTED: 0, WITHDRAWN: 0 };
+    const totalsByStatus = { PENDING: 0, OPEN: 0, REJECTED: 0, CLOSED: 0, RESOLVED: 0, DISPUTED: 0, WITHDRAWN: 0, VOID: 0 };
     for (const row of statusCounts) totalsByStatus[row.status] = row._count._all;
 
     const approvedTotal = totalsByStatus.OPEN + totalsByStatus.CLOSED + totalsByStatus.RESOLVED;

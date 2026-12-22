@@ -63,6 +63,29 @@ export function DisputeQueue({ load, uphold, dismiss }: DisputeQueueProps) {
               Current resolution: {d.currentResolution ? outcomeLabel(d.outcomes, d.currentResolution) : "—"} · disputed by {d.raisedBy.displayName}
             </p>
             <p>{d.reason}</p>
+            {d.evidenceUrl && (
+              <p style={{ fontSize: 13 }}>
+                Counter-evidence:{" "}
+                <a href={d.evidenceUrl} target="_blank" rel="noopener noreferrer">
+                  {d.evidenceUrl}
+                </a>
+              </p>
+            )}
+            {d.latestAudit && (
+              <div style={{ fontSize: 12.5, padding: "8px 10px", borderRadius: 8, background: "var(--surface-2)", marginBottom: 10 }}>
+                <strong>Original resolution audit:</strong> {d.latestAudit.outcome} by {d.latestAudit.resolverName} · {d.latestAudit.evidence}
+                {d.latestAudit.sourceUrl && (
+                  <>
+                    {" "}
+                    (
+                    <a href={d.latestAudit.sourceUrl} target="_blank" rel="noopener noreferrer">
+                      source
+                    </a>
+                    )
+                  </>
+                )}
+              </div>
+            )}
             {upholdingId === d.id ? (
               <div>
                 <label>

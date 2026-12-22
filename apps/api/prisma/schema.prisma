@@ -20,6 +20,7 @@ enum QuestionStatus {
   RESOLVED
   DISPUTED
   WITHDRAWN
+  VOID
 }
 
 enum VoteDirection {
@@ -252,6 +253,7 @@ model User {
   moderationLogs    ModerationAuditLog[] @relation("AdminModerationLogs")
   leagueFollows     LeagueFollow[]
   resolvedQuestions Question[]       @relation("ResolvedByAdmin")
+  resolutionAudits  ResolutionAuditLog[] @relation("ResolutionAuditResolver")
   disputesRaised    Dispute[]        @relation("DisputesRaised")
   disputesResolved  Dispute[]        @relation("DisputesResolvedByAdmin")
   reportsFiled      Report[]         @relation("ReportsFiled")
@@ -341,6 +343,8 @@ model Question {
   resolution          Resolution?
   resolutionNote      String?
   resolutionSourceUrl String?
+  resolutionSourceDate DateTime?
+  resolverNote        String?
   rejectionReason     String?
   resolvedById        String?
   resolvedByAdmin     User?          @relation("ResolvedByAdmin", fields: [resolvedById], references: [id])
@@ -378,6 +382,7 @@ model Question {
   predictionScores PredictionScore[]
   finalPredictions FinalPrediction[]
   reactions        QuestionReaction[]
+  resolutionAudits ResolutionAuditLog[]
 
   @@index([status, category])
   @@index([createdAt])
@@ -674,6 +679,7 @@ model Dispute {
   raisedById   String
   raisedBy     User          @relation("DisputesRaised", fields: [raisedById], references: [id], onDelete: Cascade)
   reason       String
+  evidenceUrl  String?
   status       DisputeStatus @default(OPEN)
   adminNote    String?
   resolvedById String?
@@ -683,6 +689,25 @@ model Dispute {
 
   @@index([questionId])
   @@index([status])
+}
+
+model ResolutionAuditLog {
+  id              String    @id @default(uuid())
+  questionId      String
+  question        Question  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  resolverId      String
+  resolver        User      @relation("ResolutionAuditResolver", fields: [resolverId], references: [id], onDelete: Cascade)
+  outcome         String    // "YES" | "NO" | "VOID"
+  previousOutcome String?
+  evidence        String
+  sourceUrl       String?
+  sourceDate      DateTime?
+  resolverNote    String?
+  disputeId       String?
+  createdAt       DateTime  @default(now())
+
+  @@index([questionId, createdAt])
+  @@index([createdAt])
 }
 
 model Report {

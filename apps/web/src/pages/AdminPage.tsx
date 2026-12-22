@@ -16,6 +16,7 @@ import {
 import { api } from "../lib/api.js";
 import { useSiteSettings } from "../lib/SiteSettingsContext.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";
+import { ResolutionsTab } from "../components/admin/ResolutionsTab.js";
 import { YesNoBadges } from "../components/YesNoBadges.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { formatCloses } from "../lib/time.js";
@@ -310,6 +311,7 @@ function MiniQuestionRow({ q }: { q: QuestionSummaryDTO }) {
 
 function AnalyticsTab() {
   const [data, setData] = useState<AdminAnalyticsDTO | null>(null);
+  const [resMetrics, setResMetrics] = useState<import("@mitro/shared").ResolutionMetricsDTO | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -317,6 +319,7 @@ function AnalyticsTab() {
       .getAdminAnalytics()
       .then(setData)
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load analytics"));
+    api.getResolutionMetrics().then(setResMetrics).catch(() => {});
   }, []);
 
   if (error) return <p className="error-text">{error}</p>;
@@ -405,6 +408,12 @@ function AnalyticsTab() {
                 ["league_follow_click", "League follows"],
                 ["league_share_click", "League shares"],
                 ["signup_after_league", "Signup post-league"],
+                ["resolution_started", "Resolutions started"],
+                ["resolved", "Resolved"],
+                ["voided", "Voided"],
+                ["disputed", "Disputed"],
+                ["re_resolved", "Re-resolved"],
+                ["time_to_resolve", "TTR logged"],
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="stat-tile">
@@ -455,6 +464,34 @@ function AnalyticsTab() {
             <MiniQuestionRow key={q.id} q={q} />
           ))}
         </div>
+      )}
+
+      <h3>Resolution speed (Median &amp; p95 time from close to resolve)</h3>
+      {resMetrics && (resMetrics.byFormat.length > 0 || resMetrics.byCategory.length > 0) ? (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <table className="leaderboard-table" style={{ fontSize: 13 }}>
+            <thead>
+              <tr>
+                <th>Segment</th>
+                <th>Resolved</th>
+                <th>Median</th>
+                <th>p95</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...(resMetrics.overall ? [resMetrics.overall] : []), ...resMetrics.byFormat, ...resMetrics.byCategory].map((b) => (
+                <tr key={b.label}>
+                  <td>{b.label}</td>
+                  <td className="num">{b.count}</td>
+                  <td className="num">{b.medianMinutes}m</td>
+                  <td className="num">{b.p95Minutes}m</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted-text">No resolved timing data yet.</p>
       )}
 
       <h3>Overdue for resolution</h3>
@@ -830,14 +867,17 @@ function LeaguesTab() {
 }
 
 export function AdminPage() {
-  const [tab, setTab] = useState<"moderation" | "disputes" | "reports" | "analytics" | "signups" | "leagues" | "settings">(
-    "moderation",
+  const [tab, setTab] = useState<"resolutions" | "moderation" | "disputes" | "reports" | "analytics" | "signups" | "leagues" | "settings">(
+    "resolutions",
   );
 
   return (
     <div>
       <h2>Admin</h2>
       <div className="admin-tabs">
+        <button className={tab === "resolutions" ? "is-active" : ""} onClick={() => setTab("resolutions")}>
+          Resolutions
+        </button>
         <button className={tab === "moderation" ? "is-active" : ""} onClick={() => setTab("moderation")}>
           Moderation
         </button>
@@ -860,6 +900,7 @@ export function AdminPage() {
           Site settings
         </button>
       </div>
+      {tab === "resolutions" && <ResolutionsTab />}
       {tab === "moderation" && <ModerationTab />}
       {tab === "disputes" && <DisputesTab />}
       {tab === "reports" && <ReportsTab />}

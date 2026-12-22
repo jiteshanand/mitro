@@ -7,6 +7,9 @@ import type {
   QuestionSummaryDTO,
   QuestionDetailDTO,
   QuestionQuality,
+  ResolutionAuditLogDTO,
+  ResolutionMetricsDTO,
+  ResolutionQueueResponseDTO,
   AggregateSnapshotDTO,
   RegisterInput,
   LoginInput,
@@ -235,16 +238,49 @@ export const api = {
   removeQuestionImage: (id: string) => request(`/admin/questions/${id}/image/remove`, { method: "POST" }),
   rejectQuestion: (id: string, reason: string) =>
     request(`/admin/questions/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
-  resolveQuestion: (id: string, resolution: Resolution, sourceUrl?: string, note?: string) =>
+  resolveQuestion: (
+    id: string,
+    resolution: Resolution,
+    sourceUrl?: string,
+    note?: string,
+    opts?: { sourceDate?: string; resolverNote?: string; criteriaConfirmed?: boolean },
+  ) =>
     request(`/admin/questions/${id}/resolve`, {
       method: "POST",
-      body: JSON.stringify({ resolution, sourceUrl, note }),
+      body: JSON.stringify({
+        resolution,
+        sourceUrl,
+        note,
+        sourceDate: opts?.sourceDate ?? new Date().toISOString().slice(0, 10),
+        resolverNote: opts?.resolverNote,
+        criteriaConfirmed: opts?.criteriaConfirmed,
+      }),
     }),
+  voidQuestion: (
+    id: string,
+    body: { reason: string; sourceUrl?: string; sourceDate?: string; resolverNote?: string },
+  ) =>
+    request<{ id: string; status: "VOID" }>(`/admin/questions/${id}/void`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getAdminResolutions: (params?: { category?: string; scope?: string; ageBucket?: string; disputed?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.category) qs.set("category", params.category);
+    if (params?.scope && params.scope !== "all") qs.set("scope", params.scope);
+    if (params?.ageBucket && params.ageBucket !== "all") qs.set("ageBucket", params.ageBucket);
+    if (params?.disputed) qs.set("disputed", params.disputed);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return request<ResolutionQueueResponseDTO>(`/admin/resolutions${suffix}`);
+  },
+  getResolutionAudit: (questionId?: string) =>
+    request<ResolutionAuditLogDTO[]>(`/admin/resolutions/audit${questionId ? `?questionId=${encodeURIComponent(questionId)}` : ""}`),
+  getResolutionMetrics: () => request<ResolutionMetricsDTO>("/admin/resolutions/metrics"),
 
-  disputeQuestion: (id: string, reason: string) =>
+  disputeQuestion: (id: string, reason: string, evidenceUrl?: string) =>
     request<{ id: string; status: string }>(`/questions/${id}/dispute`, {
       method: "POST",
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify({ reason, ...(evidenceUrl ? { evidenceUrl } : {}) }),
     }),
   submitReport: (targetType: ReportTargetType, targetId: string, reason: string) =>
     request<{ id: string; status: string }>("/reports", {

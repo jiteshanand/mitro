@@ -6,6 +6,7 @@ export const QuestionStatus = {
   RESOLVED: "RESOLVED",
   DISPUTED: "DISPUTED",
   WITHDRAWN: "WITHDRAWN",
+  VOID: "VOID",
 } as const;
 export type QuestionStatus = (typeof QuestionStatus)[keyof typeof QuestionStatus];
 

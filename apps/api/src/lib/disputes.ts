@@ -23,22 +23,59 @@ function toPublic(u: { id: string; displayName: string; role: "USER" | "ADMIN"; 
 export async function listOpenDisputes(scope: DisputeScope): Promise<DisputeDTO[]> {
   const disputes = await prisma.dispute.findMany({
     where: { status: "OPEN", question: scopeWhere(scope) },
-    include: { raisedBy: true, question: { select: { title: true, resolution: true, type: true, optionA: true, optionB: true } } },
+    include: {
+      raisedBy: true,
+      question: {
+        select: {
+          title: true,
+          resolution: true,
+          type: true,
+          optionA: true,
+          optionB: true,
+          resolutionAudits: {
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            include: { resolver: { select: { displayName: true } } },
+          },
+        },
+      },
+    },
     orderBy: { createdAt: "asc" },
   });
-  return disputes.map((d) => ({
-    id: d.id,
-    questionId: d.questionId,
-    questionTitle: d.question.title,
-    outcomes: { type: d.question.type, optionA: d.question.optionA, optionB: d.question.optionB },
-    raisedBy: toPublic(d.raisedBy),
-    reason: d.reason,
-    status: d.status,
-    adminNote: d.adminNote,
-    currentResolution: d.question.resolution,
-    createdAt: d.createdAt.toISOString(),
-    resolvedAt: d.resolvedAt?.toISOString() ?? null,
-  }));
+  return disputes.map((d) => {
+    const audit = d.question.resolutionAudits[0];
+    return {
+      id: d.id,
+      questionId: d.questionId,
+      questionTitle: d.question.title,
+      outcomes: { type: d.question.type, optionA: d.question.optionA, optionB: d.question.optionB },
+      raisedBy: toPublic(d.raisedBy),
+      reason: d.reason,
+      evidenceUrl: d.evidenceUrl ?? null,
+      status: d.status,
+      adminNote: d.adminNote,
+      currentResolution: d.question.resolution,
+      latestAudit: audit
+        ? {
+            id: audit.id,
+            questionId: audit.questionId,
+            questionTitle: d.question.title,
+            resolverId: audit.resolverId,
+            resolverName: audit.resolver.displayName,
+            outcome: audit.outcome as "YES" | "NO" | "VOID",
+            previousOutcome: audit.previousOutcome,
+            evidence: audit.evidence,
+            sourceUrl: audit.sourceUrl,
+            sourceDate: audit.sourceDate?.toISOString() ?? null,
+            resolverNote: audit.resolverNote,
+            disputeId: audit.disputeId,
+            createdAt: audit.createdAt.toISOString(),
+          }
+        : null,
+      createdAt: d.createdAt.toISOString(),
+      resolvedAt: d.resolvedAt?.toISOString() ?? null,
+    };
+  });
 }
 
 async function loadOpenDispute(disputeId: string, scope: DisputeScope) {
@@ -88,6 +125,18 @@ export async function upholdDispute(
     // The correction itself is the auditable event here — record what the
     // resolution *was* before this overwrites it, not just what it becomes.
     const prior = dispute.question;
+    await tx.resolutionAuditLog.create({
+      data: {
+        questionId: dispute.questionId,
+        resolverId: actorId,
+        outcome: body.resolution,
+        previousOutcome: prior.resolution ?? null,
+        evidence: body.note ?? `Corrected to ${body.resolution} after dispute`,
+        sourceUrl: body.sourceUrl ?? null,
+        sourceDate: resolvedAt,
+        disputeId,
+      },
+    });
     await logQuestionEvent(tx, {
       questionId: dispute.questionId,
       type: "DISPUTE_UPHELD",
@@ -98,6 +147,7 @@ export async function upholdDispute(
     });
   });
 
+  await prisma.analyticsEvent.create({ data: { name: "re_resolved", questionId: dispute.questionId, userId: actorId } }).catch(() => {});
   emitQuestionResolved(io, { questionId: dispute.questionId, resolution: body.resolution, resolvedAt: resolvedAt.toISOString() });
   await notifyResolution(dispute.questionId, "DISPUTE_RESOLVED", dispute.question, body.resolution, true);
   return true;

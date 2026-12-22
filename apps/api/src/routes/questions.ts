@@ -86,11 +86,12 @@ type QuestionWithAuthor = {
   description: string;
   resolutionCriteria: string;
   category: string;
-  status: "PENDING" | "OPEN" | "REJECTED" | "CLOSED" | "RESOLVED" | "DISPUTED" | "WITHDRAWN";
+  status: "PENDING" | "OPEN" | "REJECTED" | "CLOSED" | "RESOLVED" | "DISPUTED" | "WITHDRAWN" | "VOID";
   resolution: "YES" | "NO" | null;
   resolvedAt: Date | null;
   resolutionNote: string | null;
   resolutionSourceUrl: string | null;
+  resolutionSourceDate?: Date | null;
   resolvedById: string | null;
   rejectionReason: string | null;
   closesAt: Date;
@@ -204,6 +205,7 @@ async function buildDetailDto(question: QuestionWithAuthor, authUserId: string |
     resolvedAt: question.resolvedAt?.toISOString() ?? null,
     resolutionNote: question.resolutionNote,
     resolutionSourceUrl: question.resolutionSourceUrl,
+    resolutionSourceDate: question.resolutionSourceDate?.toISOString() ?? null,
     resolvedByAdmin: Boolean(question.resolvedById),
     rejectionReason: question.rejectionReason,
     closesAt: question.closesAt.toISOString(),
@@ -315,7 +317,7 @@ async function syncHotTakeComment(
   }
 }
 
-const PUBLIC_LIST_STATUSES = ["OPEN", "CLOSED", "RESOLVED", "DISPUTED", "WITHDRAWN"] as const;
+const PUBLIC_LIST_STATUSES = ["OPEN", "CLOSED", "RESOLVED", "DISPUTED", "WITHDRAWN", "VOID"] as const;
 
 interface QuestionListFilter {
   groupId: string | null;
@@ -792,7 +794,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
     const body = updateQuestionSchema.parse(request.body);
 
-    if (question.status === "RESOLVED" || question.status === "REJECTED" || question.status === "WITHDRAWN") {
+    if (question.status === "RESOLVED" || question.status === "REJECTED" || question.status === "WITHDRAWN" || question.status === "VOID") {
       return reply.code(400).send({ error: "This question can no longer be edited" });
     }
 
@@ -923,7 +925,9 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     if (mine) return reply.code(400).send({ error: "You've already disputed this question's resolution" });
 
     await prisma.$transaction(async (tx) => {
-      await tx.dispute.create({ data: { questionId: id, raisedById: userId, reason: body.reason } });
+      await tx.dispute.create({
+        data: { questionId: id, raisedById: userId, reason: body.reason, evidenceUrl: body.evidenceUrl ?? null },
+      });
       await tx.question.update({ where: { id }, data: { status: "DISPUTED" } });
       await logQuestionEvent(tx, {
         questionId: id,
@@ -931,9 +935,11 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
         actorId: userId,
         fromStatus: "RESOLVED",
         toStatus: "DISPUTED",
-        detail: body.reason,
+        detail: `${body.reason}${body.evidenceUrl ? ` · evidence: ${body.evidenceUrl}` : ""}`,
       });
     });
+
+    await prisma.analyticsEvent.create({ data: { name: "disputed", questionId: id, userId } }).catch(() => {});
 
     if (question.groupId) {
       const owners = await prisma.groupMember.findMany({ where: { groupId: question.groupId, role: "OWNER" }, select: { userId: true } });

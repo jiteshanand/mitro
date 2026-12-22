@@ -12,7 +12,7 @@ type QuestionEventType =
   | "DISPUTE_DISMISSED"
   | "WITHDRAWN";
 
-type QuestionStatus = "PENDING" | "OPEN" | "REJECTED" | "CLOSED" | "RESOLVED" | "DISPUTED" | "WITHDRAWN";
+type QuestionStatus = "PENDING" | "OPEN" | "REJECTED" | "CLOSED" | "RESOLVED" | "DISPUTED" | "WITHDRAWN" | "VOID";
 
 /** Appends one row to the question's audit trail. Accepts a transaction
  * client so it can be written atomically alongside the status change it's

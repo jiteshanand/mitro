@@ -179,6 +179,7 @@ export interface QuestionDetailDTO extends QuestionSummaryDTO {
   resolvedAt: string | null;
   resolutionNote: string | null;
   resolutionSourceUrl: string | null;
+  resolutionSourceDate?: string | null;
   rejectionReason: string | null;
   myRating: number | null;
   /** True when the viewer owns this question's private group — they can
@@ -200,7 +201,67 @@ export interface MyQuestionDTO extends QuestionSummaryDTO {
   resolution: Resolution | null;
   resolutionNote: string | null;
   resolutionSourceUrl: string | null;
+  resolutionSourceDate?: string | null;
   rejectionReason: string | null;
+}
+
+export interface ResolutionAuditLogDTO {
+  id: string;
+  questionId: string;
+  questionTitle: string;
+  resolverId: string;
+  resolverName: string;
+  outcome: "YES" | "NO" | "VOID";
+  previousOutcome: string | null;
+  evidence: string;
+  sourceUrl: string | null;
+  sourceDate: string | null;
+  resolverNote: string | null;
+  disputeId: string | null;
+  createdAt: string;
+}
+
+export interface ResolutionQueueItemDTO {
+  id: string;
+  title: string;
+  type: QuestionType;
+  optionA: string | null;
+  optionB: string | null;
+  category: string;
+  status: QuestionStatus;
+  resolutionCriteria: string;
+  closesAt: string;
+  overdueMinutes: number;
+  callsCount: number;
+  flashMinutes: number | null;
+  league: { id: string; slug: string; shortName: string } | null;
+  audience: "public" | "league" | "flash";
+  creatorCallCount: number;
+  disputeCount: number;
+  sensitiveCategory: boolean;
+}
+
+export interface ResolutionQueueResponseDTO {
+  counts: {
+    totalOverdue: number;
+    oldestOverdueMinutes: number | null;
+    resolvedToday: number;
+    medianResolutionMinutes: number | null;
+  };
+  items: ResolutionQueueItemDTO[];
+}
+
+export interface ResolutionMetricsBucketDTO {
+  label: string;
+  count: number;
+  medianMinutes: number;
+  p95Minutes: number;
+}
+
+export interface ResolutionMetricsDTO {
+  overall: ResolutionMetricsBucketDTO | null;
+  byCategory: ResolutionMetricsBucketDTO[];
+  byFormat: ResolutionMetricsBucketDTO[];
 }
 
 export interface DisputeDTO {
@@ -211,9 +272,11 @@ export interface DisputeDTO {
   outcomes: QuestionOutcomes;
   raisedBy: PublicUser;
   reason: string;
+  evidenceUrl: string | null;
   status: DisputeStatus;
   adminNote: string | null;
   currentResolution: Resolution | null;
+  latestAudit?: ResolutionAuditLogDTO | null;
   createdAt: string;
   resolvedAt: string | null;
 }

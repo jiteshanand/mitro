@@ -761,6 +761,30 @@ export async function notifyFollowersOnPublicResolution(
   }
 }
 
+export async function notifyVoided(
+  questionId: string,
+  question: { title: string },
+  reason: string,
+): Promise<void> {
+  const votes = await prisma.vote.findMany({
+    where: { questionId },
+    select: { userId: true },
+  });
+  const voterIds = [...new Set(votes.map((v) => v.userId))];
+  if (voterIds.length === 0) return;
+
+  await prisma.notification.createMany({
+    data: voterIds.map((userId) => ({
+      userId,
+      questionId,
+      type: "SYSTEM_NOTICE" as const,
+      title: "Question voided",
+      message: `"${question.title}" was voided (${reason}). No points were awarded or deducted.`,
+      deepLink: `/questions/${questionId}`,
+    })),
+  });
+}
+
 export async function notifyAdmins(questionId: string, type: NotificationType, message: string): Promise<void> {
   const admins = await prisma.user.findMany({ where: { role: "ADMIN", notifyInApp: true }, select: { id: true } });
   if (admins.length === 0) return;

@@ -218,7 +218,7 @@ export type ResolveQuestionInput = z.infer<typeof resolveQuestionSchema>;
 
 const GENERIC_NOTE_RE = /^(resolved|yes|no|done|confirmed|resolved against|see source|as expected|test|ok)\b[\s.!]*$/i;
 
-/** Public resolutions require the full evidence trio: specific fact + clickable http(s) source URL + moderator role. */
+/** Public resolutions require the full evidence trio: specific fact + clickable http(s) source URL + source date. */
 export const publicResolveQuestionSchema = z.object({
   resolution: z.nativeEnum(Resolution),
   sourceUrl: z
@@ -227,14 +227,42 @@ export const publicResolveQuestionSchema = z.object({
     .url("Provide a valid official source URL (https://…)")
     .max(500)
     .refine((u) => /^https?:\/\//i.test(u), "Source URL must start with http:// or https://"),
+  sourceDate: z
+    .string()
+    .trim()
+    .refine((d) => !Number.isNaN(Date.parse(d)), "Provide a valid source date (YYYY-MM-DD)"),
   note: z
     .string()
     .trim()
     .min(15, "Provide a specific evidence sentence (at least 15 characters)")
     .max(1000)
     .refine((n) => !GENERIC_NOTE_RE.test(n), "Evidence sentence must state the specific deciding fact, not generic boilerplate"),
+  resolverNote: z.string().trim().max(1000).optional(),
+  criteriaConfirmed: z.boolean().optional(),
 });
 export type PublicResolveQuestionInput = z.infer<typeof publicResolveQuestionSchema>;
+
+export const voidQuestionSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(10, "Provide a clear reason for voiding (at least 10 characters)")
+    .max(1000),
+  sourceUrl: z
+    .string()
+    .trim()
+    .url("Provide a valid source URL (https://…)")
+    .max(500)
+    .refine((u) => /^https?:\/\//i.test(u), "Source URL must start with http:// or https://")
+    .optional(),
+  sourceDate: z
+    .string()
+    .trim()
+    .refine((d) => !Number.isNaN(Date.parse(d)), "Provide a valid source date")
+    .optional(),
+  resolverNote: z.string().trim().max(1000).optional(),
+});
+export type VoidQuestionInput = z.infer<typeof voidQuestionSchema>;
 
 export const rejectQuestionSchema = z.object({
   reason: z.string().min(5).max(500),
@@ -242,7 +270,14 @@ export const rejectQuestionSchema = z.object({
 export type RejectQuestionInput = z.infer<typeof rejectQuestionSchema>;
 
 export const createDisputeSchema = z.object({
-  reason: z.string().min(10).max(1000),
+  reason: z.string().trim().min(10).max(1000),
+  evidenceUrl: z
+    .string()
+    .trim()
+    .url("Provide a valid evidence URL (https://…)")
+    .max(500)
+    .refine((u) => /^https?:\/\//i.test(u), "Evidence URL must start with http:// or https://")
+    .optional(),
 });
 export type CreateDisputeInput = z.infer<typeof createDisputeSchema>;
 
@@ -395,6 +430,12 @@ export const ANALYTICS_EVENTS = [
   "league_follow_click",
   "league_share_click",
   "signup_after_league",
+  "resolution_started",
+  "resolved",
+  "voided",
+  "disputed",
+  "re_resolved",
+  "time_to_resolve",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
 
