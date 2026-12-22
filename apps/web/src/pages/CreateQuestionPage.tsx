@@ -166,16 +166,21 @@ export function CreateQuestionPage() {
   const [type, setType] = useState<QuestionType | null>(fromStarter ? "YES_NO" : null);
   const [draft, setDraft] = useState<Draft>(() => {
     const flash = searchParams.get("flash") ? 60 : null;
-    const flashEnd = flash ? new Date(Date.now() + flash * 60_000) : null;
+    const closeHours = Number(searchParams.get("closeHours"));
+    const defaultEnd = flash
+      ? new Date(Date.now() + flash * 60_000)
+      : Number.isFinite(closeHours) && closeHours > 0
+        ? new Date(Date.now() + closeHours * 3600_000)
+        : null;
     return {
       title: (searchParams.get("title") ?? "").slice(0, LIMITS.title),
       optionA: "",
       optionB: "",
-      description: "",
-      resolutionCriteria: "",
+      description: (searchParams.get("description") ?? "").slice(0, LIMITS.description),
+      resolutionCriteria: (searchParams.get("criteria") ?? "").slice(0, LIMITS.resolutionCriteria),
       category: (searchParams.get("category") ?? "").slice(0, LIMITS.category),
-      closeDate: flashEnd ? toDateValue(flashEnd) : "",
-      closeTime: flashEnd ? toTimeValue(flashEnd) : "",
+      closeDate: defaultEnd ? toDateValue(defaultEnd) : "",
+      closeTime: defaultEnd ? toTimeValue(defaultEnd) : "",
       groupId: initialGroupId,
       flash,
       leagueId: null,
@@ -426,6 +431,17 @@ export function CreateQuestionPage() {
 
   return (
     <div className="card ask">
+      {draft.groupId && (
+        <div className="ask-circle-banner" role="status">
+          <div>
+            <strong>🔒 Asking in {selectedGroup ? selectedGroup.name : "your private circle"}</strong>
+            <span>Private to circle members · goes live straight away (no public review wait)</span>
+          </div>
+          <Link to={`/groups/${draft.groupId}`} className="ask-circle-banner__back">
+            ← Back to circle
+          </Link>
+        </div>
+      )}
       <ol className="ask-steps" aria-label="Steps">
         {STEPS.map((s, i) => (
           <li key={s.id} className={i === stepIndex ? "is-current" : i < stepIndex ? "is-done" : ""}>

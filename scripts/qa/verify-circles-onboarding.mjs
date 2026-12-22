@@ -53,6 +53,7 @@ async function ensureUser(email, displayName) {
 async function setupFixture() {
   const owner = await ensureUser("qa-circle-owner@mitro.test", "QA Circle Owner");
   const member = await ensureUser("qa-circle-member@mitro.test", "QA Circle Member");
+  const outsider = await ensureUser("qa-circle-outsider@mitro.test", "QA Circle Outsider");
 
   let group = await prisma.group.findFirst({ where: { name: FIXTURE_GROUP_NAME } });
   if (!group) {
@@ -74,13 +75,15 @@ async function setupFixture() {
     create: { groupId: group.id, userId: member.id, role: "MEMBER" },
     update: {},
   });
+  // Ensure outsider is NEVER a member of the fixture circle.
+  await prisma.groupMember.deleteMany({ where: { groupId: group.id, userId: outsider.id } });
 
   // Ensure at least 1 open question closing within 4h (triggers closing-soon nudge)
-  const openCount = await prisma.question.count({
+  let openQuestion = await prisma.question.findFirst({
     where: { groupId: group.id, status: "OPEN", closesAt: { gt: new Date() } },
   });
-  if (openCount === 0) {
-    await prisma.question.create({
+  if (!openQuestion) {
+    openQuestion = await prisma.question.create({
       data: {
         title: "QA Fixture: Will our circle hit 3+ members before Sunday IST?",
         description: "Disposable QA question for verifying circles onboarding, checklist & nudges.",
@@ -88,7 +91,7 @@ async function setupFixture() {
         category: "Lifestyle",
         status: "OPEN",
         closesAt: new Date(Date.now() + 4 * 3600_000),
-        creatorId: owner.id,
+        authorId: owner.id,
         groupId: group.id,
         hiddenVotes: true,
         revealVotesAtClose: true,
@@ -96,7 +99,7 @@ async function setupFixture() {
     });
   }
 
-  return { owner, member, group };
+  return { owner, member, outsider, group, openQuestion };
 }
 
 async function login(email) {
@@ -116,11 +119,12 @@ function assert(cond, msg) {
 }
 
 async function main() {
-  const { owner, member, group } = await setupFixture();
+  const { owner, member, outsider, group, openQuestion } = await setupFixture();
   console.log(`\nFixture ready: "${group.name}" (id=${group.id}, code=${group.inviteCode})\n`);
 
   const ownerToken = await login(owner.email);
   const memberToken = await login(member.email);
+  const outsiderToken = await login(outsider.email);
 
   // 1. Logged-out invite preview
   const guestPreviewRes = await fetch(`${API_BASE}/groups/join/${group.inviteCode}`);
@@ -185,13 +189,35 @@ async function main() {
   assert(ogRes.status === 200 && ogHtml.includes(`/standings/${group.id}?sig=${challenge.shareToken}`) && !ogHtml.includes("/groups/join/"),
     "GET /share/standings/:id redirects to public /standings/:id and never contains /groups/join/");
 
-  console.log("\nAll 6 API/privacy verification checks PASSED!\n");
+  // 7. Non-member (logged-in outsider) gating
+  const outGroupRes = await fetch(`${API_BASE}/groups/${group.id}`, { headers: { Authorization: `Bearer ${outsiderToken}` } });
+  const outQListRes = await fetch(`${API_BASE}/groups/${group.id}/questions`, { headers: { Authorization: `Bearer ${outsiderToken}` } });
+  const outChalRes = await fetch(`${API_BASE}/groups/${group.id}/challenge`, { headers: { Authorization: `Bearer ${outsiderToken}` } });
+  const outPrivQRes = await fetch(`${API_BASE}/questions/${openQuestion.id}`, { headers: { Authorization: `Bearer ${outsiderToken}` } });
+  const outJoinPreviewRes = await fetch(`${API_BASE}/groups/join/${group.inviteCode}`, { headers: { Authorization: `Bearer ${outsiderToken}` } });
+  const outJoinPreview = await outJoinPreviewRes.json();
+  assert(outGroupRes.status === 404 && outQListRes.status === 404 && outChalRes.status === 404 && outPrivQRes.status === 404,
+    "Non-member logged-in outsider gets 404 on private circle, questions, challenge, and private question detail");
+  assert(outJoinPreviewRes.status === 200 && outJoinPreview.alreadyMember === false && !outJoinPreview.groupId,
+    "Non-member outsider holding invite code sees preview with alreadyMember=false (ready to join)");
+
+  // 8. Logged-out private question detail gating
+  const guestPrivQRes = await fetch(`${API_BASE}/questions/${openQuestion.id}`);
+  assert(guestPrivQRes.status === 404, "Logged-out GET /questions/:privateQuestionId returns 404");
+
+  // 9. Invite card JPEG image renders cleanly
+  const cardImgRes = await fetch(`${API_BASE}/share/groups/${group.inviteCode}/image.jpg`);
+  const cardBytes = (await cardImgRes.arrayBuffer()).byteLength;
+  assert(cardImgRes.status === 200 && cardImgRes.headers.get("content-type")?.includes("image/jpeg") && cardBytes > 5000,
+    `Invite card JPEG renders cleanly (${cardBytes} bytes)`);
+
+  console.log("\nAll 9 API/privacy/non-member verification checks PASSED!\n");
   console.log("Read-only QA URLs:");
   console.log(`  Invite landing:         ${WEB_BASE}/groups/join/${group.inviteCode}`);
   console.log(`  Invalid invite:         ${WEB_BASE}/groups/join/invalidcode999`);
   console.log(`  Public standings share: ${WEB_BASE}/standings/${group.id}?sig=${challenge.shareToken}`);
   console.log(`  Direct private circle:  ${WEB_BASE}/groups/${group.id}`);
-  console.log(`  Disposable QA logins:   ${owner.email} / ${member.email} (password: ${QA_PASS})`);
+  console.log(`  Disposable QA logins:   ${owner.email} / ${member.email} / ${outsider.email} (password: ${QA_PASS})`);
 }
 
 main()

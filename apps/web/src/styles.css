@@ -10142,3 +10142,106 @@ input[type="range"].calm-slider::-moz-range-thumb {
   flex-wrap: wrap;
   gap: 10px;
 }
+
+.cweek__nudge--open {
+  background: color-mix(in srgb, var(--series-1) 11%, transparent);
+  color: var(--text-primary);
+}
+
+.cstand__head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ask-circle-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--series-1) 35%, var(--border));
+  background: color-mix(in srgb, var(--series-1) 7%, var(--surface-2));
+}
+
+.ask-circle-banner > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ask-circle-banner strong {
+  font-size: 13.5px;
+}
+
+.ask-circle-banner span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ask-circle-banner__back {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--series-1);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.cinv__card-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1200 / 630;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.cinv__card-wrap .cinv__card {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.cinv__card-wrap.is-loaded .cinv__card {
+  opacity: 1;
+}
+
+.cinv__card-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 20px 24px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--series-1) 14%, var(--surface-2)), var(--surface-1));
+}
+
+.cinv__card-badge {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--series-1);
+}
+
+.cinv__card-fallback strong {
+  font-size: 20px;
+  color: var(--text-primary);
+}
+
+.cinv__card-fallback > span:last-child {
+  font-size: 13px;
+  color: var(--text-secondary);
+}

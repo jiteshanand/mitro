@@ -11,13 +11,15 @@ import {
   type StandingDTO,
 } from "@mitro/shared";
 import { api } from "../lib/api.js";
+import { getGroupShareUrl, warmShareCard } from "../lib/apiBase.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { CIRCLE_STARTERS, starterHref } from "../lib/circleStarters.js";
 import { FeedCard } from "../components/feed/FeedCard.js";
 import { AvatarStack } from "../components/feed/AvatarStack.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";
 import { CircleInvitePanel, CircleInviteSheet } from "../components/CircleInvite.js";
-import { CircleChallenge } from "../components/CircleChallenge.js";
+import { CircleChallenge, buildStandingsShare } from "../components/CircleChallenge.js";
+import { ShareMenu } from "../components/ShareMenu.js";
 import { CircleChecklist, STANDINGS_VIEWED_KEY } from "../components/CircleChecklist.js";
 import { FlashRooms, isLiveFlashRoom } from "../components/feed/FlashRooms.js";
 
@@ -82,6 +84,11 @@ export function GroupDetailPage() {
   useEffect(() => {
     api.getMyGroups().then(setCircles).catch(() => {});
   }, [id]);
+
+  // Pre-warm the invite share card image as soon as the circle loads so opening Invite is instant.
+  useEffect(() => {
+    if (group?.inviteCode) warmShareCard(getGroupShareUrl(group.inviteCode, user?.referralCode));
+  }, [group?.inviteCode, user?.referralCode]);
 
   const loadDisputes = useCallback(() => api.listGroupDisputes(id!), [id]);
   const upholdDispute = useCallback(
@@ -243,7 +250,8 @@ export function GroupDetailPage() {
                     challenge={challenge}
                     groupId={group.id}
                     meId={user?.id}
-                    closingSoonCount={open.filter((q) => !q.myVote && new Date(q.closesAt).getTime() - Date.now() <= 6 * 3600_000).length}
+                    openCount={open.length + liveFlash.length}
+                    closingSoonCount={open.filter((q) => new Date(q.closesAt).getTime() - Date.now() <= 6 * 3600_000).length}
                     recentlyResolvedCount={past.filter((q) => q.status === "RESOLVED" && q.resolvedAt && Date.now() - new Date(q.resolvedAt).getTime() <= 24 * 3600_000).length}
                     onSeeAll={seeWeekTable}
                   />
@@ -289,10 +297,25 @@ export function GroupDetailPage() {
           </div>
         ))}
 
-      {tab === "standings" && (
+      {tab === "standings" && (() => {
+        const standingsShare = buildStandingsShare(challenge, group.id);
+        return (
         <section className="card cstand">
           <div className="cstand__head">
-            <h2>{group.name} standings</h2>
+            <div className="cstand__head-row">
+              <h2>{group.name} standings</h2>
+              {challenge?.shareToken && (
+                <ShareMenu
+                  url={standingsShare.url}
+                  title="Weekly circle standings on Mitro"
+                  summary={standingsShare.summary}
+                  whatsappText={standingsShare.whatsappText}
+                  label="Share table"
+                  note="Shares an aggregates-only link — never reveals names or lets strangers join your circle."
+                  pill
+                />
+              )}
+            </div>
             <span>{BOARDS.find((b) => b.id === board)!.note}</span>
           </div>
           <div className="cstand__boards" role="tablist" aria-label="Standings period">
@@ -338,7 +361,8 @@ export function GroupDetailPage() {
           )}
           <p className="lstand__rule">Ranked by points, then hit rate, then average confidence, then whoever called first. Only counts here, never on the public leaderboard.</p>
         </section>
-      )}
+        );
+      })()}
 
       {showInvite && <CircleInviteSheet group={group} onClose={closeInvite} />}
 

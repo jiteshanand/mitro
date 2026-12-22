@@ -15,6 +15,7 @@ export function circleInviteUrl(inviteCode: string, ref?: string | null): string
 export function CircleInvitePanel({ group }: { group: InviteGroup }) {
   const { user } = useAuth();
   const [copied, setCopied] = useState<"link" | "instagram" | null>(null);
+  const [cardLoaded, setCardLoaded] = useState(false);
   const [cardFailed, setCardFailed] = useState(false);
   const ref = user?.referralCode;
   const url = circleInviteUrl(group.inviteCode, ref);
@@ -23,7 +24,11 @@ export function CircleInvitePanel({ group }: { group: InviteGroup }) {
   const text = `Join "${group.name}" on Mitro. Make your calls and let's see who really knows 👇`;
   const links = shareLinks(url, `Join "${group.name}" on Mitro. Make your calls and let's see who really knows.`, text);
 
-  useEffect(() => warmShareCard(shareUrl), [shareUrl]);
+  useEffect(() => {
+    setCardLoaded(false);
+    setCardFailed(false);
+    warmShareCard(shareUrl);
+  }, [shareUrl]);
 
   const flashCopied = (what: "link" | "instagram") => {
     setCopied(what);
@@ -47,7 +52,24 @@ export function CircleInvitePanel({ group }: { group: InviteGroup }) {
   return (
     <div className="cinv">
       {card && !cardFailed && (
-        <img className="cinv__card" src={card} alt={`Invite card for ${group.name}`} width={1200} height={630} onError={() => setCardFailed(true)} />
+        <div className={`cinv__card-wrap${cardLoaded ? " is-loaded" : ""}`}>
+          {!cardLoaded && (
+            <div className="cinv__card-fallback" aria-hidden="true">
+              <span className="cinv__card-badge">🔒 Private circle invite</span>
+              <strong>{group.name}</strong>
+              <span>Make your calls &amp; see who really called it · Mitro</span>
+            </div>
+          )}
+          <img
+            className="cinv__card"
+            src={card}
+            alt={`Invite card for ${group.name}`}
+            width={1200}
+            height={630}
+            onLoad={() => setCardLoaded(true)}
+            onError={() => setCardFailed(true)}
+          />
+        </div>
       )}
       <a className="btn btn--whatsapp cinv__wa" href={links.whatsapp} target="_blank" rel="noopener noreferrer" onClick={() => trackInvite("whatsapp")}>
         <WhatsAppIcon size={18} /> Invite on WhatsApp
