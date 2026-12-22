@@ -348,7 +348,7 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
       foundingMember,
       forecastDetail,
       publicVotes,
-      recentResolvedRows,
+      resolvedPublicVotes,
       openVoteRows,
       circlesCount,
       followerCount,
@@ -363,19 +363,19 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
         where: { userId: user.id, question: { groupId: null } },
         select: { confidence: true, createdAt: true },
       }),
-      user.showRecentResolved || isSelf
-        ? prisma.finalPrediction.findMany({
-            where: { userId: user.id, question: { groupId: null, status: "RESOLVED", resolution: { not: null } } },
-            include: {
-              question: {
-                select: { id: true, title: true, category: true, type: true, optionA: true, optionB: true, resolution: true, resolvedAt: true },
-              },
-            },
-            orderBy: { question: { resolvedAt: "desc" } },
-            take: 10,
-          })
-        : Promise.resolve([]),
-      user.showOpenCalls || isSelf
+      // Single source of truth for resolvedCalls, correctCalls, hitRate, AND recentResolvedCalls
+      // so every number on the profile page is guaranteed 100% consistent.
+      prisma.vote.findMany({
+        where: { userId: user.id, question: { groupId: null, status: "RESOLVED", resolution: { not: null } } },
+        include: {
+          question: {
+            select: { id: true, title: true, category: true, type: true, optionA: true, optionB: true, resolution: true, resolvedAt: true },
+          },
+        },
+        orderBy: { question: { resolvedAt: "desc" } },
+      }),
+      // Respect showOpenCalls strictly (even for owner preview) so toggles reflect immediately.
+      user.showOpenCalls
         ? prisma.vote.findMany({
             where: { userId: user.id, question: { groupId: null, status: "OPEN", closesAt: { gt: new Date() } } },
             include: {
@@ -396,6 +396,8 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
         select: { id: true },
       }),
     ]);
+
+    const recentResolvedRows = user.showRecentResolved ? resolvedPublicVotes.slice(0, 10) : [];
 
     // Fetch exact PredictionScore.points for recent resolved public calls.
     const recentIds = recentResolvedRows.map((r) => r.question.id);
@@ -435,8 +437,8 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     }));
 
     const totalCalls = publicVotes.length;
-    const resolvedCalls = forecastDetail.resolvedPredictions;
-    const correctCalls = forecastDetail.correctPredictions;
+    const resolvedCalls = resolvedPublicVotes.length;
+    const correctCalls = resolvedPublicVotes.filter((r) => r.direction === r.question.resolution).length;
     const hitRate = resolvedCalls > 0 ? Math.round((100 * correctCalls) / resolvedCalls) : null;
     const avgConfidence =
       totalCalls > 0 ? Math.round(publicVotes.reduce((sum, v) => sum + v.confidence, 0) / totalCalls) : null;

@@ -25,8 +25,10 @@ async function login(email) {
 async function main() {
   const ownerAuth = await login("qa-circle-owner@mitro.test");
   const memberAuth = await login("qa-circle-member@mitro.test");
+  const outsiderAuth = await login("qa-circle-outsider@mitro.test");
   const ownerToken = ownerAuth.accessToken;
   const memberToken = memberAuth.accessToken;
+  const outsiderToken = outsiderAuth.accessToken;
   const ownerId = ownerAuth.user.id;
 
   // 1. Set MEMBERS_ONLY and verify logged-out gets restricted payload + 403 on forecast-stats
@@ -105,12 +107,45 @@ async function main() {
   });
   assert(privFollow403.status === 403, "Cannot follow a PRIVATE profile (403)");
 
-  // Restore PUBLIC on disposable QA owner for easy browser inspection
+  // Restore PUBLIC on disposable QA owner for easy browser inspection, and verify owner-preview respects showOpenCalls=false
   await fetch(`${API_BASE}/users/me/privacy`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ profileVisibility: "PUBLIC", username: "qa_owner_test" }),
+    body: JSON.stringify({ profileVisibility: "PUBLIC", username: "qa_owner_test", showOpenCalls: false }),
   });
+
+  const selfPreview = await (
+    await fetch(`${API_BASE}/users/qa_owner_test/public-profile`, { headers: { Authorization: `Bearer ${ownerToken}` } })
+  ).json();
+  assert((selfPreview.openCalls ?? []).length === 0, "Owner preview also hides openCalls when showOpenCalls=false");
+  assert(
+    (selfPreview.recentResolvedCalls?.length ?? 0) === Math.min(10, selfPreview.trackRecord?.resolvedCalls ?? 0),
+    "resolvedCalls count matches recentResolvedCalls list length exactly",
+  );
+
+  // Also ensure disposable PRIVATE and MEMBERS_ONLY (empty track record) profiles exist for easy browser QA
+  await fetch(`${API_BASE}/users/me/privacy`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ profileVisibility: "PRIVATE", username: "qa_private_test" }),
+  });
+  const guestPrivRes = await (await fetch(`${API_BASE}/users/qa_private_test/public-profile`)).json();
+  assert(guestPrivRes.restricted === "PRIVATE", "Logged-out visit to /u/qa_private_test returns restricted=PRIVATE");
+
+  await fetch(`${API_BASE}/users/me/privacy`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${outsiderToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ profileVisibility: "MEMBERS_ONLY", username: "qa_members_test" }),
+  });
+  const guestMembersRes = await (await fetch(`${API_BASE}/users/qa_members_test/public-profile`)).json();
+  assert(guestMembersRes.restricted === "MEMBERS_ONLY", "Logged-out visit to /u/qa_members_test returns restricted=MEMBERS_ONLY");
+  const memberEmptyRes = await (
+    await fetch(`${API_BASE}/users/qa_members_test/public-profile`, { headers: { Authorization: `Bearer ${ownerToken}` } })
+  ).json();
+  assert(
+    !memberEmptyRes.restricted && memberEmptyRes.trackRecord?.resolvedCalls === 0,
+    "Logged-in visit to /u/qa_members_test shows empty track record (0 resolved calls)",
+  );
 
   // 5. All 7 profile analytics events accepted
   for (const name of [
@@ -131,8 +166,10 @@ async function main() {
   }
 
   console.log("\nAll Public Profile + Track Record checks PASSED!\n");
-  console.log(`  Public QA profile URL:  ${WEB_BASE}/u/qa_owner_test`);
-  console.log(`  Alias /profile URL:     ${WEB_BASE}/profile/qa_owner_test`);
+  console.log(`  Public QA profile URL:             ${WEB_BASE}/u/qa_owner_test`);
+  console.log(`  Private QA profile URL:            ${WEB_BASE}/u/qa_private_test`);
+  console.log(`  Members-only / Empty QA profile:   ${WEB_BASE}/u/qa_members_test`);
+  console.log(`  Alias /profile URL:                ${WEB_BASE}/profile/qa_owner_test`);
 }
 
 main().catch((err) => {

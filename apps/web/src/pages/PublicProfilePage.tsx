@@ -213,7 +213,12 @@ export function PublicProfilePage() {
       {tr && (
         <section className="card pprof__stats" aria-label="Track record stats">
           <div className="pprof__stats-head">
-            <h2>Public track record</h2>
+            <div>
+              <h2>Public track record</h2>
+              <span className="muted-text" style={{ fontSize: 12 }}>
+                Public questions only · private circle calls are always excluded
+              </span>
+            </div>
             {tr.resolvedCalls > 0 && tr.resolvedCalls < 10 && (
               <span className="muted-text" style={{ fontSize: 12.5 }}>
                 Early sample ({tr.resolvedCalls} resolved — 10+ needed for full ranking)
