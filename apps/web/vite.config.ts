@@ -23,6 +23,11 @@ function sharePageFor(url: string): string | null {
     const q = searchParams.get("q");
     return `/share/groups/${invite[1]}${q && SLUG.test(q) ? `/questions/${q}` : ""}${tail}`;
   }
+  const standings = pathname.match(/^\/standings\/([\w-]+)\/?$/);
+  if (standings) {
+    const sig = searchParams.get("sig");
+    if (sig) return `/share/standings/${standings[1]}?sig=${encodeURIComponent(sig)}`;
+  }
   return null;
 }
 
@@ -63,6 +68,14 @@ export default defineConfig({
     // is kept so the API can build public links from the address visitors used.
     proxy: {
       "/api": { target: API_TARGET, rewrite: (path) => path.replace(/^\/api/, "") },
+      "/share": { target: API_TARGET },
+      "/socket.io": { target: API_TARGET, ws: true },
+    },
+  },
+  preview: {
+    proxy: {
+      "/api": { target: API_TARGET, rewrite: (path) => path.replace(/^\/api/, "") },
+      "/share": { target: API_TARGET },
       "/socket.io": { target: API_TARGET, ws: true },
     },
   },

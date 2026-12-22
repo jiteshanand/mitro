@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Link, NavLink, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Link, NavLink, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext.js";
 import { captureReferralCodeFromUrl } from "./lib/apiBase.js";
 import { api } from "./lib/api.js";
@@ -327,6 +327,9 @@ function AppShell() {
             />
             <Route path="/groups/join/:code" element={<JoinGroupPage />} />
             <Route path="/standings/:groupId" element={<CircleStandingsSharePage />} />
+            <Route path="/questions/:id/vote/:userId" element={<VoteShareFallback />} />
+            <Route path="/share/questions/:id/vote/:userId" element={<VoteShareFallback />} />
+            <Route path="/share/questions/:id" element={<VoteShareFallback />} />
             <Route
               path="/admin"
               element={
@@ -335,9 +338,30 @@ function AppShell() {
                 </RequireAdmin>
               }
             />
+            <Route
+              path="*"
+              element={
+                <div className="card cjoin">
+                  <h1>Page not found</h1>
+                  <p className="muted-text">That link doesn't match a page on Mitro.</p>
+                  <Link className="btn cjoin__cta" to="/">
+                    Explore Mitro
+                  </Link>
+                </div>
+              }
+            />
       </Routes>
     </div>
   );
+}
+
+function VoteShareFallback() {
+  const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const ref = searchParams.get("ref");
+  const params = new URLSearchParams({ from: "share" });
+  if (ref) params.set("ref", ref);
+  return <Navigate to={id ? `/questions/${id}?${params.toString()}` : "/"} replace />;
 }
 
 export function App() {

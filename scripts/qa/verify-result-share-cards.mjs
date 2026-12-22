@@ -48,45 +48,81 @@ async function login(email) {
 }
 
 async function ensureFixtureResolvedThisWeek(group, owner, member) {
-  const existing = await prisma.question.findFirst({
+  let q = await prisma.question.findFirst({
     where: { groupId: group.id, status: "RESOLVED", resolvedAt: { gte: new Date(Date.now() - 6 * 86400_000) } },
   });
-  if (existing) return existing;
+  if (!q) {
+    const resolvedAt = new Date(Date.now() - 2 * 3600_000);
+    q = await prisma.question.create({
+      data: {
+        title: "QA Fixture (resolved): Did our circle ship this week's check?",
+        description: "Disposable resolved circle question for verifying weekly standings & winner.",
+        resolutionCriteria: "Resolves YES once the QA check runs.",
+        category: "Tech",
+        status: "RESOLVED",
+        resolution: "YES",
+        resolutionNote: "Verified during automated QA check.",
+        closesAt: new Date(Date.now() - 3 * 3600_000),
+        resolvedAt,
+        authorId: owner.id,
+        groupId: group.id,
+      },
+    });
+  }
 
-  const resolvedAt = new Date(Date.now() - 2 * 3600_000);
-  const q = await prisma.question.create({
-    data: {
-      title: "QA Fixture (resolved): Did our circle ship this week's check?",
-      description: "Disposable resolved circle question for verifying weekly standings & winner.",
-      resolutionCriteria: "Resolves YES once the QA check runs.",
-      category: "Tech",
-      status: "RESOLVED",
+  await prisma.vote.upsert({
+    where: { questionId_userId: { questionId: q.id, userId: owner.id } },
+    create: { questionId: q.id, userId: owner.id, direction: "YES", confidence: 85 },
+    update: {},
+  });
+  await prisma.vote.upsert({
+    where: { questionId_userId: { questionId: q.id, userId: member.id } },
+    create: { questionId: q.id, userId: member.id, direction: "NO", confidence: 65 },
+    update: {},
+  });
+  await prisma.finalPrediction.upsert({
+    where: { questionId_userId: { questionId: q.id, userId: owner.id } },
+    create: { questionId: q.id, userId: owner.id, direction: "YES", confidence: 85 },
+    update: {},
+  });
+  await prisma.finalPrediction.upsert({
+    where: { questionId_userId: { questionId: q.id, userId: member.id } },
+    create: { questionId: q.id, userId: member.id, direction: "NO", confidence: 65 },
+    update: {},
+  });
+  await prisma.predictionScore.upsert({
+    where: { questionId_userId_version: { questionId: q.id, userId: owner.id, version: 1 } },
+    create: {
+      questionId: q.id,
+      userId: owner.id,
+      direction: "YES",
+      confidence: 85,
       resolution: "YES",
-      resolutionNote: "Verified during automated QA check.",
-      closesAt: new Date(Date.now() - 3 * 3600_000),
-      resolvedAt,
-      authorId: owner.id,
-      groupId: group.id,
+      version: 1,
+      reason: "RESOLVED",
+      formulaVersion: 2,
+      brierScore: 0.0225,
+      score: 97.75,
+      points: 42,
     },
+    update: {},
   });
-
-  await prisma.vote.createMany({
-    data: [
-      { questionId: q.id, userId: owner.id, direction: "YES", confidence: 85 },
-      { questionId: q.id, userId: member.id, direction: "NO", confidence: 65 },
-    ],
-  });
-  await prisma.finalPrediction.createMany({
-    data: [
-      { questionId: q.id, userId: owner.id, direction: "YES", confidence: 85 },
-      { questionId: q.id, userId: member.id, direction: "NO", confidence: 65 },
-    ],
-  });
-  await prisma.predictionScore.createMany({
-    data: [
-      { questionId: q.id, userId: owner.id, version: 1, brierScore: 0.0225, score: 97.75, points: 42 },
-      { questionId: q.id, userId: member.id, version: 1, brierScore: 0.4225, score: 57.75, points: -18 },
-    ],
+  await prisma.predictionScore.upsert({
+    where: { questionId_userId_version: { questionId: q.id, userId: member.id, version: 1 } },
+    create: {
+      questionId: q.id,
+      userId: member.id,
+      direction: "NO",
+      confidence: 65,
+      resolution: "YES",
+      version: 1,
+      reason: "RESOLVED",
+      formulaVersion: 2,
+      brierScore: 0.4225,
+      score: 57.75,
+      points: -18,
+    },
+    update: {},
   });
   return q;
 }
