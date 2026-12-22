@@ -62,6 +62,9 @@ export function CircleChallenge({
   const champ = challenge.lastWeek.champion;
 
   const share = buildStandingsShare(challenge, groupId);
+  // Nudges are for existing members in the group chat — link directly to the circle so
+  // they can vote immediately (still never carries an invite code; non-members stay gated).
+  const nudgeUrl = groupId ? `${window.location.origin}/groups/${groupId}` : `${window.location.origin}/groups`;
 
   // Real, actionable WhatsApp nudges (zero voter identity or individual vote leakage,
   // and never carrying the join invite link).
@@ -72,7 +75,7 @@ export function CircleChallenge({
       id: "rank",
       kind: "rank",
       label: `🔥 You're #${me.rank} — ${behindText} behind #${me.rank - 1} (${gapToAbove} pts)`,
-      waText: `🔥 Tight race on our Mitro circle table this week — #${me.rank} is just ${behindText} behind #${me.rank - 1}! Open Mitro to lock in your calls before Sunday IST:\n${share.url}`,
+      waText: `🔥 Tight race on our Mitro circle table this week — #${me.rank} is just ${behindText} behind #${me.rank - 1}! Open the circle to lock in your calls before Sunday IST:\n${nudgeUrl}`,
     });
   }
   if (closingSoonCount > 0) {
@@ -80,7 +83,7 @@ export function CircleChallenge({
       id: "soon",
       kind: "soon",
       label: `⏰ ${closingSoonCount} ${closingSoonCount === 1 ? "call" : "calls"} closing within 6h`,
-      waText: `⏰ Heads up! ${closingSoonCount} ${closingSoonCount === 1 ? "call" : "calls"} in our Mitro circle ${closingSoonCount === 1 ? "closes" : "close"} within 6 hours — lock yours in before votes reveal!\n${share.url}`,
+      waText: `⏰ Heads up! ${closingSoonCount} ${closingSoonCount === 1 ? "call" : "calls"} in our Mitro circle ${closingSoonCount === 1 ? "closes" : "close"} within 6 hours — open the circle and lock yours in before votes reveal!\n${nudgeUrl}`,
     });
   }
   if (recentlyResolvedCount > 0) {
@@ -88,7 +91,7 @@ export function CircleChallenge({
       id: "result",
       kind: "result",
       label: `✓ ${recentlyResolvedCount} ${recentlyResolvedCount === 1 ? "result" : "results"} revealed in the last 24h`,
-      waText: `✅ ${recentlyResolvedCount === 1 ? "A call just settled" : `${recentlyResolvedCount} calls just settled`} in our Mitro circle! Open Mitro to see the result and updated weekly table:\n${share.url}`,
+      waText: `✅ ${recentlyResolvedCount === 1 ? "A call just settled" : `${recentlyResolvedCount} calls just settled`} in our Mitro circle! Open the circle to see the result and updated weekly table:\n${nudgeUrl}`,
     });
   }
   if (nudges.length === 0 && openCount > 0) {
@@ -96,7 +99,7 @@ export function CircleChallenge({
       id: "open",
       kind: "open",
       label: `📣 ${openCount} open ${openCount === 1 ? "call" : "calls"} waiting for the crew`,
-      waText: `📣 ${openCount} open ${openCount === 1 ? "call is" : "calls are"} live in our Mitro circle! Lock in your picks before Sunday IST:\n${share.url}`,
+      waText: `📣 ${openCount} open ${openCount === 1 ? "call is" : "calls are"} live in our Mitro circle! Open the circle to lock in your picks before Sunday IST:\n${nudgeUrl}`,
     });
   }
 

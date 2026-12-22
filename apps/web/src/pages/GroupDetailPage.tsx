@@ -78,8 +78,13 @@ export function GroupDetailPage() {
     setBoard("week");
     setError(null);
     setTab("questions");
+    try {
+      setStandingsViewed(id ? localStorage.getItem(STANDINGS_VIEWED_KEY(id)) === "1" : false);
+    } catch {
+      setStandingsViewed(false);
+    }
     load();
-  }, [load]);
+  }, [id, load]);
 
   useEffect(() => {
     api.getMyGroups().then(setCircles).catch(() => {});
@@ -219,6 +224,7 @@ export function GroupDetailPage() {
         ) : (
           <div className="circle__questions">
             <CircleChecklist
+              key={group.id}
               group={group}
               questions={questions}
               challenge={challenge}
