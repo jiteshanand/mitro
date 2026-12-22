@@ -241,6 +241,9 @@ export function QuestionFeedPage() {
             <h2 id="play-heading">More ways to play</h2>
             <span>Fan leagues and one-tap rounds</span>
           </div>
+          <Link to="/leagues" className="home__more">
+            All leagues →
+          </Link>
         </div>
         <div className="hplay">
           {leagues
@@ -249,14 +252,19 @@ export function QuestionFeedPage() {
               <Link key={l.id} to={`/leagues/${l.slug}`} className="hplay__tile">
                 <img src={categoryPhotoUrl(l.category)} alt="" aria-hidden="true" />
                 <span>
-                  <strong>
-                    {l.name}
-                    {l.season ? ` ${l.season}` : ""}
+                  <strong style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span>
+                      {l.name}
+                      {l.season ? ` ${l.season}` : ""}
+                    </span>
+                    <span className={l.state === "LIVE" ? "league-badge league-badge--live" : "league-badge league-badge--upcoming"}>
+                      {l.state === "LIVE" ? "● Live" : "Upcoming"}
+                    </span>
                   </strong>
                   <span className="num">
                     {l.state === "LIVE"
-                      ? `● Live · ${l.openQuestionCount} open ${l.openQuestionCount === 1 ? "call" : "calls"}`
-                      : "Upcoming · Get notified"}
+                      ? `${l.openQuestionCount} open ${l.openQuestionCount === 1 ? "call" : "calls"}`
+                      : "Season upcoming · Get notified"}
                   </span>
                 </span>
               </Link>
