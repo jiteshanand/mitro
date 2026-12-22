@@ -96,6 +96,9 @@ function TopBar() {
           <NavLink to="/about" className={({ isActive }) => (isActive ? "is-active" : "")}>
             About
           </NavLink>
+          <NavLink to="/rules" className={({ isActive }) => (isActive ? "is-active" : "")}>
+            Rules
+          </NavLink>
           {user?.role === "ADMIN" && (
             <NavLink to="/admin" className={({ isActive }) => (isActive ? "is-active" : "")}>
               Moderation
@@ -154,6 +157,9 @@ function TopBar() {
           )}
           <NavLink to="/about" className={({ isActive }) => (isActive ? "is-active" : "")}>
             About
+          </NavLink>
+          <NavLink to="/rules" className={({ isActive }) => (isActive ? "is-active" : "")}>
+            Rules
           </NavLink>
           {user?.role === "ADMIN" && (
             <Link to="/admin">

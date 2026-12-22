@@ -53,7 +53,9 @@ export function ReportModal({ targetType, targetId, targetLabel, onClose }: Repo
           <div style={{ padding: "8px 0" }}>
             <p style={{ margin: "0 0 12px", fontWeight: 600 }}>✓ {doneMsg}</p>
             <p className="muted-text" style={{ margin: "0 0 14px", fontSize: 13 }}>
-              Reports are strictly private and never affect points or leaderboard rankings.
+              Reports are strictly private and never affect points or leaderboard rankings. Content reported by 3
+              distinct eligible members (accounts ≥24h old with ≥1 call) is auto-hidden pending review while calls and
+              points stay frozen.
             </p>
             <button type="button" className="btn btn--primary" onClick={onClose}>
               Done

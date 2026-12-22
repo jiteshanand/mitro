@@ -402,8 +402,11 @@ export function GroupDetailPage() {
 }
 
 function MembersTab({ group, onChanged, onGone }: { group: GroupDetailDTO; onChanged: () => void; onGone: () => void }) {
+  const { user } = useAuth();
   const [copied, setCopied] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [reportingMember, setReportingMember] = useState<{ id: string; name: string } | null>(null);
+  const [safetyNotice, setSafetyNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const copyCode = async () => {
     await navigator.clipboard.writeText(group.inviteCode);
@@ -438,6 +441,7 @@ function MembersTab({ group, onChanged, onGone }: { group: GroupDetailDTO; onCha
       <section className="card">
         <h2 className="cmembers__title">Members ({group.memberCount})</h2>
         {error && <p className="error-text">{error}</p>}
+        {safetyNotice && <p className="muted-text" style={{ color: "var(--good)", margin: "0 0 8px" }}>✓ {safetyNotice}</p>}
         <ul className="cmembers__list">
           {members.map((m) => (
             <li key={m.userId}>
@@ -451,6 +455,49 @@ function MembersTab({ group, onChanged, onGone }: { group: GroupDetailDTO; onCha
                 </span>
               </span>
               <span className={`cmembers__role${m.role === "OWNER" ? " is-owner" : ""}`}>{m.role === "OWNER" ? "Owner" : "Member"}</span>
+              {user && m.userId !== user.id && (
+                <span style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    style={{ padding: "4px 8px", fontSize: 12 }}
+                    onClick={() => setReportingMember({ id: m.userId, name: m.displayName })}
+                  >
+                    Report
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    style={{ padding: "4px 8px", fontSize: 12 }}
+                    onClick={() =>
+                      run(
+                        () => api.muteUser(m.userId),
+                        () => setSafetyNotice(`Muted ${m.displayName}. Manage at /me#blocked.`),
+                      )
+                    }
+                  >
+                    Mute
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    style={{ padding: "4px 8px", fontSize: 12 }}
+                    onClick={() => {
+                      if (window.confirm(`Block ${m.displayName}? Blocking is one-way and silent, removes follows both ways, and hides their name for you here.`)) {
+                        run(
+                          () => api.blockUser(m.userId),
+                          () => {
+                            setSafetyNotice(`Blocked ${m.displayName}. Manage at /me#blocked.`);
+                            onChanged();
+                          },
+                        );
+                      }
+                    }}
+                  >
+                    Block
+                  </button>
+                </span>
+              )}
               {group.isOwner && m.role !== "OWNER" &&
                 (confirmRemove === m.userId ? (
                   <span className="cmembers__confirm">
@@ -480,6 +527,14 @@ function MembersTab({ group, onChanged, onGone }: { group: GroupDetailDTO; onCha
             </button>
           )}
         </div>
+        {reportingMember && (
+          <ReportModal
+            targetType="USER"
+            targetId={reportingMember.id}
+            targetLabel={reportingMember.name}
+            onClose={() => setReportingMember(null)}
+          />
+        )}
       </section>
 
       <section className="card cinvite">

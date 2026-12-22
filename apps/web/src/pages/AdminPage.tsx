@@ -7,6 +7,7 @@ import {
   type LeagueDTO,
   type LeagueInput,
   type ModerationActionType,
+  type ModerationAuditDTO,
   type QuestionSummaryDTO,
   type ReportDTO,
   type SiteSettingKey,
@@ -107,6 +108,7 @@ function DisputesTab() {
 
 function ReportsTab() {
   const [rows, setRows] = useState<GroupedReportDTO[]>([]);
+  const [auditRows, setAuditRows] = useState<ModerationAuditDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [noteByKey, setNoteByKey] = useState<Record<string, string>>({});
@@ -116,6 +118,10 @@ function ReportsTab() {
       .getGroupedAdminReports()
       .then((res) => setRows(res.rows))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
+    api
+      .getModerationAudit()
+      .then((res) => setAuditRows(res.rows))
+      .catch(() => {});
   };
 
   useEffect(load, []);
@@ -235,6 +241,49 @@ function ReportsTab() {
           );
         })}
       </div>
+
+      <section className="card" style={{ marginTop: 18 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <h3 style={{ margin: 0 }}>Moderation Audit Log ({auditRows.length})</h3>
+          <a href="/rules#appeal" target="_blank" rel="noreferrer" style={{ fontSize: 13 }}>
+            View Community Rules &amp; Appeal Form →
+          </a>
+        </div>
+        <p className="muted-text" style={{ fontSize: 12.5, margin: "4px 0 10px" }}>
+          Auto-hide threshold: 3 distinct eligible reporters (account ≥24h old with ≥1 call). Every moderator action is
+          logged below.
+        </p>
+        {auditRows.length === 0 ? (
+          <p className="muted-text" style={{ margin: 0, fontSize: 13 }}>No moderation actions logged yet.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+              <thead>
+                <tr style={{ textAlign: "left", borderBottom: "1px solid var(--border)" }}>
+                  <th style={{ padding: "6px 8px" }}>When</th>
+                  <th style={{ padding: "6px 8px" }}>Moderator</th>
+                  <th style={{ padding: "6px 8px" }}>Action</th>
+                  <th style={{ padding: "6px 8px" }}>Target</th>
+                  <th style={{ padding: "6px 8px" }}>Reason / Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditRows.map((a) => (
+                  <tr key={a.id} style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}>
+                      {new Date(a.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "short", timeStyle: "short" })}
+                    </td>
+                    <td style={{ padding: "6px 8px" }}>{a.adminName}</td>
+                    <td style={{ padding: "6px 8px" }}><strong>{a.action}</strong></td>
+                    <td style={{ padding: "6px 8px" }}>{a.targetType} ({a.targetId.slice(0, 8)})</td>
+                    <td style={{ padding: "6px 8px" }}>{a.reasonCode}{a.note ? ` · ${a.note}` : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

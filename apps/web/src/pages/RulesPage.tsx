@@ -46,7 +46,7 @@ export function RulesPage() {
         <ul style={{ lineHeight: 1.65 }}>
           <li><strong>Reports are private:</strong> your name is never shared with the reported user or shown publicly.</li>
           <li><strong>Zero points impact:</strong> reporting or blocking never changes anyone’s Mitro points or leaderboard rank.</li>
-          <li><strong>Auto-hide pending review:</strong> content reported by multiple eligible members is hidden pending moderator review; existing calls and points are frozen, not deleted.</li>
+          <li><strong>Auto-hide threshold:</strong> content reported by <strong>3 distinct eligible members</strong> (accounts ≥24h old with ≥1 call) is automatically hidden pending moderator review; existing calls and points are frozen, not deleted.</li>
           <li><strong>Block &amp; mute:</strong> blocking is one-way and silent — it removes follows both ways and stops direct social interactions. Manage anytime at <Link to="/me#blocked">/me#blocked</Link>.</li>
         </ul>
 
