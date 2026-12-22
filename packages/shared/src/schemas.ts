@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { QuestionStatus, QuestionType, VoteDirection, Resolution, ReportTargetType, ModerationActionType } from "./enums.js";
+import { QuestionStatus, QuestionType, VoteDirection, Resolution, ReportTargetType, ModerationActionType, LeagueState } from "./enums.js";
 
 const emailField = z.string().trim().toLowerCase().pipe(z.string().email().max(254));
 const passwordField = z.string().min(8, "Password must be at least 8 characters").max(128);
@@ -321,6 +321,9 @@ export const leagueSchema = z.object({
   category: z.string().trim().min(2).max(40),
   season: optionalLeagueText(20),
   tagline: optionalLeagueText(200),
+  state: z.nativeEnum(LeagueState).default("UPCOMING"),
+  seasonStartAt: z.string().datetime().nullable().optional(),
+  seasonEndAt: z.string().datetime().nullable().optional(),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(999).default(0),
 });
@@ -386,6 +389,12 @@ export const ANALYTICS_EVENTS = [
   "mute_created",
   "auto_hide_triggered",
   "appeal_submitted",
+  "league_list_view",
+  "league_view",
+  "league_question_click",
+  "league_follow_click",
+  "league_share_click",
+  "signup_after_league",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
 

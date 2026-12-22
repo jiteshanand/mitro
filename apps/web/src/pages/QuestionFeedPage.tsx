@@ -243,20 +243,24 @@ export function QuestionFeedPage() {
           </div>
         </div>
         <div className="hplay">
-          {leagues.map((l) => (
-            <Link key={l.id} to={`/leagues/${l.slug}`} className="hplay__tile">
-              <img src={categoryPhotoUrl(l.category)} alt="" aria-hidden="true" />
-              <span>
-                <strong>
-                  {l.name}
-                  {l.season ? ` ${l.season}` : ""}
-                </strong>
-                <span className="num">
-                  {l.openQuestionCount} open {l.openQuestionCount === 1 ? "call" : "calls"}
+          {leagues
+            .filter((l) => l.state === "LIVE" || l.state === "UPCOMING")
+            .map((l) => (
+              <Link key={l.id} to={`/leagues/${l.slug}`} className="hplay__tile">
+                <img src={categoryPhotoUrl(l.category)} alt="" aria-hidden="true" />
+                <span>
+                  <strong>
+                    {l.name}
+                    {l.season ? ` ${l.season}` : ""}
+                  </strong>
+                  <span className="num">
+                    {l.state === "LIVE"
+                      ? `● Live · ${l.openQuestionCount} open ${l.openQuestionCount === 1 ? "call" : "calls"}`
+                      : "Upcoming · Get notified"}
+                  </span>
                 </span>
-              </span>
-            </Link>
-          ))}
+              </Link>
+            ))}
           <button type="button" className="hplay__tile is-rapid" onClick={() => setRapidOpen(true)}>
             <span className="hplay__icon" aria-hidden="true">
               ⚡

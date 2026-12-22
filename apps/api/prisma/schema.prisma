@@ -250,6 +250,7 @@ model User {
   mutesGiven        UserMute[]       @relation("MutesGiven")
   mutesReceived     UserMute[]       @relation("MutesReceived")
   moderationLogs    ModerationAuditLog[] @relation("AdminModerationLogs")
+  leagueFollows     LeagueFollow[]
   resolvedQuestions Question[]       @relation("ResolvedByAdmin")
   disputesRaised    Dispute[]        @relation("DisputesRaised")
   disputesResolved  Dispute[]        @relation("DisputesResolvedByAdmin")
@@ -384,22 +385,45 @@ model Question {
   @@index([leagueId])
 }
 
+enum LeagueState {
+  LIVE
+  UPCOMING
+  OFF_SEASON
+  HIDDEN
+}
+
 // A fan arena (IPL, EPL, …) that public questions can be tagged into, managed by admins.
 model League {
-  id        String     @id @default(uuid())
+  id            String         @id @default(uuid())
   // URL segment: /leagues/<slug>
-  slug      String     @unique
-  shortName String
-  name      String
+  slug          String         @unique
+  shortName     String
+  name          String
   // The question category new questions in this league default to.
-  category  String
-  season    String?
-  tagline   String?
-  isActive  Boolean    @default(true)
-  sortOrder Int        @default(0)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  questions Question[]
+  category      String
+  season        String?
+  tagline       String?
+  state         LeagueState    @default(UPCOMING)
+  seasonStartAt DateTime?
+  seasonEndAt   DateTime?
+  isActive      Boolean        @default(true)
+  sortOrder     Int            @default(0)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  questions     Question[]
+  followers     LeagueFollow[]
+}
+
+model LeagueFollow {
+  id        String   @id @default(uuid())
+  leagueId  String
+  league    League   @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([leagueId, userId])
+  @@index([userId])
 }
 
 // A light-weight emoji reaction on a question card; each kind toggles on/off per user.

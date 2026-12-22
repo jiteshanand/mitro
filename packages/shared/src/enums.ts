@@ -161,6 +161,14 @@ export const ModerationActionType = {
 } as const;
 export type ModerationActionType = (typeof ModerationActionType)[keyof typeof ModerationActionType];
 
+export const LeagueState = {
+  LIVE: "LIVE",
+  UPCOMING: "UPCOMING",
+  OFF_SEASON: "OFF_SEASON",
+  HIDDEN: "HIDDEN",
+} as const;
+export type LeagueState = (typeof LeagueState)[keyof typeof LeagueState];
+
 export const ReportStatus = {
   PENDING: "PENDING",
   DISMISSED: "DISMISSED",

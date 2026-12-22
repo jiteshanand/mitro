@@ -369,6 +369,10 @@ export const api = {
   getLeagues: () => request<LeagueDTO[]>("/leagues"),
   getLeague: (slug: string) => request<LeagueDetailDTO>(`/leagues/${encodeURIComponent(slug)}`),
   getLeagueStandings: (slug: string) => request<LeagueStandingDTO[]>(`/leagues/${encodeURIComponent(slug)}/standings`),
+  followLeague: (slug: string) =>
+    request<{ following: boolean; followerCount: number }>(`/leagues/${encodeURIComponent(slug)}/follow`, { method: "POST" }),
+  unfollowLeague: (slug: string) =>
+    request<{ following: boolean; followerCount: number }>(`/leagues/${encodeURIComponent(slug)}/follow`, { method: "DELETE" }),
   listAllLeagues: () => request<LeagueDTO[]>("/admin/leagues"),
   createLeague: (input: LeagueInput) =>
     request<LeagueDTO>("/admin/leagues", { method: "POST", body: JSON.stringify(input) }),

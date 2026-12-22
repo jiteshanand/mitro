@@ -13,6 +13,7 @@ import type {
   NotificationCategory,
   EmailDigestFrequency,
   ModerationActionType,
+  LeagueState,
 } from "./enums.js";
 import type { QuestionOutcomes } from "./outcomes.js";
 
@@ -123,10 +124,19 @@ export interface LeagueDTO {
   category: string;
   season: string | null;
   tagline: string | null;
+  state: LeagueState;
+  seasonStartAt: string | null;
+  seasonEndAt: string | null;
   isActive: boolean;
   sortOrder: number;
   /** Public questions in this league still open for calls. */
   openQuestionCount: number;
+  /** Public resolved questions in this league (used to hide empty off-season archives). */
+  resolvedQuestionCount: number;
+  /** Soonest close time among open questions in this league. */
+  nextCloseAt: string | null;
+  isFollowing?: boolean;
+  followerCount?: number;
 }
 
 export interface LeagueDetailDTO extends LeagueDTO {
@@ -143,6 +153,9 @@ export interface StandingDTO {
   rank: number;
   userId: string;
   displayName: string;
+  username?: string | null;
+  profileVisible?: boolean;
+  earlySample?: boolean;
   points: number;
   resolvedCalls: number;
   hits: number;

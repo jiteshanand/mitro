@@ -399,6 +399,12 @@ function AnalyticsTab() {
                 ["mute_created", "Mutes"],
                 ["auto_hide_triggered", "Auto-hides"],
                 ["appeal_submitted", "Appeals"],
+                ["league_list_view", "League list views"],
+                ["league_view", "League views"],
+                ["league_question_click", "League Q clicks"],
+                ["league_follow_click", "League follows"],
+                ["league_share_click", "League shares"],
+                ["signup_after_league", "Signup post-league"],
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="stat-tile">
@@ -578,7 +584,19 @@ function SettingsTab() {
   );
 }
 
-const EMPTY_LEAGUE: LeagueInput = { slug: "", shortName: "", name: "", category: "Sports", season: null, tagline: null, isActive: true, sortOrder: 0 };
+const EMPTY_LEAGUE: LeagueInput = {
+  slug: "",
+  shortName: "",
+  name: "",
+  category: "Sports",
+  season: null,
+  tagline: null,
+  state: "UPCOMING",
+  seasonStartAt: null,
+  seasonEndAt: null,
+  isActive: true,
+  sortOrder: 0,
+};
 
 function LeagueForm({ initial, submitLabel, onSubmit, onCancel }: { initial: LeagueInput; submitLabel: string; onSubmit: (input: LeagueInput) => Promise<void>; onCancel: () => void }) {
   const [form, setForm] = useState<LeagueInput>(initial);
@@ -629,6 +647,31 @@ function LeagueForm({ initial, submitLabel, onSubmit, onCancel }: { initial: Lea
       <label>
         Sort order
         <input type="number" min={0} max={999} value={form.sortOrder ?? 0} onChange={(e) => set("sortOrder", Number(e.target.value))} />
+      </label>
+      <label>
+        State
+        <select value={form.state ?? "UPCOMING"} onChange={(e) => set("state", e.target.value as LeagueInput["state"])}>
+          <option value="LIVE">Live</option>
+          <option value="UPCOMING">Upcoming</option>
+          <option value="OFF_SEASON">Off-season</option>
+          <option value="HIDDEN">Hidden</option>
+        </select>
+      </label>
+      <label>
+        Season start
+        <input
+          type="date"
+          value={form.seasonStartAt ? form.seasonStartAt.slice(0, 10) : ""}
+          onChange={(e) => set("seasonStartAt", e.target.value ? new Date(`${e.target.value}T00:00:00Z`).toISOString() : null)}
+        />
+      </label>
+      <label>
+        Season end
+        <input
+          type="date"
+          value={form.seasonEndAt ? form.seasonEndAt.slice(0, 10) : ""}
+          onChange={(e) => set("seasonEndAt", e.target.value ? new Date(`${e.target.value}T23:59:59Z`).toISOString() : null)}
+        />
       </label>
       <label className="league-form__wide">
         Tagline
@@ -724,9 +767,33 @@ function LeaguesTab() {
                     </td>
                     <td>{l.category}</td>
                     <td className="muted-text">{l.season ?? "–"}</td>
-                    <td className="num">{l.openQuestionCount}</td>
+                    <td className="num">
+                      {l.openQuestionCount}
+                      {l.state === "LIVE" && l.openQuestionCount === 0 && (
+                        <span style={{ color: "#b45309", fontSize: 11.5, display: "block" }}>⚠️ 0 open</span>
+                      )}
+                      {l.nextCloseAt && (
+                        <span className="muted-text" style={{ fontSize: 11, display: "block" }}>
+                          Next: {new Date(l.nextCloseAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                        </span>
+                      )}
+                    </td>
                     <td className="num">{l.sortOrder}</td>
-                    <td>{l.isActive ? "Open" : <span className="muted-text">Retired</span>}</td>
+                    <td>
+                      <select
+                        value={l.state}
+                        aria-label={`State for ${l.name}`}
+                        onChange={async (e) => {
+                          await api.updateLeague(l.id, { state: e.target.value as LeagueDTO["state"] });
+                          await load();
+                        }}
+                      >
+                        <option value="LIVE">Live</option>
+                        <option value="UPCOMING">Upcoming</option>
+                        <option value="OFF_SEASON">Off-season</option>
+                        <option value="HIDDEN">Hidden</option>
+                      </select>
+                    </td>
                     <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
                       <button type="button" className="btn btn--ghost" onClick={() => setEditing(l.id)}>
                         Edit
