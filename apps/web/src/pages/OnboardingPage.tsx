@@ -23,6 +23,14 @@ type Step = 1 | 2 | 3 | 4;
 const STEP_STORAGE_KEY = "mitro.onboardingStep";
 const RETURN_STORAGE_KEY = "mitro.onboardingReturnTo";
 const FIRST_CALL_STORAGE_KEY = "mitro.onboardingFirstCall";
+const NON_RETURN_PATHS = ["/welcome", "/login", "/register", "/oauth/callback"];
+
+function sanitizeReturnTo(raw: string | null | undefined): string {
+  if (!raw || !raw.startsWith("/")) return "/";
+  const pathOnly = raw.split(/[?#]/)[0];
+  if (NON_RETURN_PATHS.includes(pathOnly)) return "/";
+  return raw;
+}
 
 const COUNTRIES = [
   "India",
@@ -111,8 +119,8 @@ export function OnboardingPage() {
   const routeReturnTo = useReturnTo();
   const queryReturnTo = new URLSearchParams(location.search).get("returnTo");
   const [effectiveReturnTo] = useState<string>(() => {
-    const candidate = queryReturnTo || routeReturnTo;
-    if (candidate && candidate !== "/") {
+    const candidate = sanitizeReturnTo(queryReturnTo || routeReturnTo);
+    if (candidate !== "/") {
       try {
         localStorage.setItem(RETURN_STORAGE_KEY, candidate);
       } catch {
@@ -121,7 +129,9 @@ export function OnboardingPage() {
       return candidate;
     }
     try {
-      return localStorage.getItem(RETURN_STORAGE_KEY) || "/";
+      const stored = sanitizeReturnTo(localStorage.getItem(RETURN_STORAGE_KEY));
+      if (stored === "/") localStorage.removeItem(RETURN_STORAGE_KEY);
+      return stored;
     } catch {
       return "/";
     }
@@ -219,6 +229,7 @@ export function OnboardingPage() {
   const finishOnboarding = async (destination: string = effectiveReturnTo) => {
     setSaving(true);
     setError(null);
+    const safeDestination = sanitizeReturnTo(destination);
     try {
       const res = await api.saveProfile(form);
       updateUser(res.user, true);
@@ -229,7 +240,8 @@ export function OnboardingPage() {
       } catch {
         // Ignore storage errors.
       }
-      navigate(destination, { replace: true });
+      setSaving(false);
+      navigate(safeDestination, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't finish setup");
       setSaving(false);

@@ -6,11 +6,13 @@ import { trackEvent } from "./analytics.js";
 
 const RETURN_TO_KEY = "mitro.returnTo";
 
+const NON_RETURN_PATHS = new Set(["/welcome", "/login", "/register", "/oauth/callback"]);
+
 /** Where the user was headed before being sent to log in (preserving query string and hash). */
 export function useReturnTo(): string {
   const location = useLocation();
   const from = (location.state as { from?: { pathname: string; search?: string; hash?: string } } | null)?.from;
-  if (!from?.pathname) return "/";
+  if (!from?.pathname || NON_RETURN_PATHS.has(from.pathname)) return "/";
   return `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`;
 }
 
