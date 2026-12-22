@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { MyKarmaDTO, StreakDTO, ForecastStatsDTO, ReferralStatsDTO, ProfilePrivacyDTO, ProfileVisibility } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
@@ -25,6 +25,7 @@ function BadgeRow({ badges }: { badges: string[] }) {
 
 export function ProfilePage() {
   const { user } = useAuth();
+  const location = useLocation();
   const [karma, setKarma] = useState<MyKarmaDTO | null>(null);
   const [streak, setStreak] = useState<StreakDTO | null>(null);
   const [stats, setStats] = useState<ForecastStatsDTO | null>(null);
@@ -54,6 +55,12 @@ export function ProfilePage() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (location.hash === "#privacy" && privacy) {
+      document.getElementById("privacy")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [location.hash, privacy]);
 
   if (error) return <p className="error-text">{error}</p>;
   if (!karma || !streak || !user) return <p className="muted-text">Loading…</p>;

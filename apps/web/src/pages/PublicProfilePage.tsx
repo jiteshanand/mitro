@@ -193,7 +193,7 @@ export function PublicProfilePage() {
             />
           </span>
           {isSelf && (
-            <Link to="/profile#privacy" className="btn btn--ghost">
+            <Link to="/me#privacy" className="btn btn--ghost">
               Privacy settings
             </Link>
           )}
