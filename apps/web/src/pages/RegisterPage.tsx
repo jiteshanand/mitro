@@ -3,7 +3,8 @@ import { Link, useLocation } from "react-router-dom";
 import { api, ApiError } from "../lib/api.js";
 import { consumeStoredReferralCode } from "../lib/apiBase.js";
 import { useAuthConfig } from "../lib/useAuthConfig.js";
-import { useFinishSignIn, useReturnTo } from "../lib/useFinishSignIn.js";
+import { inferAcquisitionSource, useFinishSignIn, useReturnTo } from "../lib/useFinishSignIn.js";
+import { trackEvent } from "../lib/analytics.js";
 import {
   inviteCodeFromReturnTo,
   peekPendingCircleInvite,
@@ -37,7 +38,12 @@ export function RegisterPage() {
   const [turnstileKey, setTurnstileKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(true);
   const [verifying, setVerifying] = useState<{ email: string; wait: number } | null>(null);
+
+  useEffect(() => {
+    trackEvent("signup_started", { meta: { source: inferAcquisitionSource(returnTo) } });
+  }, [returnTo]);
 
   useEffect(() => {
     if (!inviteCode || circleInvite) return;
@@ -156,8 +162,14 @@ export function RegisterPage() {
         {config?.turnstileSiteKey && (
           <Turnstile key={turnstileKey} siteKey={config.turnstileSiteKey} onToken={setTurnstileToken} />
         )}
+        <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12.5, color: "var(--text-secondary)" }}>
+          <input type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} required />
+          <span>
+            I confirm I am 18+ and agree to Mitro's <Link to="/terms">Terms</Link>, <Link to="/privacy">Privacy Policy</Link> (public profiles show aggregates only by default), and <Link to="/rules">Rules</Link>.
+          </span>
+        </label>
         {error && <div className="error-text">{error}</div>}
-        <button className="btn" type="submit" disabled={submitting || (needsBotCheck && !turnstileToken)}>
+        <button className="btn" type="submit" disabled={submitting || !termsAccepted || (needsBotCheck && !turnstileToken)}>
           {submitting ? "Creating account…" : circleInvite ? `Create account & join` : "Create account"}
         </button>
         <p className="muted-text" style={{ margin: 0, fontSize: 13 }}>

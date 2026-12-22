@@ -48,7 +48,7 @@ function sortQuestions(list: QuestionSummaryDTO[], sort: SortKey): QuestionSumma
 }
 
 export function QuestionFeedPage() {
-  const { user } = useAuth();
+  const { user, needsOnboarding } = useAuth();
   const loggedIn = Boolean(user);
   const [questions, setQuestions] = useState<QuestionSummaryDTO[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -169,6 +169,26 @@ export function QuestionFeedPage() {
 
   return (
     <div className="home">
+      {loggedIn && needsOnboarding && (
+        <div
+          className="card"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            padding: "12px 16px",
+          }}
+        >
+          <span style={{ fontSize: 13.5 }}>
+            <strong>Finish your 30-second setup</strong> — pick your interests to personalise your feed and unlock starter calls.
+          </span>
+          <Link to="/welcome" className="btn btn--primary" style={{ padding: "6px 12px", fontSize: 13 }}>
+            Resume setup →
+          </Link>
+        </div>
+      )}
       <section className="home__hero" aria-labelledby="home-heading">
         <div className="home__intro">
           <div>

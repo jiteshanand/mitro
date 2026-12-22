@@ -211,13 +211,23 @@ function RequireAdmin({ children }: { children: JSX.Element }) {
   return children;
 }
 
-// Pages a signed-in user can reach before finishing onboarding.
-const ONBOARDING_EXEMPT = ["/welcome", "/oauth/callback", "/forgot-password", "/privacy", "/terms"];
+// Pages a signed-in user can reach before finishing onboarding (including invite/share deep-links).
+const ONBOARDING_EXEMPT = ["/welcome", "/oauth/callback", "/forgot-password", "/privacy", "/terms", "/rules"];
+
+function isOnboardingExemptPath(pathname: string): boolean {
+  return (
+    ONBOARDING_EXEMPT.includes(pathname) ||
+    pathname.startsWith("/questions/") ||
+    pathname.startsWith("/join/") ||
+    pathname.startsWith("/groups/") ||
+    pathname.startsWith("/leagues/")
+  );
+}
 
 function AppShell() {
   const { user, needsOnboarding } = useAuth();
   const location = useLocation();
-  if (needsOnboarding && !ONBOARDING_EXEMPT.includes(location.pathname)) {
+  if (needsOnboarding && !isOnboardingExemptPath(location.pathname)) {
     return <Navigate to="/welcome" state={{ from: location }} replace />;
   }
   return (

@@ -205,6 +205,10 @@ export const api = {
     const qs = new URLSearchParams(params as Record<string, string>).toString();
     return request<QuestionSummaryDTO[]>(`/questions${qs ? `?${qs}` : ""}`).then((list) => list.map(withSocialDefaults));
   },
+  listStarterQuestions: (interests?: string[]) => {
+    const qs = interests && interests.length > 0 ? `?interests=${encodeURIComponent(interests.join(","))}` : "";
+    return request<QuestionSummaryDTO[]>(`/questions/starter${qs}`).then((list) => list.map(withSocialDefaults));
+  },
   getCategories: () => request<string[]>("/categories"),
   getMyQuestions: () => request<MyQuestionDTO[]>("/questions/mine"),
   getQuestion: (id: string) => request<QuestionDetailDTO>(`/questions/${id}`).then(withDetailDefaults),

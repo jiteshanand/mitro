@@ -54,6 +54,7 @@ export const INTEREST_OPTIONS = [
 export const LANGUAGE_OPTIONS = [
   "English",
   "Hindi",
+  "Hinglish",
   "Bengali",
   "Marathi",
   "Telugu",
@@ -436,6 +437,16 @@ export const ANALYTICS_EVENTS = [
   "disputed",
   "re_resolved",
   "time_to_resolve",
+  "signup_started",
+  "signup_completed",
+  "interests_selected",
+  "starter_call_made",
+  "starter_call_skipped",
+  "time_to_first_call",
+  "circle_created",
+  "circle_joined",
+  "circle_invited",
+  "notification_optin",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
 

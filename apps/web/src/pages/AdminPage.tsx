@@ -414,6 +414,16 @@ function AnalyticsTab() {
                 ["disputed", "Disputed"],
                 ["re_resolved", "Re-resolved"],
                 ["time_to_resolve", "TTR logged"],
+                ["signup_started", "Signup started"],
+                ["signup_completed", "Signup completed"],
+                ["interests_selected", "Interests picked"],
+                ["starter_call_made", "Starter calls"],
+                ["starter_call_skipped", "Starter skips"],
+                ["time_to_first_call", "Time to 1st call"],
+                ["circle_created", "Circle created"],
+                ["circle_joined", "Circle joined"],
+                ["circle_invited", "Circle invited"],
+                ["notification_optin", "Notif opt-ins"],
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="stat-tile">

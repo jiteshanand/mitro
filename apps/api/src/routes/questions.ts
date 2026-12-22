@@ -497,10 +497,57 @@ export async function listQuestionSummaries(
       });
   }
 
+  // Personalise the default public Home feed gently by the viewer's saved interests
+  // (empty interests automatically fall back to trending/active order).
+  if (viewerId && filter.groupId === null && !filter.category && (!sort || sort === "active")) {
+    const viewerRow = await prisma.user.findUnique({ where: { id: viewerId }, select: { interests: true } });
+    const interestSet = new Set((viewerRow?.interests ?? []).map((i) => i.toLowerCase()));
+    if (interestSet.size > 0) {
+      summaries.sort((a, b) => {
+        const aMatch = interestSet.has(a.category.toLowerCase()) ? 1 : 0;
+        const bMatch = interestSet.has(b.category.toLowerCase()) ? 1 : 0;
+        if (bMatch !== aMatch) return bMatch - aMatch;
+        return 0;
+      });
+    }
+  }
+
   return summaries;
 }
 
 export async function questionRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/questions/starter", async (request) => {
+    const { interests: rawInterests } = request.query as { interests?: string };
+    const viewer = await optionalViewer(request);
+    const viewerId = viewer?.sub;
+    await closeExpiredQuestions();
+
+    let interestList = (rawInterests ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (interestList.length === 0 && viewerId) {
+      const u = await prisma.user.findUnique({ where: { id: viewerId }, select: { interests: true } });
+      interestList = (u?.interests ?? []).map((s) => s.toLowerCase());
+    }
+    const interestSet = new Set(interestList);
+
+    const openPublic = await listQuestionSummaries(
+      { groupId: null, status: "OPEN" },
+      viewerId,
+      "active",
+    );
+    const unvoted = openPublic.filter((q) => !q.myVote);
+    const pool = unvoted.length >= 3 ? unvoted : openPublic;
+    pool.sort((a, b) => {
+      const aMatch = interestSet.has(a.category.toLowerCase()) ? 1 : 0;
+      const bMatch = interestSet.has(b.category.toLowerCase()) ? 1 : 0;
+      if (bMatch !== aMatch) return bMatch - aMatch;
+      return b.aggregate.totalVotes - a.aggregate.totalVotes;
+    });
+    return pool.slice(0, 3);
+  });
+
   app.get("/questions", async (request) => {
     const query = listQuestionsQuerySchema.parse(request.query);
     const viewer = await optionalViewer(request);
