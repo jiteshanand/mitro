@@ -2,7 +2,7 @@
 /**
  * End-to-end verification for Onboarding + First-Call Activation:
  * - GET /questions/starter matches interests & falls back to trending (aggregates only)
- * - PUT /account/profile saves interests (including Hinglish language option)
+ * - PUT /me/profile saves interests (including Hinglish language option)
  * - PATCH /notifications/preferences supports post-value result notification opt-in
  * - All 10 activation analytics events accepted (204)
  */
@@ -44,8 +44,8 @@ async function main() {
   const starterFallback = await (await fetch(`${API_BASE}/questions/starter`)).json();
   assert(Array.isArray(starterFallback) && starterFallback.length <= 3, `GET /questions/starter (empty interests fallback) returns ${starterFallback.length} call(s)`);
 
-  // 2. Save interests + Hinglish language via PUT /account/profile
-  const saveRes = await fetch(`${API_BASE}/account/profile`, {
+  // 2. Save interests + Hinglish language via PUT /me/profile
+  const saveRes = await fetch(`${API_BASE}/me/profile`, {
     method: "PUT",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -56,7 +56,7 @@ async function main() {
       interests: ["Cricket", "Tech", "Business"],
     }),
   });
-  assert(saveRes.status === 200, "PUT /account/profile saves Hinglish + interests (200)");
+  assert(saveRes.status === 200, "PUT /me/profile saves Hinglish + interests (200)");
 
   // 3. Post-value notification opt-in
   const notifRes = await fetch(`${API_BASE}/notifications/preferences`, {
