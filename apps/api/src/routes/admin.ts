@@ -929,7 +929,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
     const openSummaries = await Promise.all(openQuestions.map(toSummary));
     const mostContested = openSummaries
-      .filter((q) => q.aggregate.totalVotes >= 3)
+      .filter((q) => q.aggregate.totalVotes >= 3 && q.aggregate.yesWeightedPct >= 25 && q.aggregate.yesWeightedPct <= 75)
       .sort((a, b) => Math.abs(50 - a.aggregate.yesWeightedPct) - Math.abs(50 - b.aggregate.yesWeightedPct))
       .slice(0, 10);
 
@@ -1000,10 +1000,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       reportsReviewed,
       disputesOpened,
       recentUsers,
+      qualityAgg,
+      landingDistinctAnons,
     ] = await Promise.all([
       prisma.user.findMany({
         where: { createdAt: { gte: since } },
-        select: { id: true, createdAt: true },
+        select: { id: true, createdAt: true, interests: true },
       }),
       prisma.vote.count({ where: { createdAt: { gte: since } } }),
       prisma.vote.count({ where: { createdAt: { gte: since }, question: { flashMinutes: { not: null } } } }),
@@ -1032,38 +1034,107 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         where: { createdAt: { gte: new Date(now.getTime() - 35 * 86_400_000) } },
         select: { id: true, createdAt: true },
       }),
+      prisma.questionRating.aggregate({
+        where: { question: { groupId: null } },
+        _avg: { rating: true },
+        _count: { _all: true },
+      }),
+      prisma.analyticsEvent.findMany({
+        where: {
+          createdAt: { gte: since },
+          name: { in: ["landing_view", "share_landing_view", "invite_landing_view", "detail_view"] },
+          anonId: { not: null },
+        },
+        distinct: ["anonId"],
+        select: { anonId: true },
+      }),
     ]);
 
     const evMap = new Map(eventCounts.map((e) => [e.name, e._count._all]));
     const ev = (name: string) => evMap.get(name) ?? 0;
 
-    // Activation: first call ever and <60s from signup for users who signed up in window.
+    // Strictly sequential user-cohort funnel anchored on `signups` in this window.
     const signupIds = signups.map((u) => u.id);
-    const firstVotesByUser =
+    const [firstVotesByUser, cohortVotesAll, cohortCircles, cohortShareEvents, cohortInterestEvents] =
       signupIds.length > 0
-        ? await prisma.vote.groupBy({
-            by: ["userId"],
-            where: { userId: { in: signupIds } },
-            _min: { createdAt: true },
-          })
-        : [];
+        ? await Promise.all([
+            prisma.vote.groupBy({
+              by: ["userId"],
+              where: { userId: { in: signupIds } },
+              _min: { createdAt: true },
+            }),
+            prisma.vote.findMany({
+              where: { userId: { in: signupIds } },
+              select: { userId: true, createdAt: true },
+            }),
+            prisma.groupMember.findMany({
+              where: { userId: { in: signupIds } },
+              distinct: ["userId"],
+              select: { userId: true },
+            }),
+            prisma.analyticsEvent.findMany({
+              where: {
+                userId: { in: signupIds },
+                name: { in: ["share_click", "league_share_click", "flash_share_click", "circle_invited", "invite_sent"] },
+              },
+              distinct: ["userId"],
+              select: { userId: true },
+            }),
+            prisma.analyticsEvent.findMany({
+              where: { userId: { in: signupIds }, name: "interests_selected" },
+              distinct: ["userId"],
+              select: { userId: true },
+            }),
+          ])
+        : [[], [], [], [], []];
+
     const createdById = new Map(signups.map((u) => [u.id, u.createdAt.getTime()]));
-    let activatedEver = 0;
+    const interestEventIds = new Set(cohortInterestEvents.map((e) => e.userId).filter((x): x is string => Boolean(x)));
+    const interestsSet = new Set(
+      signups.filter((u) => u.interests.length > 0 || interestEventIds.has(u.id)).map((u) => u.id),
+    );
+    const firstCallSet = new Set<string>();
     let activatedUnder60s = 0;
     for (const fv of firstVotesByUser) {
       if (!fv._min.createdAt) continue;
-      activatedEver++;
+      firstCallSet.add(fv.userId);
       const signupMs = createdById.get(fv.userId);
       if (signupMs !== undefined && fv._min.createdAt.getTime() - signupMs <= 60_000) {
         activatedUnder60s++;
       }
     }
+    const activatedEver = firstCallSet.size;
+    // Sequential subsets so every step is strictly <= previous step (0-100% conversion).
+    const seqInterests = interestsSet;
+    const seqFirstCall = new Set([...firstCallSet].filter((id) => seqInterests.has(id)));
+    const circleRaw = new Set(cohortCircles.map((m) => m.userId));
+    const seqCircle = new Set([...seqFirstCall].filter((id) => circleRaw.has(id)));
+    const shareRaw = new Set(cohortShareEvents.map((e) => e.userId).filter((x): x is string => Boolean(x)));
+    const seqShare = new Set([...seqCircle].filter((id) => shareRaw.has(id)));
+    const cohortVotesMap = new Map<string, number[]>();
+    for (const v of cohortVotesAll) {
+      const arr = cohortVotesMap.get(v.userId) ?? [];
+      arr.push(v.createdAt.getTime());
+      cohortVotesMap.set(v.userId, arr);
+    }
+    const seqReturn = new Set(
+      [...seqShare].filter((id) => {
+        const t0 = createdById.get(id) ?? 0;
+        return (cohortVotesMap.get(id) ?? []).some((ts) => ts >= t0 + 86_400_000);
+      }),
+    );
 
-    // D1 and D7 retention cohorts (aggregates only, based on vote/session return after signup).
+    // D1 and D7 retention cohorts (with explicit maturity dates & immature user counts).
     const d1Cutoff = now.getTime() - 2 * 86_400_000;
     const d7Cutoff = now.getTime() - 8 * 86_400_000;
+    const fmtCohortDate = (ms: number) =>
+      new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    const d1CohortLabel = `Signed up ≤ ${fmtCohortDate(d1Cutoff)} (≥48h old)`;
+    const d7CohortLabel = `Signed up ≤ ${fmtCohortDate(d7Cutoff)} (≥8d old)`;
     const d1EligibleUsers = recentUsers.filter((u) => u.createdAt.getTime() <= d1Cutoff);
     const d7EligibleUsers = recentUsers.filter((u) => u.createdAt.getTime() <= d7Cutoff);
+    const d1ImmatureCount = recentUsers.length - d1EligibleUsers.length;
+    const d7ImmatureCount = recentUsers.length - d7EligibleUsers.length;
     const cohortIds = [...new Set([...d1EligibleUsers.map((u) => u.id), ...d7EligibleUsers.map((u) => u.id)])];
     const cohortVotes =
       cohortIds.length > 0
@@ -1087,12 +1158,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       return (votesByUser.get(u.id) ?? []).some((ts) => ts >= t0 + 6 * 86_400_000 && ts < t0 + 8 * 86_400_000);
     }).length;
 
-    const ttrHours = resolvedRows
+    const ttrMins = resolvedRows
       .filter((r) => r.resolvedAt)
-      .map((r) => Math.max(0, (r.resolvedAt!.getTime() - r.closesAt.getTime()) / 3_600_000))
+      .map((r) => Math.max(0, Math.round((r.resolvedAt!.getTime() - r.closesAt.getTime()) / 60_000)))
       .sort((a, b) => a - b);
-    const medianHoursToResolve =
-      ttrHours.length > 0 ? Math.round(ttrHours[Math.floor((ttrHours.length - 1) / 2)] * 10) / 10 : null;
+    const medianMinutesToResolve = ttrMins.length > 0 ? percentile(ttrMins, 50) : null;
+    const medianHoursToResolve = medianMinutesToResolve !== null ? Math.round((medianMinutesToResolve / 60) * 10) / 10 : null;
 
     const catCounts = new Map<string, number>();
     for (const v of categoryVotes) {
@@ -1112,27 +1183,29 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const viralCoeffEstimate =
       signups.length > 0 ? Math.round((signupsFromShareOrInvite / signups.length) * 100) / 100 : null;
 
-    const activeUsersWindow =
-      window === "today" ? dauVotes.length : wauVotes.length;
+    const flashViews = ev("flash_view");
+    const flashViewToCallPct = pct(flashCalls, flashViews);
+
+    const activeUsersWindow = window === "today" ? dauVotes.length : wauVotes.length;
     const callsPerActiveUser =
       activeUsersWindow > 0 ? Math.round((callsInWindow / activeUsersWindow) * 10) / 10 : null;
 
-    // Funnel: Landing -> Signup -> First call -> Circle -> Share -> Return
-    const landingCount = ev("landing_view") + shareLandings + inviteLandings + ev("detail_view");
-    const circleCount = ev("circle_created") + ev("circle_joined") + ev("invite_join_after_login");
-    const returnCount = d1Returned + ev("session_start");
-    const rawFunnel: { step: string; count: number }[] = [
-      { step: "Landing", count: landingCount },
-      { step: "Signup", count: signups.length },
-      { step: "First call", count: activatedEver },
-      { step: "Circle", count: circleCount },
-      { step: "Share", count: shareClicks },
-      { step: "Return", count: returnCount },
+    // Sequential cohort funnel: Unique visitors -> Signup -> Interests -> First call -> Circle -> Share -> Return
+    const landingCount = Math.max(landingDistinctAnons.length, signups.length);
+    const rawFunnel: { step: string; count: number; note: string }[] = [
+      { step: "Landing (visitors)", count: landingCount, note: "Unique visitors in window" },
+      { step: "Signup (DB users)", count: signups.length, note: "Created account in window" },
+      { step: "Interests picked", count: seqInterests.size, note: "Signup cohort with ≥1 interest" },
+      { step: "First call", count: seqFirstCall.size, note: "Interests cohort with ≥1 vote" },
+      { step: "Circle", count: seqCircle.size, note: "First-call cohort in ≥1 circle" },
+      { step: "Share", count: seqShare.size, note: "Circle cohort who shared/invited" },
+      { step: "Return (D1+)", count: seqReturn.size, note: "Share cohort returning ≥24h later" },
     ];
     const topCount = rawFunnel[0].count;
     const funnel: FounderFunnelStepDTO[] = rawFunnel.map((row, idx) => ({
       step: row.step,
       count: row.count,
+      note: row.note,
       pctOfTop: idx === 0 ? (row.count > 0 ? 100 : null) : pct(row.count, topCount),
       pctOfPrev: idx === 0 ? (row.count > 0 ? 100 : null) : pct(row.count, rawFunnel[idx - 1].count),
     }));
@@ -1146,16 +1219,22 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         activatedUnder60s,
         activationRatePct: pct(activatedEver, signups.length),
         activationUnder60sPct: pct(activatedUnder60s, signups.length),
+        starterCallsMade: ev("starter_call_made"),
         dau: dauVotes.length,
         wau: wauVotes.length,
         callsMade: callsInWindow,
         callsPerActiveUser,
         questionsCreated,
         questionsResolved: resolvedRows.length,
+        medianMinutesToResolve,
         medianHoursToResolve,
         overdueBacklog,
+        flashViews,
         flashCalls,
+        flashViewToCallPct,
         flashSharePct: pct(flashCalls, callsInWindow),
+        avgQuestionQuality: qualityAgg._avg.rating ? Math.round(qualityAgg._avg.rating * 100) / 100 : null,
+        ratedQuestionCount: qualityAgg._count._all,
       },
       viral: {
         shareClicks,
@@ -1170,9 +1249,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         d1Eligible: d1EligibleUsers.length,
         d1Returned,
         d1Pct: pct(d1Returned, d1EligibleUsers.length),
+        d1CohortLabel,
+        d1ImmatureCount,
         d7Eligible: d7EligibleUsers.length,
         d7Returned,
         d7Pct: pct(d7Returned, d7EligibleUsers.length),
+        d7CohortLabel,
+        d7ImmatureCount,
       },
       topCategories,
       trustOps: {

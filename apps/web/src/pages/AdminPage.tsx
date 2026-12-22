@@ -329,6 +329,10 @@ function AnalyticsTab() {
   return (
     <div>
       <FounderDashboard />
+      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "20px 0 10px", flexWrap: "wrap" }}>
+        <h3 style={{ margin: 0 }}>All-time platform overview</h3>
+        <span className="league-badge league-badge--offseason">All-time · not filtered by Today/7d/28d above</span>
+      </div>
       <div className="stat-tiles">
         <div className="stat-tile">
           <div className="stat-tile__value">{data.totalUsers}</div>
@@ -478,7 +482,7 @@ function AnalyticsTab() {
         </div>
       )}
 
-      <h3>Resolution speed (Median &amp; p95 time from close to resolve)</h3>
+      <h3>Resolution speed — All-time last 500 (Median &amp; p95 close → resolve)</h3>
       {resMetrics && (resMetrics.byFormat.length > 0 || resMetrics.byCategory.length > 0) ? (
         <div className="card" style={{ marginBottom: 14 }}>
           <table className="leaderboard-table" style={{ fontSize: 13 }}>

@@ -13,6 +13,12 @@ function fmtPctWithN(pct: number | null, num: number, den: number): string {
   return `${pct}% (${num}/${den})`;
 }
 
+function fmtResolveMedian(mins: number | null, resolvedCount: number): string {
+  if (mins === null || resolvedCount === 0) return `— (n=0)`;
+  if (mins < 60) return `${mins}m (n=${resolvedCount})`;
+  return `${(mins / 60).toFixed(1)}h (n=${resolvedCount})`;
+}
+
 export function FounderDashboard() {
   const [window, setWindow] = useState<FounderWindow>("7d");
   const [data, setData] = useState<FounderDashboardDTO | null>(null);
@@ -123,7 +129,7 @@ export function FounderDashboard() {
               <div className="stat-tile__value" style={{ fontSize: 18 }}>
                 {fmtPctWithN(data.kpis.activationRatePct, data.kpis.activatedEver, data.kpis.signups)}
               </div>
-              <div className="stat-tile__label">Activated (ever)</div>
+              <div className="stat-tile__label">Activated (any first call · {data.kpis.starterCallsMade} starter)</div>
             </div>
             <div className="stat-tile">
               <div className="stat-tile__value" style={{ fontSize: 18 }}>
@@ -150,16 +156,24 @@ export function FounderDashboard() {
               <div className="stat-tile__label">Created / Resolved</div>
             </div>
             <div className="stat-tile">
-              <div className="stat-tile__value">
-                {data.kpis.medianHoursToResolve !== null ? `${data.kpis.medianHoursToResolve}h` : "—"}
+              <div className="stat-tile__value" style={{ fontSize: 18 }}>
+                {fmtResolveMedian(data.kpis.medianMinutesToResolve, data.kpis.questionsResolved)}
               </div>
-              <div className="stat-tile__label">Median resolve ({data.kpis.overdueBacklog} overdue)</div>
+              <div className="stat-tile__label">Window resolve median ({data.kpis.overdueBacklog} overdue)</div>
             </div>
             <div className="stat-tile">
               <div className="stat-tile__value" style={{ fontSize: 18 }}>
-                {fmtPctWithN(data.kpis.flashSharePct, data.kpis.flashCalls, data.kpis.callsMade)}
+                {fmtPctWithN(data.kpis.flashViewToCallPct, data.kpis.flashCalls, data.kpis.flashViews)}
               </div>
-              <div className="stat-tile__label">Flash participation</div>
+              <div className="stat-tile__label">
+                Flash view → call ({fmtPctWithN(data.kpis.flashSharePct, data.kpis.flashCalls, data.kpis.callsMade)} of calls)
+              </div>
+            </div>
+            <div className="stat-tile">
+              <div className="stat-tile__value" style={{ fontSize: 18 }}>
+                {data.kpis.avgQuestionQuality !== null ? `${data.kpis.avgQuestionQuality}/5 (n=${data.kpis.ratedQuestionCount})` : `— (n=0)`}
+              </div>
+              <div className="stat-tile__label">Question quality score</div>
             </div>
           </div>
 
@@ -178,7 +192,10 @@ export function FounderDashboard() {
                 <tbody>
                   {data.funnel.map((row) => (
                     <tr key={row.step}>
-                      <td>{row.step}</td>
+                      <td>
+                        <div>{row.step}</div>
+                        {row.note && <div className="muted-text" style={{ fontSize: 11 }}>{row.note}</div>}
+                      </td>
                       <td className="num">{row.count}</td>
                       <td className="num">{row.pctOfTop !== null ? `${row.pctOfTop}%` : "—"}</td>
                       <td className="num">{row.pctOfPrev !== null ? `${row.pctOfPrev}%` : "—"}</td>
@@ -201,9 +218,19 @@ export function FounderDashboard() {
 
               <div>
                 <h4 style={{ margin: "0 0 8px" }}>Retention Cohorts</h4>
-                <div style={{ fontSize: 13, display: "grid", gap: 4 }}>
-                  <div>D1 return: <strong className="num">{fmtPctWithN(data.retention.d1Pct, data.retention.d1Returned, data.retention.d1Eligible)}</strong></div>
-                  <div>D7 return: <strong className="num">{fmtPctWithN(data.retention.d7Pct, data.retention.d7Returned, data.retention.d7Eligible)}</strong></div>
+                <div style={{ fontSize: 13, display: "grid", gap: 6 }}>
+                  <div>
+                    D1 return: <strong className="num">{fmtPctWithN(data.retention.d1Pct, data.retention.d1Returned, data.retention.d1Eligible)}</strong>
+                    <div className="muted-text" style={{ fontSize: 11.5 }}>
+                      {data.retention.d1CohortLabel} · {data.retention.d1ImmatureCount} too recent
+                    </div>
+                  </div>
+                  <div>
+                    D7 return: <strong className="num">{fmtPctWithN(data.retention.d7Pct, data.retention.d7Returned, data.retention.d7Eligible)}</strong>
+                    <div className="muted-text" style={{ fontSize: 11.5 }}>
+                      {data.retention.d7CohortLabel} · {data.retention.d7ImmatureCount} too recent
+                    </div>
+                  </div>
                 </div>
               </div>
 

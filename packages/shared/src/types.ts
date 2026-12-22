@@ -271,6 +271,7 @@ export interface FounderFunnelStepDTO {
   count: number;
   pctOfTop: number | null;
   pctOfPrev: number | null;
+  note?: string;
 }
 
 export interface FounderDashboardDTO {
@@ -282,16 +283,22 @@ export interface FounderDashboardDTO {
     activatedUnder60s: number;
     activationRatePct: number | null;
     activationUnder60sPct: number | null;
+    starterCallsMade: number;
     dau: number;
     wau: number;
     callsMade: number;
     callsPerActiveUser: number | null;
     questionsCreated: number;
     questionsResolved: number;
+    medianMinutesToResolve: number | null;
     medianHoursToResolve: number | null;
     overdueBacklog: number;
+    flashViews: number;
     flashCalls: number;
+    flashViewToCallPct: number | null;
     flashSharePct: number | null;
+    avgQuestionQuality: number | null;
+    ratedQuestionCount: number;
   };
   viral: {
     shareClicks: number;
@@ -306,9 +313,13 @@ export interface FounderDashboardDTO {
     d1Eligible: number;
     d1Returned: number;
     d1Pct: number | null;
+    d1CohortLabel: string;
+    d1ImmatureCount: number;
     d7Eligible: number;
     d7Returned: number;
     d7Pct: number | null;
+    d7CohortLabel: string;
+    d7ImmatureCount: number;
   };
   topCategories: { category: string; calls: number }[];
   trustOps: {
