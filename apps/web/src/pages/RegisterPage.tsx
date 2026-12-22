@@ -1,17 +1,34 @@
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { api, ApiError } from "../lib/api.js";
 import { consumeStoredReferralCode } from "../lib/apiBase.js";
 import { useAuthConfig } from "../lib/useAuthConfig.js";
 import { useFinishSignIn, useReturnTo } from "../lib/useFinishSignIn.js";
+import {
+  inviteCodeFromReturnTo,
+  peekPendingCircleInvite,
+  savePendingCircleInvite,
+  type PendingCircleInvite,
+} from "../lib/pendingCircleInvite.js";
 import { GoogleSignInButton } from "../components/OAuthButtons.js";
 import { Turnstile } from "../components/Turnstile.js";
 import { VerifyEmailStep } from "../components/VerifyEmailStep.js";
+
+function splitReturnTo(returnTo: string): { pathname: string; search: string } {
+  const idx = returnTo.indexOf("?");
+  return idx === -1 ? { pathname: returnTo, search: "" } : { pathname: returnTo.slice(0, idx), search: returnTo.slice(idx) };
+}
 
 export function RegisterPage() {
   const config = useAuthConfig();
   const finishSignIn = useFinishSignIn();
   const returnTo = useReturnTo();
+  const location = useLocation();
+  const stateInvite = (location.state as { circleInvite?: PendingCircleInvite } | null)?.circleInvite ?? null;
+  const inviteCode = inviteCodeFromReturnTo(returnTo);
+  const [circleInvite, setCircleInvite] = useState<PendingCircleInvite | null>(
+    () => stateInvite ?? (inviteCode ? peekPendingCircleInvite(inviteCode) : null),
+  );
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,6 +38,23 @@ export function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [verifying, setVerifying] = useState<{ email: string; wait: number } | null>(null);
+
+  useEffect(() => {
+    if (!inviteCode || circleInvite) return;
+    api
+      .previewInvite(inviteCode)
+      .then((p) => {
+        const info: PendingCircleInvite = {
+          code: inviteCode,
+          name: p.name,
+          inviterName: p.inviterName,
+          memberCount: p.memberCount,
+        };
+        savePendingCircleInvite(info);
+        setCircleInvite(info);
+      })
+      .catch(() => {});
+  }, [inviteCode, circleInvite]);
 
   const needsBotCheck = Boolean(config?.turnstileSiteKey);
 
@@ -64,10 +98,16 @@ export function RegisterPage() {
     );
   }
 
+  const title = circleInvite ? `Join ${circleInvite.name} on Mitro` : "Join Mitro";
+  const sub = circleInvite
+    ? `${circleInvite.inviterName ? `${circleInvite.inviterName} invited you` : "You're invited"} (${circleInvite.memberCount} member${circleInvite.memberCount === 1 ? "" : "s"}). Create an account and you'll land straight in the circle.`
+    : "Make your calls, see how the country thinks, and climb the leaderboard.";
+
   return (
     <div className="card auth-card">
-      <h2 className="auth-card__title">Join Mitro</h2>
-      <p className="muted-text auth-card__sub">Make your calls, see how the country thinks, and climb the leaderboard.</p>
+      {circleInvite && <div className="cjoin__badge">🔒 Private circle invite</div>}
+      <h2 className="auth-card__title">{title}</h2>
+      <p className="muted-text auth-card__sub">{sub}</p>
       {config?.google && (
         <>
           <GoogleSignInButton returnTo={returnTo} label="Sign up with Google" />
@@ -118,7 +158,7 @@ export function RegisterPage() {
         )}
         {error && <div className="error-text">{error}</div>}
         <button className="btn" type="submit" disabled={submitting || (needsBotCheck && !turnstileToken)}>
-          {submitting ? "Creating account…" : "Create account"}
+          {submitting ? "Creating account…" : circleInvite ? `Create account & join` : "Create account"}
         </button>
         <p className="muted-text" style={{ margin: 0, fontSize: 13 }}>
           We'll email you a code to confirm the address. By signing up you agree to our{" "}
@@ -127,7 +167,7 @@ export function RegisterPage() {
       </form>
       <p className="auth-card__switch">
         Already have an account?{" "}
-        <Link to="/login" state={{ from: { pathname: returnTo } }}>
+        <Link to="/login" state={{ from: splitReturnTo(returnTo), circleInvite: circleInvite ?? undefined }}>
           Log in
         </Link>
       </p>

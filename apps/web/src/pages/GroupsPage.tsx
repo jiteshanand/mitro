@@ -10,15 +10,42 @@ interface CircleTemplate {
   name: string;
   tagline: string;
   starterIndex: number;
+  defaultClose: ClosePreset;
 }
 
+type ClosePreset = "24h" | "3d" | "sunday" | "custom";
+
 const TEMPLATES: CircleTemplate[] = [
-  { name: "Cricket buddies", tagline: "Match calls & weekend banter", starterIndex: 5 },
-  { name: "Office crew", tagline: "Releases, launches & team bets", starterIndex: 0 },
-  { name: "College gang", tagline: "Weekend plans & hot takes", starterIndex: 2 },
-  { name: "Family", tagline: "Weddings, trips & daily calls", starterIndex: 3 },
-  { name: "Flatmates", tagline: "Who's actually showing up", starterIndex: 2 },
+  { name: "Cricket buddies", tagline: "Match calls & weekend banter", starterIndex: 5, defaultClose: "24h" },
+  { name: "Office crew", tagline: "Releases, launches & team bets", starterIndex: 0, defaultClose: "3d" },
+  { name: "College gang", tagline: "Weekend plans & hot takes", starterIndex: 2, defaultClose: "sunday" },
+  { name: "Family", tagline: "Weddings, trips & daily calls", starterIndex: 3, defaultClose: "3d" },
+  { name: "Flatmates", tagline: "Who's actually showing up", starterIndex: 2, defaultClose: "24h" },
 ];
+
+function computeCloseIso(preset: ClosePreset, customLocal: string): string {
+  const now = Date.now();
+  if (preset === "24h") return new Date(now + 24 * 3600_000).toISOString();
+  if (preset === "3d") return new Date(now + 3 * 24 * 3600_000).toISOString();
+  if (preset === "sunday") {
+    // Next Sunday 22:00 IST (16:30 UTC).
+    const d = new Date();
+    const daysUntilSun = (7 - d.getUTCDay()) % 7 || 7;
+    const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + daysUntilSun, 16, 30, 0));
+    return target.toISOString();
+  }
+  const parsed = customLocal ? new Date(customLocal) : null;
+  if (parsed && !Number.isNaN(parsed.getTime()) && parsed.getTime() > now + 5 * 60_000) {
+    return parsed.toISOString();
+  }
+  return new Date(now + 3 * 24 * 3600_000).toISOString();
+}
+
+function defaultCustomLocal(): string {
+  const d = new Date(Date.now() + 2 * 24 * 3600_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 export function GroupsPage() {
   const navigate = useNavigate();
@@ -28,8 +55,11 @@ export function GroupsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [newName, setNewName] = useState("");
-  const [selectedStarter, setSelectedStarter] = useState<CircleStarter | null>(CIRCLE_STARTERS[5]);
-  const [customFirstQ, setCustomFirstQ] = useState("");
+  const [activeTemplate, setActiveTemplate] = useState<string | null>(null);
+  const [selectedStarter, setSelectedStarter] = useState<CircleStarter | null>(null);
+  const [firstQuestion, setFirstQuestion] = useState("");
+  const [closePreset, setClosePreset] = useState<ClosePreset>("3d");
+  const [customClose, setCustomClose] = useState(defaultCustomLocal);
   const [weeklyReveal, setWeeklyReveal] = useState(true);
   const [creating, setCreating] = useState(false);
   const [joinCode, setJoinCode] = useState("");
@@ -52,9 +82,18 @@ export function GroupsPage() {
   }, [hash]);
 
   const pickTemplate = (tpl: CircleTemplate) => {
+    const starter = CIRCLE_STARTERS[tpl.starterIndex] ?? CIRCLE_STARTERS[0];
+    setActiveTemplate(tpl.name);
     setNewName(tpl.name);
-    setSelectedStarter(CIRCLE_STARTERS[tpl.starterIndex] ?? CIRCLE_STARTERS[0]);
-    setCustomFirstQ("");
+    setSelectedStarter(starter);
+    // Prefill the real editable value (not just placeholder text) so the user can tweak or clear it.
+    setFirstQuestion(starter.title);
+    setClosePreset(tpl.defaultClose);
+  };
+
+  const clearFirstQuestion = () => {
+    setFirstQuestion("");
+    setSelectedStarter(null);
   };
 
   const handleCreate = async () => {
@@ -70,10 +109,9 @@ export function GroupsPage() {
           // Ignore storage errors.
         }
       }
-      const firstTitle = customFirstQ.trim() || selectedStarter?.title || "";
+      const firstTitle = firstQuestion.trim();
       if (firstTitle.length >= 10) {
-        // Default close: 3 days from now so it lands inside this week's challenge.
-        const closesAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+        const closesAt = computeCloseIso(closePreset, customClose);
         await api
           .createQuestion({
             title: firstTitle,
@@ -127,13 +165,13 @@ export function GroupsPage() {
           }}
         >
           <h2>Start a circle in 30 seconds</h2>
-          <p>Pick a template, name your crew, and launch with a live first question ready for WhatsApp.</p>
+          <p>Pick a template to prefill your circle name and an editable first question — tweak or clear it anytime.</p>
           <div className="circles__names" aria-label="Circle templates">
             {TEMPLATES.map((tpl) => (
               <button
                 key={tpl.name}
                 type="button"
-                className={newName === tpl.name ? "is-on" : ""}
+                className={activeTemplate === tpl.name ? "is-on" : ""}
                 onClick={() => pickTemplate(tpl)}
               >
                 {tpl.name}
@@ -154,24 +192,59 @@ export function GroupsPage() {
             </button>
           </div>
           <div className="circles__firstq">
-            <label htmlFor="circle-first-q">First question (optional — goes live straight away)</label>
+            <div className="circles__firstq-head">
+              <label htmlFor="circle-first-q">First question (optional — goes live straight away)</label>
+              {firstQuestion && (
+                <button type="button" className="circles__skip-q" onClick={clearFirstQuestion}>
+                  Clear
+                </button>
+              )}
+            </div>
             <input
               id="circle-first-q"
-              placeholder={selectedStarter ? selectedStarter.title : "Or write your own first question…"}
-              value={customFirstQ}
-              onChange={(e) => setCustomFirstQ(e.target.value)}
+              placeholder="Pick a template above or write your own Yes/No question…"
+              value={firstQuestion}
+              onChange={(e) => setFirstQuestion(e.target.value)}
               maxLength={200}
             />
+            {firstQuestion.trim().length > 0 && (
+              <div className="circles__firstq-meta">
+                <span className="circles__opts-pill">Options: Yes / No</span>
+                <div className="circles__close-presets" role="group" aria-label="First question close time">
+                  {(
+                    [
+                      ["24h", "Closes in 24h"],
+                      ["3d", "3 days"],
+                      ["sunday", "Sunday IST"],
+                      ["custom", "Custom"],
+                    ] as [ClosePreset, string][]
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={closePreset === key ? "is-on" : ""}
+                      onClick={() => setClosePreset(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {closePreset === "custom" && (
+                  <input
+                    type="datetime-local"
+                    className="circles__custom-close"
+                    value={customClose}
+                    onChange={(e) => setCustomClose(e.target.value)}
+                    aria-label="Custom close date and time"
+                  />
+                )}
+              </div>
+            )}
             <div className="circles__firstq-row">
               <label className="circles__reveal-toggle">
                 <input type="checkbox" checked={weeklyReveal} onChange={(e) => setWeeklyReveal(e.target.checked)} />
                 <span>Hide votes until close (weekly Sunday reveal)</span>
               </label>
-              {selectedStarter && !customFirstQ && (
-                <button type="button" className="circles__skip-q" onClick={() => setSelectedStarter(null)}>
-                  Skip starter
-                </button>
-              )}
             </div>
           </div>
         </form>

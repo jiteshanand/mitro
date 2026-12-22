@@ -1,17 +1,34 @@
-import { useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../lib/api.js";
 import { useAuthConfig } from "../lib/useAuthConfig.js";
 import { useFinishSignIn, useReturnTo } from "../lib/useFinishSignIn.js";
 import { clearPendingCall, peekPendingCall } from "../lib/pendingCall.js";
+import {
+  inviteCodeFromReturnTo,
+  peekPendingCircleInvite,
+  savePendingCircleInvite,
+  type PendingCircleInvite,
+} from "../lib/pendingCircleInvite.js";
 import { GoogleSignInButton } from "../components/OAuthButtons.js";
 import { VerifyEmailStep } from "../components/VerifyEmailStep.js";
+
+function splitReturnTo(returnTo: string): { pathname: string; search: string } {
+  const idx = returnTo.indexOf("?");
+  return idx === -1 ? { pathname: returnTo, search: "" } : { pathname: returnTo.slice(0, idx), search: returnTo.slice(idx) };
+}
 
 export function LoginPage() {
   const config = useAuthConfig();
   const finishSignIn = useFinishSignIn();
   const returnTo = useReturnTo();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
+  const stateInvite = (location.state as { circleInvite?: PendingCircleInvite } | null)?.circleInvite ?? null;
+  const inviteCode = inviteCodeFromReturnTo(returnTo);
+  const [circleInvite, setCircleInvite] = useState<PendingCircleInvite | null>(
+    () => stateInvite ?? (inviteCode ? peekPendingCircleInvite(inviteCode) : null),
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(
@@ -19,6 +36,23 @@ export function LoginPage() {
   );
   const [submitting, setSubmitting] = useState(false);
   const [verifying, setVerifying] = useState<{ email: string; wait: number } | null>(null);
+
+  useEffect(() => {
+    if (!inviteCode || circleInvite) return;
+    api
+      .previewInvite(inviteCode)
+      .then((p) => {
+        const info: PendingCircleInvite = {
+          code: inviteCode,
+          name: p.name,
+          inviterName: p.inviterName,
+          memberCount: p.memberCount,
+        };
+        savePendingCircleInvite(info);
+        setCircleInvite(info);
+      })
+      .catch(() => {});
+  }, [inviteCode, circleInvite]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -58,26 +92,31 @@ export function LoginPage() {
 
   const heading = pendingCall
     ? `Log in to lock in “${pendingCall.label}”`
-    : returnTo === "/new"
-      ? "Log in to ask a question"
-      : returnTo.startsWith("/groups")
-        ? "Log in to open your circle"
-        : returnTo.includes("#discussion")
-          ? "Log in to join the debate"
-          : "Log in to Mitro";
+    : circleInvite
+      ? `Log in to join ${circleInvite.name}`
+      : returnTo === "/new"
+        ? "Log in to ask a question"
+        : returnTo.startsWith("/groups")
+          ? "Log in to open your circle"
+          : returnTo.includes("#discussion")
+            ? "Log in to join the debate"
+            : "Log in to Mitro";
 
   const sub = pendingCall
     ? `You'll return to the question with “${pendingCall.label}” pre-selected so you can set your confidence and confirm.`
-    : returnTo === "/new"
-      ? "You'll go straight to the question form once you're in."
-      : returnTo.startsWith("/groups")
-        ? "You'll return right to your circle once you're in."
-        : returnTo.includes("#discussion")
-          ? "You'll return straight to the debate section once you're in."
-          : null;
+    : circleInvite
+      ? `${circleInvite.inviterName ? `${circleInvite.inviterName} invited you` : "You're invited"} (${circleInvite.memberCount} member${circleInvite.memberCount === 1 ? "" : "s"}). You'll join right after logging in.`
+      : returnTo === "/new"
+        ? "You'll go straight to the question form once you're in."
+        : returnTo.startsWith("/groups")
+          ? "You'll return right to your circle once you're in."
+          : returnTo.includes("#discussion")
+            ? "You'll return straight to the debate section once you're in."
+            : null;
 
   return (
     <div className="card auth-card">
+      {circleInvite && <div className="cjoin__badge">🔒 Private circle invite</div>}
       <h2 className="auth-card__title">{heading}</h2>
       {sub && <p className="muted-text auth-card__sub">{sub}</p>}
       {config?.google && (
@@ -115,7 +154,7 @@ export function LoginPage() {
       </form>
       <p className="auth-card__switch">
         New to Mitro?{" "}
-        <Link to="/register" state={{ from: { pathname: returnTo } }}>
+        <Link to="/register" state={{ from: splitReturnTo(returnTo), circleInvite: circleInvite ?? undefined }}>
           Create an account
         </Link>
       </p>

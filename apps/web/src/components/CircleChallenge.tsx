@@ -1,5 +1,6 @@
 import { initialsOf, type CircleChallengeDTO } from "@mitro/shared";
 import { ShareMenu } from "./ShareMenu.js";
+import { WhatsAppIcon } from "./ShareIcons.js";
 
 const pts = (n: number) => `${n > 0 ? "+" : ""}${n} pts`;
 
@@ -12,6 +13,10 @@ function endsIn(iso: string): string {
   return `${mins}m left`;
 }
 
+function waHref(text: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
 const MEDALS = ["🥇", "🥈", "🥉"];
 
 /** "Best predictor this week": points from circle questions resolved Monday–Sunday IST. */
@@ -20,12 +25,14 @@ export function CircleChallenge({
   groupId,
   meId,
   closingSoonCount = 0,
+  recentlyResolvedCount = 0,
   onSeeAll,
 }: {
   challenge: CircleChallengeDTO;
   groupId?: string;
   meId?: string;
   closingSoonCount?: number;
+  recentlyResolvedCount?: number;
   onSeeAll: () => void;
 }) {
   const top = challenge.standings.slice(0, 3);
@@ -35,13 +42,46 @@ export function CircleChallenge({
   const callsBehind = gapToAbove !== null ? Math.max(1, Math.ceil(gapToAbove / 15)) : null;
   const champ = challenge.lastWeek.champion;
 
-  // Aggregates-only share copy: never leaks member names or personal scores outside the circle.
+  // Public aggregates-only standings link (separate from the circle join invite —
+  // forwarding it NEVER lets recipients join the private circle).
   const leadMargin = top.length >= 2 ? top[0].points - top[1].points : null;
-  const tableShareUrl = groupId ? `${window.location.origin}/groups/${groupId}` : window.location.href;
+  const tableShareUrl =
+    groupId && challenge.shareToken
+      ? `${window.location.origin}/standings/${groupId}?sig=${encodeURIComponent(challenge.shareToken)}`
+      : `${window.location.origin}/`;
   const tableShareSummary =
     top.length > 0
-      ? `Weekly circle standings on Mitro: ${challenge.standings.length} players on the board${leadMargin !== null && leadMargin > 0 ? `, #1 leads by ${leadMargin} pts` : ""}${challenge.closingThisWeek > 0 ? `, ${challenge.closingThisWeek} calls left before Sunday IST` : ""}. Open the circle to see the full table.`
-      : `Weekly circle race is live on Mitro (${challenge.closingThisWeek} calls closing before Sunday IST). Open the circle to get on the board.`;
+      ? `Weekly circle standings on Mitro: ${challenge.standings.length} players on the board${leadMargin !== null && leadMargin > 0 ? `, #1 leads by ${leadMargin} pts` : ""}${challenge.closingThisWeek > 0 ? `, ${challenge.closingThisWeek} calls left before Sunday IST` : ""}. Member names stay private inside the circle.`
+      : `Weekly circle race is live on Mitro (${challenge.closingThisWeek} calls closing before Sunday IST). Member names stay private inside the circle.`;
+
+  // Build real, actionable WhatsApp nudges (zero voter identity or individual vote leakage,
+  // and never carrying the join invite link).
+  const nudges: { id: string; kind: "rank" | "soon" | "result"; label: string; waText: string }[] = [];
+  if (me && callsBehind !== null) {
+    const behindText = callsBehind === 1 ? "one call" : `${callsBehind} calls`;
+    nudges.push({
+      id: "rank",
+      kind: "rank",
+      label: `🔥 You're #${me.rank} — ${behindText} behind #${me.rank - 1} (${gapToAbove} pts)`,
+      waText: `🔥 Tight race on our Mitro circle table this week — #${me.rank} is just ${behindText} behind #${me.rank - 1}! Open Mitro to lock in your calls before Sunday IST:\n${tableShareUrl}`,
+    });
+  }
+  if (closingSoonCount > 0) {
+    nudges.push({
+      id: "soon",
+      kind: "soon",
+      label: `⏰ ${closingSoonCount} ${closingSoonCount === 1 ? "call" : "calls"} closing within 6h`,
+      waText: `⏰ Heads up! ${closingSoonCount} ${closingSoonCount === 1 ? "call" : "calls"} in our Mitro circle ${closingSoonCount === 1 ? "closes" : "close"} within 6 hours — lock yours in before votes reveal!\n${tableShareUrl}`,
+    });
+  }
+  if (recentlyResolvedCount > 0) {
+    nudges.push({
+      id: "result",
+      kind: "result",
+      label: `✓ ${recentlyResolvedCount} ${recentlyResolvedCount === 1 ? "result" : "results"} revealed in the last 24h`,
+      waText: `✅ ${recentlyResolvedCount === 1 ? "A call just settled" : `${recentlyResolvedCount} calls just settled`} in our Mitro circle! Open Mitro to see the result and updated weekly table:\n${tableShareUrl}`,
+    });
+  }
 
   return (
     <section className="card cweek" aria-labelledby="cweek-title">
@@ -58,24 +98,27 @@ export function CircleChallenge({
             summary={tableShareSummary}
             whatsappText={`🏆 ${tableShareSummary} 👇`}
             label="Share table"
-            note="Shares aggregate race stats only — member names and scores stay inside the circle."
+            note="Shares an aggregates-only link — never reveals names or lets strangers join your circle."
             pill
           />
         </div>
       </div>
 
-      {(callsBehind !== null || closingSoonCount > 0) && (
-        <div className="cweek__nudges">
-          {me && callsBehind !== null && (
-            <span className="cweek__nudge cweek__nudge--rank">
-              🔥 You're #{me.rank} — {callsBehind === 1 ? "one call" : `${callsBehind} calls`} behind #{me.rank - 1} ({gapToAbove} pts)
-            </span>
-          )}
-          {closingSoonCount > 0 && (
-            <span className="cweek__nudge cweek__nudge--soon">
-              ⏰ {closingSoonCount} {closingSoonCount === 1 ? "call" : "calls"} closing within 6h
-            </span>
-          )}
+      {nudges.length > 0 && (
+        <div className="cweek__nudges" aria-label="Circle nudges">
+          {nudges.map((n) => (
+            <div key={n.id} className={`cweek__nudge cweek__nudge--${n.kind}`}>
+              <span>{n.label}</span>
+              <a
+                className="cweek__nudge-send"
+                href={waHref(n.waText)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <WhatsAppIcon size={13} /> Send nudge
+              </a>
+            </div>
+          ))}
         </div>
       )}
 

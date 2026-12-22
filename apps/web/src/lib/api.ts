@@ -28,6 +28,7 @@ import type {
   PublicProfileDTO,
   GroupSummaryDTO,
   GroupDetailDTO,
+  PublicCircleStandingsDTO,
   GroupPreviewDTO,
   CreateGroupInput,
   QuestionEventDTO,
@@ -360,4 +361,6 @@ export const api = {
   getCircleStandings: (id: string, slice: "all" | "flash" = "all") =>
     request<StandingDTO[]>(`/groups/${id}/leaderboard?type=points${slice === "flash" ? "&flash=1" : ""}`),
   getCircleChallenge: (id: string) => request<CircleChallengeDTO>(`/groups/${id}/challenge`),
+  getPublicCircleStandings: (groupId: string, sig: string) =>
+    request<PublicCircleStandingsDTO>(`/public/standings/${encodeURIComponent(groupId)}?sig=${encodeURIComponent(sig)}`),
 };

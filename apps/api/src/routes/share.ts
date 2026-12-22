@@ -3,8 +3,8 @@ import { prisma } from "../lib/prisma.js";
 import { publicUrls } from "../lib/publicUrls.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
 import { renderShareCard, renderPredictionCard, renderGroupInviteCard, type CardFormat } from "../lib/shareCard.js";
-import { getGroupInvitePreview } from "./groups.js";
-import { isValidPredictionShareSignature, predictionShareSignature } from "../lib/shareSignature.js";
+import { getGroupInvitePreview, getPublicCircleStandings } from "./groups.js";
+import { isValidPredictionShareSignature, isValidStandingsShareSignature, predictionShareSignature } from "../lib/shareSignature.js";
 import { isScoredStatus } from "../lib/forecastStats.js";
 import { consensusSummary, outcomeLabel } from "@mitro/shared";
 
@@ -180,6 +180,55 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
   };
   app.get("/share/groups/:code", groupInvitePage);
   app.get("/share/groups/:code/questions/:id", groupInvitePage);
+
+  // Public aggregates-only weekly standings share page — never contains an invite
+  // code or grants join access to the private circle.
+  app.get("/share/standings/:groupId", async (request, reply) => {
+    const { groupId } = request.params as { groupId: string };
+    const { sig } = request.query as { sig?: string };
+    if (!isValidStandingsShareSignature(groupId, sig)) {
+      return reply.code(404).type("text/plain").send("Standings link is invalid or has expired");
+    }
+    const summary = await getPublicCircleStandings(groupId);
+    if (!summary) return reply.code(404).type("text/plain").send("Standings link is invalid or has expired");
+
+    const title = escapeHtml("Weekly circle standings on Mitro");
+    const descParts = [
+      summary.activePlayers > 0
+        ? `${summary.activePlayers} players on the board`
+        : `${summary.totalMembers} members in the race`,
+    ];
+    if (summary.leadMargin !== null && summary.leadMargin > 0) {
+      descParts.push(`#1 leads by ${summary.leadMargin} pts`);
+    }
+    if (summary.closingThisWeek > 0) {
+      descParts.push(`${summary.closingThisWeek} call${summary.closingThisWeek === 1 ? "" : "s"} closing before Sunday IST`);
+    }
+    const description = escapeHtml(`${descParts.join(" · ")} · Member names stay private inside the circle.`);
+    const shareUrl = escapeHtml(`${publicUrls(request).api}/share/standings/${groupId}?sig=${encodeURIComponent(sig!)}`);
+    const targetUrl = `${publicUrls(request).web}/standings/${groupId}?sig=${encodeURIComponent(sig!)}`;
+
+    const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>${title}</title>
+    <meta property="og:title" content="${title}" />
+    <meta property="og:description" content="${description}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="${shareUrl}" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="${title}" />
+    <meta name="twitter:description" content="${description}" />
+    <script>location.replace(${JSON.stringify(targetUrl)});</script>
+  </head>
+  <body>
+    <p>Redirecting to <a href="${escapeHtml(targetUrl)}">${title}</a>…</p>
+  </body>
+</html>`;
+
+    return reply.type("text/html").send(html);
+  });
 
   const groupInviteImage = async (request: FastifyRequest, reply: FastifyReply) => {
     const { code, id } = request.params as { code: string; id?: string };

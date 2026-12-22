@@ -1,18 +1,34 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import type { GroupDetailDTO, QuestionSummaryDTO } from "@mitro/shared";
+import type { CircleChallengeDTO, GroupDetailDTO, QuestionSummaryDTO } from "@mitro/shared";
 
 interface CircleChecklistProps {
   group: GroupDetailDTO;
   questions: QuestionSummaryDTO[];
+  challenge: CircleChallengeDTO | null;
+  standingsViewed: boolean;
   onInvite: () => void;
+  onViewStandings: () => void;
 }
 
 const DISMISS_KEY = (id: string) => `mitro.circleChecklistDismissed.${id}`;
 export const REVEAL_KEY = (id: string) => `mitro.circleReveal.${id}`;
+export const STANDINGS_VIEWED_KEY = (id: string) => `mitro.circleStandingsViewed.${id}`;
 
-/** First-run setup checklist for a new circle: invite 3 friends, add first question, set weekly reveal. */
-export function CircleChecklist({ group, questions, onInvite }: CircleChecklistProps) {
+/** First-run setup checklist derived strictly from real circle state:
+ * 1. Circle created
+ * 2. First question added
+ * 3. 3+ members joined
+ * 4. First result or weekly standings viewed
+ * Completed steps show ticked; the first incomplete step is highlighted as the primary CTA. */
+export function CircleChecklist({
+  group,
+  questions,
+  challenge,
+  standingsViewed,
+  onInvite,
+  onViewStandings,
+}: CircleChecklistProps) {
   const [dismissed, setDismissed] = useState(() => {
     try {
       return localStorage.getItem(DISMISS_KEY(group.id)) === "1";
@@ -20,33 +36,26 @@ export function CircleChecklist({ group, questions, onInvite }: CircleChecklistP
       return false;
     }
   });
-  const [revealSet, setRevealSet] = useState(() => {
-    try {
-      return (
-        localStorage.getItem(REVEAL_KEY(group.id)) === "1" ||
-        questions.some((q) => q.revealVotesAtClose || q.hiddenVotes)
-      );
-    } catch {
-      return questions.some((q) => q.revealVotesAtClose || q.hiddenVotes);
-    }
-  });
 
-  const invitedFriends = Math.max(0, group.memberCount - 1);
-  const stepInviteDone = invitedFriends >= 3;
+  const stepCreatedDone = true;
   const stepQuestionDone = questions.length >= 1;
-  const stepRevealDone = revealSet || questions.some((q) => q.revealVotesAtClose || q.hiddenVotes);
-  const doneCount = [stepInviteDone, stepQuestionDone, stepRevealDone].filter(Boolean).length;
+  const stepMembersDone = group.memberCount >= 3;
+  const stepResultOrStandingsDone =
+    standingsViewed ||
+    questions.some((q) => q.status === "RESOLVED") ||
+    (challenge?.standings.length ?? 0) > 0;
 
-  if (dismissed || doneCount === 3) return null;
+  const steps = [
+    { id: "created", done: stepCreatedDone },
+    { id: "question", done: stepQuestionDone },
+    { id: "members", done: stepMembersDone },
+    { id: "standings", done: stepResultOrStandingsDone },
+  ] as const;
 
-  const confirmWeeklyReveal = () => {
-    try {
-      localStorage.setItem(REVEAL_KEY(group.id), "1");
-    } catch {
-      // Ignore storage errors.
-    }
-    setRevealSet(true);
-  };
+  const doneCount = steps.filter((s) => s.done).length;
+  const nextStepId = steps.find((s) => !s.done)?.id ?? null;
+
+  if (dismissed || doneCount === steps.length) return null;
 
   const dismiss = () => {
     try {
@@ -61,7 +70,9 @@ export function CircleChecklist({ group, questions, onInvite }: CircleChecklistP
     <section className="card ccheck" aria-label="Circle setup checklist">
       <div className="ccheck__head">
         <div>
-          <span className="ccheck__kicker">First-run checklist · {doneCount}/3 done</span>
+          <span className="ccheck__kicker">
+            First-run checklist · {doneCount}/{steps.length} done
+          </span>
           <h2>Get {group.name} rolling in 2 minutes</h2>
         </div>
         <button type="button" className="ccheck__dismiss" onClick={dismiss} aria-label="Dismiss checklist">
@@ -70,47 +81,68 @@ export function CircleChecklist({ group, questions, onInvite }: CircleChecklistP
       </div>
 
       <ol className="ccheck__list">
-        <li className={stepInviteDone ? "is-done" : ""}>
+        <li className="is-done">
           <span className="ccheck__mark" aria-hidden="true">
-            {stepInviteDone ? "✓" : "1"}
+            ✓
           </span>
           <div className="ccheck__copy">
-            <strong>Invite 3 friends ({Math.min(invitedFriends, 3)}/3 joined)</strong>
-            <span>Drop your invite card in the WhatsApp group so everyone jumps in together.</span>
+            <strong>Circle created</strong>
+            <span>{group.name} is live and private to your crew.</span>
           </div>
-          {!stepInviteDone && (
-            <button type="button" className="btn btn--whatsapp ccheck__btn" onClick={onInvite}>
+        </li>
+
+        <li className={stepQuestionDone ? "is-done" : nextStepId === "question" ? "is-next" : ""}>
+          <span className="ccheck__mark" aria-hidden="true">
+            {stepQuestionDone ? "✓" : "2"}
+          </span>
+          <div className="ccheck__copy">
+            <strong>First question added {stepQuestionDone ? `(${questions.length} live)` : ""}</strong>
+            <span>Give friends a live call waiting the second they join.</span>
+          </div>
+          {!stepQuestionDone && (
+            <Link
+              to={`/new?groupId=${group.id}`}
+              className={`btn ${nextStepId === "question" ? "" : "btn--ghost"} ccheck__btn`}
+            >
+              + Add first question
+            </Link>
+          )}
+        </li>
+
+        <li className={stepMembersDone ? "is-done" : nextStepId === "members" ? "is-next" : ""}>
+          <span className="ccheck__mark" aria-hidden="true">
+            {stepMembersDone ? "✓" : "3"}
+          </span>
+          <div className="ccheck__copy">
+            <strong>3+ members joined ({Math.min(group.memberCount, 3)}/3 in)</strong>
+            <span>Drop your invite card in WhatsApp so everyone jumps in together.</span>
+          </div>
+          {!stepMembersDone && (
+            <button
+              type="button"
+              className={`btn ${nextStepId === "members" ? "btn--whatsapp" : "btn--ghost"} ccheck__btn`}
+              onClick={onInvite}
+            >
               Invite on WhatsApp
             </button>
           )}
         </li>
 
-        <li className={stepQuestionDone ? "is-done" : ""}>
+        <li className={stepResultOrStandingsDone ? "is-done" : nextStepId === "standings" ? "is-next" : ""}>
           <span className="ccheck__mark" aria-hidden="true">
-            {stepQuestionDone ? "✓" : "2"}
+            {stepResultOrStandingsDone ? "✓" : "4"}
           </span>
           <div className="ccheck__copy">
-            <strong>Add your first question</strong>
-            <span>Give friends a live call waiting the second they join.</span>
+            <strong>First result or weekly standings viewed</strong>
+            <span>Check the Sunday IST standings board once calls settle.</span>
           </div>
-          {!stepQuestionDone && (
-            <Link to={`/new?groupId=${group.id}`} className="btn btn--ghost ccheck__btn">
-              + Add question
-            </Link>
-          )}
-        </li>
-
-        <li className={stepRevealDone ? "is-done" : ""}>
-          <span className="ccheck__mark" aria-hidden="true">
-            {stepRevealDone ? "✓" : "3"}
-          </span>
-          <div className="ccheck__copy">
-            <strong>Set weekly reveal</strong>
-            <span>Keep votes hidden until close and crown a champion every Sunday night IST.</span>
-          </div>
-          {!stepRevealDone && (
-            <button type="button" className="btn btn--ghost ccheck__btn" onClick={confirmWeeklyReveal}>
-              Enable Sunday reveal
+          {!stepResultOrStandingsDone && (
+            <button
+              type="button"
+              className={`btn ${nextStepId === "standings" ? "" : "btn--ghost"} ccheck__btn`}
+              onClick={onViewStandings}
+            >
+              View standings
             </button>
           )}
         </li>

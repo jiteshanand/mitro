@@ -15,3 +15,17 @@ export function isValidPredictionShareSignature(questionId: string, userId: stri
   const actual = Buffer.from(sig);
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
+
+/** Deterministic HMAC for a circle's public aggregates-only weekly standings link.
+ * Completely separate from `inviteCode` so forwarding standings can never let a
+ * recipient join the private circle. */
+export function standingsShareSignature(groupId: string): string {
+  return crypto.createHmac("sha256", env.jwtSecret).update(`circle-standings-share:${groupId}`).digest("hex").slice(0, 32);
+}
+
+export function isValidStandingsShareSignature(groupId: string, sig: unknown): boolean {
+  if (typeof sig !== "string") return false;
+  const expected = Buffer.from(standingsShareSignature(groupId));
+  const actual = Buffer.from(sig);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}

@@ -18,7 +18,7 @@ import { AvatarStack } from "../components/feed/AvatarStack.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";
 import { CircleInvitePanel, CircleInviteSheet } from "../components/CircleInvite.js";
 import { CircleChallenge } from "../components/CircleChallenge.js";
-import { CircleChecklist } from "../components/CircleChecklist.js";
+import { CircleChecklist, STANDINGS_VIEWED_KEY } from "../components/CircleChecklist.js";
 import { FlashRooms, isLiveFlashRoom } from "../components/feed/FlashRooms.js";
 
 type Tab = "questions" | "standings" | "members" | "disputes";
@@ -47,6 +47,13 @@ export function GroupDetailPage() {
   const [challenge, setChallenge] = useState<CircleChallengeDTO | null>(null);
   const [board, setBoard] = useState<Board>("week");
   const [tab, setTab] = useState<Tab>("questions");
+  const [standingsViewed, setStandingsViewed] = useState(() => {
+    try {
+      return id ? localStorage.getItem(STANDINGS_VIEWED_KEY(id)) === "1" : false;
+    } catch {
+      return false;
+    }
+  });
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -114,9 +121,20 @@ export function GroupDetailPage() {
     setBoard(b);
     if (b === "flash" && flashStandings === null) api.getCircleStandings(group.id, "flash").then(setFlashStandings).catch(() => setFlashStandings([]));
   };
+  const openTab = (next: Tab) => {
+    setTab(next);
+    if (next === "standings" && id) {
+      setStandingsViewed(true);
+      try {
+        localStorage.setItem(STANDINGS_VIEWED_KEY(id), "1");
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+  };
   const seeWeekTable = () => {
     pickBoard("week");
-    setTab("standings");
+    openTab("standings");
   };
 
   return (
@@ -181,7 +199,7 @@ export function GroupDetailPage() {
               ...(group.isOwner ? [["disputes", "Disputes"]] : []),
             ] as [Tab, string][]
           ).map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} onClick={() => setTab(key)}>
+            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-active" : ""} onClick={() => openTab(key)}>
               {label}
             </button>
           ))}
@@ -193,7 +211,14 @@ export function GroupDetailPage() {
           <p className="muted-text">Loading…</p>
         ) : (
           <div className="circle__questions">
-            <CircleChecklist group={group} questions={questions} onInvite={() => setSearchParams({ invite: "1" })} />
+            <CircleChecklist
+              group={group}
+              questions={questions}
+              challenge={challenge}
+              standingsViewed={standingsViewed}
+              onInvite={() => setSearchParams({ invite: "1" })}
+              onViewStandings={seeWeekTable}
+            />
             {questions.length === 0 ? (
               <section className="card cstart">
                 <h2>Start the first prediction in {group.name}</h2>
@@ -219,6 +244,7 @@ export function GroupDetailPage() {
                     groupId={group.id}
                     meId={user?.id}
                     closingSoonCount={open.filter((q) => !q.myVote && new Date(q.closesAt).getTime() - Date.now() <= 6 * 3600_000).length}
+                    recentlyResolvedCount={past.filter((q) => q.status === "RESOLVED" && q.resolvedAt && Date.now() - new Date(q.resolvedAt).getTime() <= 24 * 3600_000).length}
                     onSeeAll={seeWeekTable}
                   />
                 )}

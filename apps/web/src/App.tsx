@@ -33,6 +33,7 @@ import { AboutPage } from "./pages/AboutPage.js";
 import { GroupsPage } from "./pages/GroupsPage.js";
 import { GroupDetailPage } from "./pages/GroupDetailPage.js";
 import { JoinGroupPage } from "./pages/JoinGroupPage.js";
+import { CircleStandingsSharePage } from "./pages/CircleStandingsSharePage.js";
 import { LeaguePage, LeaguesIndexPage } from "./pages/LeaguesPage.js";
 import { NotificationBell } from "./components/NotificationBell.js";
 import { ThemeToggle } from "./components/ThemeToggle.js";
@@ -325,6 +326,7 @@ function AppShell() {
               }
             />
             <Route path="/groups/join/:code" element={<JoinGroupPage />} />
+            <Route path="/standings/:groupId" element={<CircleStandingsSharePage />} />
             <Route
               path="/admin"
               element={

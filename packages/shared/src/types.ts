@@ -395,6 +395,10 @@ export interface GroupPreviewDTO {
   inviterName: string | null;
   /** Set when the invite was shared from one of the group's questions. */
   question: { id: string; title: string; totalVotes: number } | null;
+  /** True when the authenticated viewer is already a member (or owner) of this circle. */
+  alreadyMember?: boolean;
+  /** Set only when `alreadyMember` is true so the UI can link directly to `/groups/:id`. */
+  groupId?: string;
 }
 
 export interface CommentDTO {
@@ -635,4 +639,18 @@ export interface CircleChallengeDTO {
   /** Open circle questions closing before the week ends — what's still up for grabs. */
   closingThisWeek: number;
   lastWeek: { startsAt: string; champion: StandingDTO | null };
+  /** Signed token for the public aggregates-only weekly standings page (never grants join access). */
+  shareToken?: string;
+}
+
+/** Public aggregates-only weekly standings summary for a private circle. Zero member names, scores, or invite codes. */
+export interface PublicCircleStandingsDTO {
+  weekStartsAt: string;
+  weekEndsAt: string;
+  totalMembers: number;
+  activePlayers: number;
+  leadMargin: number | null;
+  closingThisWeek: number;
+  resolvedThisWeek: number;
+  hasLastWeekChampion: boolean;
 }
