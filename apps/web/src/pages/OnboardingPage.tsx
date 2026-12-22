@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   INTEREST_OPTIONS,
   LANGUAGE_OPTIONS,
@@ -107,15 +107,18 @@ function fmtCloseIst(iso: string): string {
 export function OnboardingPage() {
   const { user, updateUser } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const routeReturnTo = useReturnTo();
+  const queryReturnTo = new URLSearchParams(location.search).get("returnTo");
   const [effectiveReturnTo] = useState<string>(() => {
-    if (routeReturnTo && routeReturnTo !== "/") {
+    const candidate = queryReturnTo || routeReturnTo;
+    if (candidate && candidate !== "/") {
       try {
-        localStorage.setItem(RETURN_STORAGE_KEY, routeReturnTo);
+        localStorage.setItem(RETURN_STORAGE_KEY, candidate);
       } catch {
         // Ignore storage errors.
       }
-      return routeReturnTo;
+      return candidate;
     }
     try {
       return localStorage.getItem(RETURN_STORAGE_KEY) || "/";
@@ -141,6 +144,7 @@ export function OnboardingPage() {
     }
   });
   const [starters, setStarters] = useState<QuestionSummaryDTO[]>([]);
+  const [startersLoading, setStartersLoading] = useState(false);
   const [starterIdx, setStarterIdx] = useState(0);
   const [confidence, setConfidence] = useState(60);
   const [voting, setVoting] = useState(false);
@@ -194,18 +198,21 @@ export function OnboardingPage() {
     }));
 
   const loadStarters = async (interests: string[]) => {
+    setStartersLoading(true);
     try {
       const list = await api.listStarterQuestions(interests);
       setStarters(list);
       setStarterIdx(0);
     } catch {
       setStarters([]);
+    } finally {
+      setStartersLoading(false);
     }
   };
 
   useEffect(() => {
-    if (!editing && step === 2 && starters.length === 0 && account) {
-      void loadStarters(form.interests);
+    if (!editing && step === 2 && starters.length === 0 && !startersLoading && account) {
+      void loadStarters(account.interests);
     }
   }, [editing, step, account]);
 
@@ -302,7 +309,7 @@ export function OnboardingPage() {
     if (starterIdx + 1 < starters.length) {
       setStarterIdx(starterIdx + 1);
     } else {
-      persistStep(firstCall ? 3 : 4);
+      persistStep(3);
     }
   };
 
@@ -454,6 +461,28 @@ export function OnboardingPage() {
     );
   }
 
+  const returnContextBanner = (
+    <div
+      style={{
+        fontSize: 12.5,
+        padding: "7px 11px",
+        borderRadius: 8,
+        background: "var(--surface-2)",
+        color: "var(--text-secondary)",
+      }}
+    >
+      {effectiveReturnTo !== "/" ? (
+        <>
+          After setup: returning to <strong>{effectiveReturnTo}</strong>
+        </>
+      ) : (
+        <>
+          After setup: <strong>your personalised Home feed</strong>
+        </>
+      )}
+    </div>
+  );
+
   // Step 2: 3 Live Starter Calls
   if (step === 2) {
     const current = starters[starterIdx];
@@ -461,23 +490,21 @@ export function OnboardingPage() {
       <div className="card welcome" style={{ gap: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
           <span className="muted-text" style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-            Step 2 of 4 · Starter call {Math.min(starterIdx + 1, Math.max(starters.length, 1))} of {Math.max(starters.length, 1)}
+            Step 2 of 4 · Starter call {Math.min(starterIdx + 1, Math.max(starters.length, 1))} of {Math.max(starters.length, 3)}
           </span>
-          <button type="button" className="ask-link" onClick={() => persistStep(firstCall ? 3 : 4)}>
+          <button type="button" className="ask-link" onClick={() => persistStep(3)}>
             Skip starter calls
           </button>
         </div>
-        {effectiveReturnTo !== "/" && (
-          <div style={{ fontSize: 12, padding: "6px 10px", borderRadius: 8, background: "var(--surface-2)", color: "var(--text-secondary)" }}>
-            Return context preserved: <strong>{effectiveReturnTo}</strong>
-          </div>
-        )}
+        {returnContextBanner}
 
-        {!current ? (
+        {startersLoading ? (
+          <p className="muted-text">Loading your personalised starter calls…</p>
+        ) : !current ? (
           <div>
             <h2 className="welcome__title">No open starter calls right now</h2>
-            <p className="muted-text">You&apos;re all set to explore Mitro.</p>
-            <button type="button" className="btn" onClick={() => persistStep(4)}>
+            <p className="muted-text">You&apos;re all set to continue.</p>
+            <button type="button" className="btn" onClick={() => persistStep(3)}>
               Continue →
             </button>
           </div>
@@ -554,37 +581,54 @@ export function OnboardingPage() {
     );
   }
 
-  // Step 3: Result Expectation + Post-Value Notification Opt-in
-  if (step === 3 && firstCall) {
-    const potential = resolvedPoints({
-      direction: firstCall.direction,
-      confidence: firstCall.confidence,
-      resolution: firstCall.direction,
-      crowdPct: firstCall.question.aggregate.totalVotes > 0 ? firstCall.question.aggregate.yesWeightedPct : null,
-      isFlash: Boolean(firstCall.question.flashMinutes),
-    }).points;
+  // Step 3: Result Expectation + Notification Opt-in
+  if (step === 3) {
+    const potential = firstCall
+      ? resolvedPoints({
+          direction: firstCall.direction,
+          confidence: firstCall.confidence,
+          resolution: firstCall.direction,
+          crowdPct: firstCall.question.aggregate.totalVotes > 0 ? firstCall.question.aggregate.yesWeightedPct : null,
+          isFlash: Boolean(firstCall.question.flashMinutes),
+        }).points
+      : null;
 
     return (
       <div className="card welcome" style={{ gap: 16 }}>
         <div className="muted-text" style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-          Step 3 of 4 · First call locked in!
+          Step 3 of 4 · {firstCall ? "First call locked in!" : "How results & alerts work"}
         </div>
+        {returnContextBanner}
         <h2 className="welcome__title">Here&apos;s what happens next</h2>
-        <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 14, background: "var(--surface-2)", display: "grid", gap: 8 }}>
-          <strong>{firstCall.question.title}</strong>
-          <div style={{ fontSize: 13.5 }}>
-            Your call: <strong>{outcomeLabel(firstCall.question, firstCall.direction)}</strong> at <strong>{firstCall.confidence}%</strong>
+        {firstCall ? (
+          <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 14, background: "var(--surface-2)", display: "grid", gap: 8 }}>
+            <strong>{firstCall.question.title}</strong>
+            <div style={{ fontSize: 13.5 }}>
+              Your call: <strong>{outcomeLabel(firstCall.question, firstCall.direction)}</strong> at <strong>{firstCall.confidence}%</strong>
+            </div>
+            <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+              • <strong>Closes:</strong> {fmtCloseIst(firstCall.question.closesAt)}
+            </div>
+            <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+              • <strong>Resolution policy:</strong> Moderators resolve using an official public source URL and evidence sentence.
+            </div>
+            <div style={{ fontSize: 13, color: "#059669", fontWeight: 600 }}>
+              • <strong>If you&apos;re right:</strong> +{potential} points toward your public track record.
+            </div>
           </div>
-          <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-            • <strong>Closes:</strong> {fmtCloseIst(firstCall.question.closesAt)}
+        ) : (
+          <div style={{ border: "1px solid var(--border)", borderRadius: 12, padding: 14, background: "var(--surface-2)", display: "grid", gap: 8 }}>
+            <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+              • <strong>Clear close times:</strong> Every question locks at its stated IST close time.
+            </div>
+            <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+              • <strong>Resolution policy:</strong> Moderators resolve public calls with an official clickable source and evidence sentence.
+            </div>
+            <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+              • <strong>Points:</strong> Higher confidence earns more points when right (reputation-only, no cash or wagering).
+            </div>
           </div>
-          <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-            • <strong>Resolution policy:</strong> Moderators resolve using an official public source URL and evidence sentence.
-          </div>
-          <div style={{ fontSize: 13, color: "#059669", fontWeight: 600 }}>
-            • <strong>If you&apos;re right:</strong> +{potential} points toward your public track record.
-          </div>
-        </div>
+        )}
 
         <label style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: 12, borderRadius: 10, border: "1px solid var(--border)", fontSize: 13.5 }}>
           <input type="checkbox" checked={notifyOptIn} onChange={(e) => setNotifyOptIn(e.target.checked)} />
@@ -618,6 +662,7 @@ export function OnboardingPage() {
       <div className="muted-text" style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>
         Step 4 of 4 · Better with friends
       </div>
+      {returnContextBanner}
       <h2 className="welcome__title">Play in a private Circle</h2>
       <p className="muted-text welcome__sub">
         Create a private group for your cricket, office, or college gang — with your own weekly standings. Private circles never leak to public feeds.
