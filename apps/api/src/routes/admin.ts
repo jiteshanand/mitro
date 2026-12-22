@@ -929,7 +929,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
     const openSummaries = await Promise.all(openQuestions.map(toSummary));
     const mostContested = openSummaries
-      .filter((q) => q.aggregate.totalVotes >= 3 && q.aggregate.yesWeightedPct >= 25 && q.aggregate.yesWeightedPct <= 75)
+      .filter((q) => q.aggregate.totalVotes >= 3 && q.aggregate.yesWeightedPct >= 40 && q.aggregate.yesWeightedPct <= 60)
       .sort((a, b) => Math.abs(50 - a.aggregate.yesWeightedPct) - Math.abs(50 - b.aggregate.yesWeightedPct))
       .slice(0, 10);
 
@@ -1160,9 +1160,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
     const ttrMins = resolvedRows
       .filter((r) => r.resolvedAt)
-      .map((r) => Math.max(0, Math.round((r.resolvedAt!.getTime() - r.closesAt.getTime()) / 60_000)))
+      .map((r) => Math.max(0, Math.round(((r.resolvedAt!.getTime() - r.closesAt.getTime()) / 60_000) * 10) / 10))
       .sort((a, b) => a - b);
-    const medianMinutesToResolve = ttrMins.length > 0 ? percentile(ttrMins, 50) : null;
+    const medianMinutesToResolve =
+      ttrMins.length > 0 ? ttrMins[Math.min(ttrMins.length - 1, Math.max(0, Math.ceil(0.5 * ttrMins.length) - 1))] : null;
     const medianHoursToResolve = medianMinutesToResolve !== null ? Math.round((medianMinutesToResolve / 60) * 10) / 10 : null;
 
     const catCounts = new Map<string, number>();
@@ -1184,17 +1185,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       signups.length > 0 ? Math.round((signupsFromShareOrInvite / signups.length) * 100) / 100 : null;
 
     const flashViews = ev("flash_view");
-    const flashViewToCallPct = pct(flashCalls, flashViews);
+    const flashCallEvents = ev("flash_call_cast");
+    const flashViewToCallPct = pct(flashCallEvents, flashViews);
 
     const activeUsersWindow = window === "today" ? dauVotes.length : wauVotes.length;
     const callsPerActiveUser =
       activeUsersWindow > 0 ? Math.round((callsInWindow / activeUsersWindow) * 10) / 10 : null;
 
-    // Sequential cohort funnel: Unique visitors -> Signup -> Interests -> First call -> Circle -> Share -> Return
-    const landingCount = Math.max(landingDistinctAnons.length, signups.length);
+    // Sequential user-cohort funnel anchored honestly at Signup (DB users) — never clamped to Landing.
+    const trackedVisitors = landingDistinctAnons.length;
     const rawFunnel: { step: string; count: number; note: string }[] = [
-      { step: "Landing (visitors)", count: landingCount, note: "Unique visitors in window" },
-      { step: "Signup (DB users)", count: signups.length, note: "Created account in window" },
+      { step: "Signup (DB users)", count: signups.length, note: "Accounts created in window (cohort base)" },
       { step: "Interests picked", count: seqInterests.size, note: "Signup cohort with ≥1 interest" },
       { step: "First call", count: seqFirstCall.size, note: "Interests cohort with ≥1 vote" },
       { step: "Circle", count: seqCircle.size, note: "First-call cohort in ≥1 circle" },
@@ -1231,8 +1232,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         overdueBacklog,
         flashViews,
         flashCalls,
+        flashCallEvents,
         flashViewToCallPct,
         flashSharePct: pct(flashCalls, callsInWindow),
+        trackedVisitors,
         avgQuestionQuality: qualityAgg._avg.rating ? Math.round(qualityAgg._avg.rating * 100) / 100 : null,
         ratedQuestionCount: qualityAgg._count._all,
       },

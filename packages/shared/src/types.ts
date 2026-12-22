@@ -295,8 +295,10 @@ export interface FounderDashboardDTO {
     overdueBacklog: number;
     flashViews: number;
     flashCalls: number;
+    flashCallEvents: number;
     flashViewToCallPct: number | null;
     flashSharePct: number | null;
+    trackedVisitors: number;
     avgQuestionQuality: number | null;
     ratedQuestionCount: number;
   };

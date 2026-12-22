@@ -471,7 +471,7 @@ function AnalyticsTab() {
         )}
       </div>
 
-      <h3>Most contested (near 50/50)</h3>
+      <h3>Most contested (40–60% split, ≥3 votes · All-time open)</h3>
       {data.mostContested.length === 0 ? (
         <p className="muted-text">No open questions with enough votes yet.</p>
       ) : (
@@ -499,8 +499,8 @@ function AnalyticsTab() {
                 <tr key={b.label}>
                   <td>{b.label}</td>
                   <td className="num">{b.count}</td>
-                  <td className="num">{b.medianMinutes}m</td>
-                  <td className="num">{b.p95Minutes}m</td>
+                  <td className="num">{b.medianMinutes === 0 ? "<1m" : `${b.medianMinutes}m`}</td>
+                  <td className="num">{b.p95Minutes === 0 ? "<1m" : `${b.p95Minutes}m`}</td>
                 </tr>
               ))}
             </tbody>

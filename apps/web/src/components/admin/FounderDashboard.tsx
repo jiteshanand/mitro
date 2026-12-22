@@ -15,7 +15,8 @@ function fmtPctWithN(pct: number | null, num: number, den: number): string {
 
 function fmtResolveMedian(mins: number | null, resolvedCount: number): string {
   if (mins === null || resolvedCount === 0) return `— (n=0)`;
-  if (mins < 60) return `${mins}m (n=${resolvedCount})`;
+  if (mins > 0 && mins < 1) return `<1m (n=${resolvedCount})`;
+  if (mins < 60) return `${Math.round(mins * 10) / 10}m (n=${resolvedCount})`;
   return `${(mins / 60).toFixed(1)}h (n=${resolvedCount})`;
 }
 
@@ -163,29 +164,32 @@ export function FounderDashboard() {
             </div>
             <div className="stat-tile">
               <div className="stat-tile__value" style={{ fontSize: 18 }}>
-                {fmtPctWithN(data.kpis.flashViewToCallPct, data.kpis.flashCalls, data.kpis.flashViews)}
+                {fmtPctWithN(data.kpis.flashViewToCallPct, data.kpis.flashCallEvents, data.kpis.flashViews)}
               </div>
               <div className="stat-tile__label">
-                Flash view → call ({fmtPctWithN(data.kpis.flashSharePct, data.kpis.flashCalls, data.kpis.callsMade)} of calls)
+                Flash view → call (events: {data.kpis.flashCallEvents}/{data.kpis.flashViews} · DB flash votes: {data.kpis.flashCalls})
               </div>
             </div>
             <div className="stat-tile">
               <div className="stat-tile__value" style={{ fontSize: 18 }}>
                 {data.kpis.avgQuestionQuality !== null ? `${data.kpis.avgQuestionQuality}/5 (n=${data.kpis.ratedQuestionCount})` : `— (n=0)`}
               </div>
-              <div className="stat-tile__label">Question quality score</div>
+              <div className="stat-tile__label">Question quality (mean 1–5★ rating · all-time)</div>
             </div>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14 }}>
             <div className="card">
-              <h4 style={{ marginTop: 0 }}>Activation Funnel</h4>
+              <h4 style={{ margin: "0 0 4px" }}>Signup Cohort Funnel (sequential, {data.window})</h4>
+              <p className="muted-text" style={{ margin: "0 0 10px", fontSize: 12 }}>
+                Tracked unique visitors (anonId) in window: <strong className="num">{data.kpis.trackedVisitors}</strong> (shown separately from DB signup cohort).
+              </p>
               <table className="leaderboard-table" style={{ fontSize: 13 }}>
                 <thead>
                   <tr>
                     <th>Step</th>
                     <th>n</th>
-                    <th>% of Landing</th>
+                    <th>% of Signup</th>
                     <th>% of Prev</th>
                   </tr>
                 </thead>
