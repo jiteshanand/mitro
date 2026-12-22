@@ -24,6 +24,7 @@ import { eventRoutes } from "./routes/events.js";
 import { createSocketServer } from "./ws/socket.js";
 import { clientIp } from "./lib/clientIp.js";
 import { enforce } from "./lib/rateLimit.js";
+import { runClosingSoonSweep } from "./lib/notify.js";
 
 async function main() {
   const app = Fastify({ logger: true });
@@ -82,6 +83,12 @@ async function main() {
   app.get("/health", async () => ({ status: "ok" }));
 
   await app.listen({ port: env.port, host: "0.0.0.0" });
+
+  // Periodic closing-soon notification sweep (every 15 min, capped at max 1/day/user).
+  const sweepTimer = setInterval(() => {
+    void runClosingSoonSweep().catch((err) => app.log.warn({ err }, "closing-soon sweep failed"));
+  }, 15 * 60 * 1000);
+  sweepTimer.unref();
 }
 
 main().catch((err) => {

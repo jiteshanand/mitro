@@ -19,6 +19,7 @@ import { MyChallengesPage } from "./pages/MyChallengesPage.js";
 import { ChallengePage } from "./pages/ChallengePage.js";
 import { ProfilePage } from "./pages/ProfilePage.js";
 import { PublicProfilePage } from "./pages/PublicProfilePage.js";
+import { NotificationsPage } from "./pages/NotificationsPage.js";
 import { MyForecastStatsPage } from "./pages/MyForecastStatsPage.js";
 import { PublicForecastStatsPage } from "./pages/PublicForecastStatsPage.js";
 import { LoginPage } from "./pages/LoginPage.js";
@@ -226,6 +227,14 @@ function AppShell() {
               element={
                 <RequireAuth>
                   <CreateQuestionPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/notifications"
+              element={
+                <RequireAuth>
+                  <NotificationsPage />
                 </RequireAuth>
               }
             />

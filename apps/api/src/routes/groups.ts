@@ -17,6 +17,7 @@ import {
   type PublicCircleStandingsDTO,
 } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
+import { notifyCircleMemberJoined, notifyCircleNudge } from "../lib/notify.js";
 import type { JwtPayload } from "../lib/auth-plugin.js";
 import { isValidStandingsShareSignature, standingsShareSignature } from "../lib/shareSignature.js";
 import { notifyCircleWeeklyWinner } from "../lib/notify.js";
@@ -212,11 +213,15 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     const group = await prisma.group.findUnique({ where: { inviteCode: code } });
     if (!group) return reply.code(404).send({ error: "Invite link is invalid or has expired" });
 
-    await prisma.groupMember.upsert({
+    const existingMember = await prisma.groupMember.findUnique({
       where: { groupId_userId: { groupId: group.id, userId } },
-      create: { groupId: group.id, userId, role: "MEMBER" },
-      update: {},
+      select: { id: true },
     });
+    if (!existingMember) {
+      await prisma.groupMember.create({ data: { groupId: group.id, userId, role: "MEMBER" } });
+      const joiner = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
+      void notifyCircleMemberJoined(group.id, userId, joiner?.displayName ?? "A friend").catch(() => {});
+    }
 
     return reply.send(await toSummaryDto(group, userId));
   });
@@ -281,6 +286,8 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     }
 
     await prisma.groupMember.deleteMany({ where: { groupId: id, userId } });
+    // Remove private circle notifications immediately so non-members never retain private circle content.
+    await prisma.notification.deleteMany({ where: { groupId: id, userId } });
     return reply.send({ left: true });
   });
 
@@ -294,7 +301,19 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
     if (targetUserId === userId) return reply.code(400).send({ error: "You can't remove yourself this way" });
 
     await prisma.groupMember.deleteMany({ where: { groupId: id, userId: targetUserId } });
+    await prisma.notification.deleteMany({ where: { groupId: id, userId: targetUserId } });
     return reply.send({ removed: true });
+  });
+
+  app.post("/groups/:id/nudge", { preHandler: app.authenticate }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const userId = request.authUser!.sub;
+    const membership = await requireMembership(id, userId);
+    if (!membership) return reply.code(404).send({ error: "Group not found" });
+
+    const sender = await prisma.user.findUnique({ where: { id: userId }, select: { displayName: true } });
+    const sentCount = await notifyCircleNudge(id, userId, sender?.displayName ?? "A circle member");
+    return reply.send({ ok: true, sentCount });
   });
 
   app.delete("/groups/:id", { preHandler: app.authenticate }, async (request, reply) => {

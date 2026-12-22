@@ -350,6 +350,14 @@ export const ANALYTICS_EVENTS = [
   "privacy_toggle",
   "leaderboard_profile_click",
   "signup_after_profile",
+  "notification_created",
+  "notification_open",
+  "notification_deep_link_click",
+  "mark_all_read",
+  "mute_type",
+  "mute_circle",
+  "return_after_notification",
+  "call_after_notification",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
 
@@ -370,9 +378,17 @@ export const updateProfilePrivacySchema = z.object({
 export type UpdateProfilePrivacyInput = z.infer<typeof updateProfilePrivacySchema>;
 
 export const updateNotificationPrefsSchema = z.object({
+  notifyInApp: z.boolean().optional(),
   notifyResults: z.boolean().optional(),
+  notifyClosingSoon: z.boolean().optional(),
+  notifyCircles: z.boolean().optional(),
   notifyCircleWeekly: z.boolean().optional(),
+  notifySocial: z.boolean().optional(),
   notifyMilestones: z.boolean().optional(),
+  notifySystem: z.boolean().optional(),
+  emailDigest: z.enum(["OFF", "DAILY", "WEEKLY"]).optional(),
+  quietHoursStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  quietHoursEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
 });
 export type UpdateNotificationPrefsInput = z.infer<typeof updateNotificationPrefsSchema>;
 

@@ -15,7 +15,14 @@ import { prisma } from "../lib/prisma.js";
 import { emitQuestionResolved } from "../ws/socket.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
 import { getCachedQualityRating } from "../lib/rating.js";
-import { notifyFollowersOnPublicResolution, notifyMilestonesForVoters, notifyQuestionFollowers, notifyResolution } from "../lib/notify.js";
+import {
+  defaultDeepLink,
+  notifyFollowersOnPublicResolution,
+  notifyMilestonesForVoters,
+  notifyQuestionFollowers,
+  notifyResolution,
+  runClosingSoonSweep,
+} from "../lib/notify.js";
 import { closeExpiredQuestions, voteVisibilityFields } from "./questions.js";
 import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
@@ -392,5 +399,29 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       funnel: { last7d: toMap(funnel7dRows), total: toMap(funnelTotalRows) },
     };
     return analytics;
+  });
+
+  app.get("/admin/notifications/audit", guards, async () => {
+    const rows = await prisma.notification.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 60,
+      include: { user: { select: { displayName: true } } },
+    });
+    return {
+      rows: rows.map((r) => ({
+        id: r.id,
+        type: r.type,
+        userId: r.userId,
+        recipientName: r.user.displayName,
+        createdAt: r.createdAt.toISOString(),
+        readAt: r.readAt?.toISOString() ?? null,
+        deepLink: defaultDeepLink(r),
+      })),
+    };
+  });
+
+  app.post("/admin/notifications/sweep-closing-soon", guards, async () => {
+    const created = await runClosingSoonSweep();
+    return { ok: true, created };
   });
 }

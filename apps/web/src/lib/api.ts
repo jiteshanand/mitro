@@ -18,6 +18,7 @@ import type {
   AccuracyLeaderboardEntryDTO,
   CommentDTO,
   NotificationsResponse,
+  NotificationAuditRowDTO,
   NotificationPrefsDTO,
   AdminAnalyticsDTO,
   DisputeDTO,
@@ -317,11 +318,28 @@ export const api = {
   unfollowQuestion: (questionId: string) =>
     request<{ isFollowing: boolean }>(`/questions/${questionId}/follow`, { method: "DELETE" }),
 
-  getNotifications: () => request<NotificationsResponse>("/notifications"),
-  markNotificationsRead: () => request<{ ok: boolean }>("/notifications/read-all", { method: "POST" }),
+  getNotifications: (filter?: string, limit?: number) => {
+    const qs = new URLSearchParams();
+    if (filter && filter !== "ALL") qs.set("filter", filter);
+    if (limit) qs.set("limit", String(limit));
+    const q = qs.toString();
+    return request<NotificationsResponse>(`/notifications${q ? `?${q}` : ""}`);
+  },
+  markNotificationRead: (id: string) =>
+    request<{ ok: boolean; unreadCount: number }>(`/notifications/${id}/read`, { method: "POST" }),
+  markNotificationsRead: () => request<{ ok: boolean; unreadCount: number }>("/notifications/read-all", { method: "POST" }),
+  clearReadNotifications: () => request<{ ok: boolean; deletedCount: number }>("/notifications/read", { method: "DELETE" }),
   getNotificationPrefs: () => request<NotificationPrefsDTO>("/notifications/preferences"),
   updateNotificationPrefs: (body: Partial<NotificationPrefsDTO>) =>
     request<NotificationPrefsDTO>("/notifications/preferences", { method: "PATCH", body: JSON.stringify(body) }),
+  muteCircleNotifications: (groupId: string, muted: boolean) =>
+    request<{ ok: boolean; groupId: string; muted: boolean }>(`/notifications/circles/${groupId}/mute`, {
+      method: "PATCH",
+      body: JSON.stringify({ muted }),
+    }),
+  nudgeCircle: (groupId: string) =>
+    request<{ ok: boolean; sentCount: number }>(`/groups/${groupId}/nudge`, { method: "POST" }),
+  getAdminNotificationAudit: () => request<{ rows: NotificationAuditRowDTO[] }>("/admin/notifications/audit"),
 
   getAdminAnalytics: () => request<AdminAnalyticsDTO>("/admin/analytics"),
   getSiteSettings: () => request<SiteSettingsDTO>("/settings"),

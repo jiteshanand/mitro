@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import type { MyKarmaDTO, StreakDTO, ForecastStatsDTO, ReferralStatsDTO, ProfilePrivacyDTO, ProfileVisibility } from "@mitro/shared";
+import type {
+  EmailDigestFrequency,
+  ForecastStatsDTO,
+  MyKarmaDTO,
+  NotificationPrefsDTO,
+  ProfilePrivacyDTO,
+  ProfileVisibility,
+  ReferralStatsDTO,
+  StreakDTO,
+} from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
 import { trackEvent } from "../lib/analytics.js";
@@ -31,6 +40,9 @@ export function ProfilePage() {
   const [stats, setStats] = useState<ForecastStatsDTO | null>(null);
   const [referrals, setReferrals] = useState<ReferralStatsDTO | null>(null);
   const [privacy, setPrivacy] = useState<ProfilePrivacyDTO | null>(null);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefsDTO | null>(null);
+  const [notifMsg, setNotifMsg] = useState<string | null>(null);
+  const [savingNotif, setSavingNotif] = useState(false);
   const [usernameDraft, setUsernameDraft] = useState("");
   const [privacyMsg, setPrivacyMsg] = useState<string | null>(null);
   const [privacyErr, setPrivacyErr] = useState<string | null>(null);
@@ -54,13 +66,17 @@ export function ProfilePage() {
         setUsernameDraft(p.username ?? "");
       })
       .catch(() => {});
+    api.getNotificationPrefs().then(setNotifPrefs).catch(() => {});
   }, []);
 
   useEffect(() => {
     if (location.hash === "#privacy" && privacy) {
       document.getElementById("privacy")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-  }, [location.hash, privacy]);
+    if (location.hash === "#notifications" && notifPrefs) {
+      document.getElementById("notifications")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [location.hash, privacy, notifPrefs]);
 
   if (error) return <p className="error-text">{error}</p>;
   if (!karma || !streak || !user) return <p className="muted-text">Loading…</p>;
@@ -80,6 +96,39 @@ export function ProfilePage() {
       setPrivacyErr(err instanceof Error ? err.message : "Couldn't save privacy settings");
     } finally {
       setSavingPrivacy(false);
+    }
+  };
+
+  const saveNotifPrefs = async (patch: Partial<NotificationPrefsDTO>, label?: string) => {
+    setSavingNotif(true);
+    setNotifMsg(null);
+    try {
+      const updated = await api.updateNotificationPrefs(patch);
+      setNotifPrefs(updated);
+      setNotifMsg(label ?? "Saved");
+      setTimeout(() => setNotifMsg(null), 2200);
+    } finally {
+      setSavingNotif(false);
+    }
+  };
+
+  const toggleCircleMute = async (groupId: string, nextMuted: boolean) => {
+    setSavingNotif(true);
+    try {
+      await api.muteCircleNotifications(groupId, nextMuted);
+      setNotifPrefs((cur) =>
+        cur
+          ? {
+              ...cur,
+              circles: (cur.circles ?? []).map((c) => (c.groupId === groupId ? { ...c, muted: nextMuted } : c)),
+            }
+          : cur,
+      );
+      if (nextMuted) trackEvent("mute_circle", { meta: { groupId } });
+      setNotifMsg(nextMuted ? "Circle muted" : "Circle unmuted");
+      setTimeout(() => setNotifMsg(null), 2200);
+    } finally {
+      setSavingNotif(false);
     }
   };
 
@@ -320,6 +369,140 @@ export function ProfilePage() {
 
           {privacyErr && <p className="error-text" style={{ margin: "8px 0 0" }}>{privacyErr}</p>}
           {privacyMsg && <p className="muted-text" style={{ margin: "8px 0 0", color: "var(--good)" }}>✓ {privacyMsg}</p>}
+        </section>
+      )}
+
+      {notifPrefs && (
+        <section id="notifications" className="card ppriv">
+          <div className="ppriv__head">
+            <div>
+              <h3 style={{ margin: 0 }}>Notification preferences</h3>
+              <p className="muted-text" style={{ margin: "3px 0 0", fontSize: 13 }}>
+                Choose what alerts you receive in Mitro. Turning off a type stops future alerts; existing ones stay readable.
+              </p>
+            </div>
+            <Link to="/notifications" className="btn btn--ghost">
+              Open centre →
+            </Link>
+          </div>
+
+          <div className="ppriv__toggles">
+            <label>
+              <span>In-app notifications (master switch)</span>
+              <input
+                type="checkbox"
+                checked={notifPrefs.notifyInApp}
+                disabled={savingNotif}
+                onChange={() => saveNotifPrefs({ notifyInApp: !notifPrefs.notifyInApp })}
+              />
+            </label>
+            <label>
+              <span>Result reveals, voids &amp; corrections</span>
+              <input
+                type="checkbox"
+                checked={notifPrefs.notifyResults}
+                disabled={savingNotif || !notifPrefs.notifyInApp}
+                onChange={() => saveNotifPrefs({ notifyResults: !notifPrefs.notifyResults })}
+              />
+            </label>
+            <label>
+              <span>Closing soon reminders (max 1/day)</span>
+              <input
+                type="checkbox"
+                checked={notifPrefs.notifyClosingSoon}
+                disabled={savingNotif || !notifPrefs.notifyInApp}
+                onChange={() => saveNotifPrefs({ notifyClosingSoon: !notifPrefs.notifyClosingSoon })}
+              />
+            </label>
+            <label>
+              <span>Circle activity (new questions, joins, nudges)</span>
+              <input
+                type="checkbox"
+                checked={notifPrefs.notifyCircles}
+                disabled={savingNotif || !notifPrefs.notifyInApp}
+                onChange={() => saveNotifPrefs({ notifyCircles: !notifPrefs.notifyCircles })}
+              />
+            </label>
+            <label>
+              <span>Circle weekly winner announcements</span>
+              <input
+                type="checkbox"
+                checked={notifPrefs.notifyCircleWeekly}
+                disabled={savingNotif || !notifPrefs.notifyInApp}
+                onChange={() => saveNotifPrefs({ notifyCircleWeekly: !notifPrefs.notifyCircleWeekly })}
+              />
+            </label>
+            <label>
+              <span>Social (new followers &amp; followed caller wins)</span>
+              <input
+                type="checkbox"
+                checked={notifPrefs.notifySocial}
+                disabled={savingNotif || !notifPrefs.notifyInApp}
+                onChange={() => saveNotifPrefs({ notifySocial: !notifPrefs.notifySocial })}
+              />
+            </label>
+            <label>
+              <span>Points &amp; call milestones</span>
+              <input
+                type="checkbox"
+                checked={notifPrefs.notifyMilestones}
+                disabled={savingNotif || !notifPrefs.notifyInApp}
+                onChange={() => saveNotifPrefs({ notifyMilestones: !notifPrefs.notifyMilestones })}
+              />
+            </label>
+            <label>
+              <span>System &amp; dispute updates</span>
+              <input
+                type="checkbox"
+                checked={notifPrefs.notifySystem}
+                disabled={savingNotif || !notifPrefs.notifyInApp}
+                onChange={() => saveNotifPrefs({ notifySystem: !notifPrefs.notifySystem })}
+              />
+            </label>
+          </div>
+
+          <div className="notif-prefs-meta">
+            <div>
+              <strong style={{ fontSize: 13 }}>Email digest</strong>
+              <span className="muted-text" style={{ display: "block", fontSize: 12 }}>
+                Defaults to Off · Quiet hours IST {notifPrefs.quietHoursStart}–{notifPrefs.quietHoursEnd}
+              </span>
+            </div>
+            <div className="ppriv__vis-grid" style={{ maxWidth: 280, margin: 0 }}>
+              {(["OFF", "DAILY", "WEEKLY"] as EmailDigestFrequency[]).map((freq) => (
+                <button
+                  key={freq}
+                  type="button"
+                  disabled={savingNotif}
+                  className={`ppriv__vis-btn${notifPrefs.emailDigest === freq ? " is-on" : ""}`}
+                  onClick={() => saveNotifPrefs({ emailDigest: freq }, `Email digest: ${freq.toLowerCase()}`)}
+                >
+                  <strong>{freq === "OFF" ? "Off" : freq === "DAILY" ? "Daily" : "Weekly"}</strong>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {(notifPrefs.circles ?? []).length > 0 && (
+            <div className="notif-circle-mutes">
+              <strong style={{ fontSize: 13 }}>Per-circle mute</strong>
+              <div className="ppriv__toggles" style={{ marginTop: 8 }}>
+                {(notifPrefs.circles ?? []).map((c) => (
+                  <label key={c.groupId}>
+                    <span>Mute “{c.name}”</span>
+                    <input
+                      type="checkbox"
+                      checked={c.muted}
+                      disabled={savingNotif}
+                      onChange={() => toggleCircleMute(c.groupId, !c.muted)}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {notifMsg && <p className="muted-text" style={{ margin: "8px 0 0", color: "var(--good)" }}>✓ {notifMsg}</p>}
         </section>
       )}
 

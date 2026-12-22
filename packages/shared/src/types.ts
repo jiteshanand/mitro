@@ -10,6 +10,8 @@ import type {
   ReportStatus,
   ChallengeParticipantStatus,
   ProfileVisibility,
+  NotificationCategory,
+  EmailDigestFrequency,
 } from "./enums.js";
 import type { QuestionOutcomes } from "./outcomes.js";
 
@@ -476,17 +478,46 @@ export interface CommentDTO {
 export interface NotificationDTO {
   id: string;
   type: NotificationType;
+  category: NotificationCategory;
+  title: string;
   questionId: string | null;
   groupId: string | null;
+  groupName?: string | null;
+  deepLink: string;
   message: string;
   createdAt: string;
   readAt: string | null;
 }
 
+export interface CircleMuteDTO {
+  groupId: string;
+  name: string;
+  muted: boolean;
+}
+
 export interface NotificationPrefsDTO {
+  notifyInApp: boolean;
   notifyResults: boolean;
+  notifyClosingSoon: boolean;
+  notifyCircles: boolean;
   notifyCircleWeekly: boolean;
+  notifySocial: boolean;
   notifyMilestones: boolean;
+  notifySystem: boolean;
+  emailDigest: EmailDigestFrequency;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  circles?: CircleMuteDTO[];
+}
+
+export interface NotificationAuditRowDTO {
+  id: string;
+  type: NotificationType;
+  userId: string;
+  recipientName: string;
+  createdAt: string;
+  readAt: string | null;
+  deepLink: string;
 }
 
 export interface NotificationsResponse {

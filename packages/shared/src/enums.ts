@@ -46,8 +46,54 @@ export const NotificationType = {
   CIRCLE_WEEKLY_WINNER: "CIRCLE_WEEKLY_WINNER",
   MILESTONE_REACHED: "MILESTONE_REACHED",
   FOLLOWED_CALL_RESOLVED: "FOLLOWED_CALL_RESOLVED",
+  CLOSING_SOON: "CLOSING_SOON",
+  CIRCLE_NEW_QUESTION: "CIRCLE_NEW_QUESTION",
+  CIRCLE_MEMBER_JOINED: "CIRCLE_MEMBER_JOINED",
+  CIRCLE_NUDGE: "CIRCLE_NUDGE",
+  NEW_FOLLOWER: "NEW_FOLLOWER",
+  SYSTEM_NOTICE: "SYSTEM_NOTICE",
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
+
+export const NotificationCategory = {
+  RESULTS: "RESULTS",
+  CIRCLES: "CIRCLES",
+  SOCIAL: "SOCIAL",
+  SYSTEM: "SYSTEM",
+} as const;
+export type NotificationCategory = (typeof NotificationCategory)[keyof typeof NotificationCategory];
+
+export function notificationCategoryOf(type: NotificationType): NotificationCategory {
+  switch (type) {
+    case "QUESTION_RESOLVED":
+    case "QUESTION_WITHDRAWN":
+    case "CLOSING_SOON":
+    case "MILESTONE_REACHED":
+      return "RESULTS";
+    case "CIRCLE_WEEKLY_WINNER":
+    case "CIRCLE_NEW_QUESTION":
+    case "CIRCLE_MEMBER_JOINED":
+    case "CIRCLE_NUDGE":
+      return "CIRCLES";
+    case "CHALLENGE_ACCEPTED":
+    case "FOLLOWED_CALL_RESOLVED":
+    case "NEW_FOLLOWER":
+      return "SOCIAL";
+    case "QUESTION_APPROVED":
+    case "QUESTION_DISPUTED":
+    case "DISPUTE_RESOLVED":
+    case "SYSTEM_NOTICE":
+    default:
+      return "SYSTEM";
+  }
+}
+
+export const EmailDigestFrequency = {
+  OFF: "OFF",
+  DAILY: "DAILY",
+  WEEKLY: "WEEKLY",
+} as const;
+export type EmailDigestFrequency = (typeof EmailDigestFrequency)[keyof typeof EmailDigestFrequency];
 
 export const ProfileVisibility = {
   PUBLIC: "PUBLIC",

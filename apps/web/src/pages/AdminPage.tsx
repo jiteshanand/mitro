@@ -251,6 +251,14 @@ function AnalyticsTab() {
                 ["privacy_toggle", "Privacy toggles"],
                 ["leaderboard_profile_click", "Board → profile"],
                 ["signup_after_profile", "Signup post-profile"],
+                ["notification_created", "Notifs created"],
+                ["notification_open", "Notif opens"],
+                ["notification_deep_link_click", "Notif deep-links"],
+                ["mark_all_read", "Mark all read"],
+                ["mute_type", "Mute type"],
+                ["mute_circle", "Mute circle"],
+                ["return_after_notification", "Return post-notif"],
+                ["call_after_notification", "Call post-notif"],
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="stat-tile">

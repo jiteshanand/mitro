@@ -56,6 +56,18 @@ enum NotificationType {
   CIRCLE_WEEKLY_WINNER
   MILESTONE_REACHED
   FOLLOWED_CALL_RESOLVED
+  CLOSING_SOON
+  CIRCLE_NEW_QUESTION
+  CIRCLE_MEMBER_JOINED
+  CIRCLE_NUDGE
+  NEW_FOLLOWER
+  SYSTEM_NOTICE
+}
+
+enum EmailDigestFrequency {
+  OFF
+  DAILY
+  WEEKLY
 }
 
 enum ProfileVisibility {
@@ -162,10 +174,18 @@ model User {
   // same resolved public predictions, recomputed in full on every resolution.
   points               Int        @default(0)
 
-  // Notification preferences — all opt-out so active users get reveal/winner/milestone alerts without spam.
-  notifyResults        Boolean           @default(true)
-  notifyCircleWeekly   Boolean           @default(true)
-  notifyMilestones     Boolean           @default(true)
+  // Notification preferences — defaults: results/closingSoon/circles/social/system on, email digest off.
+  notifyInApp          Boolean              @default(true)
+  notifyResults        Boolean              @default(true)
+  notifyClosingSoon    Boolean              @default(true)
+  notifyCircles        Boolean              @default(true)
+  notifyCircleWeekly   Boolean              @default(true)
+  notifySocial         Boolean              @default(true)
+  notifyMilestones     Boolean              @default(true)
+  notifySystem         Boolean              @default(true)
+  emailDigest          EmailDigestFrequency @default(OFF)
+  quietHoursStart      String               @default("23:00")
+  quietHoursEnd        String               @default("07:00")
 
   // Public profile & track record privacy controls (default: Members only, private circles never exposed).
   username             String?           @unique
@@ -262,6 +282,7 @@ model GroupMember {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   role      GroupRole @default(MEMBER)
   joinedAt  DateTime  @default(now())
+  mutedAt   DateTime?
 
   @@unique([groupId, userId])
   @@index([userId])
@@ -561,11 +582,16 @@ model Notification {
   groupId    String?
   group      Group?           @relation(fields: [groupId], references: [id], onDelete: Cascade)
   type       NotificationType
+  title      String           @default("")
   message    String
+  deepLink   String?
+  dedupeKey  String?
+  actorId    String?
   createdAt  DateTime         @default(now())
   readAt     DateTime?
 
   @@index([userId, createdAt])
+  @@index([userId, dedupeKey])
 }
 
 model UserFollow {

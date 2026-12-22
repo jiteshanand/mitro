@@ -12,6 +12,7 @@ import {
   type ReferralStatsDTO,
 } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
+import { notifyNewFollower } from "../lib/notify.js";
 import type { JwtPayload } from "../lib/auth-plugin.js";
 import { computeKarmaFor, isFoundingMember } from "./leaderboard.js";
 import { computeForecastDetail, isScoredStatus } from "../lib/forecastStats.js";
@@ -300,11 +301,26 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     if (target.id === followerId) return reply.code(400).send({ error: "You can't follow yourself" });
     if (target.profileVisibility === "PRIVATE") return reply.code(403).send({ error: "This profile is private" });
 
-    await prisma.userFollow.upsert({
+    const existingFollow = await prisma.userFollow.findUnique({
       where: { followerId_followeeId: { followerId, followeeId: target.id } },
-      create: { followerId, followeeId: target.id },
-      update: {},
+      select: { id: true },
     });
+    if (!existingFollow) {
+      await prisma.userFollow.create({ data: { followerId, followeeId: target.id } });
+      const follower = await prisma.user.findUnique({
+        where: { id: followerId },
+        select: { id: true, displayName: true, username: true, profileVisibility: true },
+      });
+      if (follower) {
+        void notifyNewFollower(
+          follower.id,
+          follower.displayName,
+          follower.username ?? follower.id,
+          follower.profileVisibility === "PRIVATE",
+          target.id,
+        ).catch(() => {});
+      }
+    }
     const followerCount = await prisma.userFollow.count({ where: { followeeId: target.id } });
     return { following: true, followerCount };
   });

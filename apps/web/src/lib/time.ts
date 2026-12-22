@@ -38,3 +38,35 @@ export function formatTimeAgo(isoTimestamp: string): string {
   const days = Math.round(hours / 24);
   return `${days}d ago`;
 }
+
+const IST_TIME_FMT = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+
+const IST_DATE_TIME_FMT = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+
+const IST_DAY_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function isTodayIst(isoTimestamp: string): boolean {
+  return IST_DAY_FMT.format(new Date(isoTimestamp)) === IST_DAY_FMT.format(new Date());
+}
+
+export function formatTimeIst(isoTimestamp: string): string {
+  const d = new Date(isoTimestamp);
+  return isTodayIst(isoTimestamp) ? `${IST_TIME_FMT.format(d)} IST` : `${IST_DATE_TIME_FMT.format(d)} IST`;
+}
