@@ -17,6 +17,7 @@ import { api } from "../lib/api.js";
 import { useSiteSettings } from "../lib/SiteSettingsContext.js";
 import { DisputeQueue } from "../components/DisputeQueue.js";
 import { ResolutionsTab } from "../components/admin/ResolutionsTab.js";
+import { FounderDashboard } from "../components/admin/FounderDashboard.js";
 import { YesNoBadges } from "../components/YesNoBadges.js";
 import { CategoryTag } from "../components/CategoryTag.js";
 import { formatCloses } from "../lib/time.js";
@@ -327,6 +328,7 @@ function AnalyticsTab() {
 
   return (
     <div>
+      <FounderDashboard />
       <div className="stat-tiles">
         <div className="stat-tile">
           <div className="stat-tile__value">{data.totalUsers}</div>

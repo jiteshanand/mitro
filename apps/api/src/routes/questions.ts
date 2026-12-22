@@ -771,6 +771,15 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
       actorId: authorId,
       toStatus: question.status,
     });
+    void recordAnalyticsEvent({
+      name: "question_created",
+      userId: authorId,
+      questionId: question.groupId ? null : question.id,
+      meta: {
+        category: question.category,
+        scope: question.groupId ? "circle" : question.flashMinutes ? "flash" : "public",
+      },
+    });
 
     if (question.groupId) {
       void notifyCircleNewQuestion(question.groupId, question.id, question.title, authorId, Boolean(question.flashMinutes)).catch(() => {});
@@ -1080,9 +1089,21 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     }
 
     if (isFirstVoteOnQuestion) {
+      const confidenceBucket = body.confidence >= 80 ? "80-95" : body.confidence >= 65 ? "65-79" : "50-64";
+      void recordAnalyticsEvent({
+        name: "call_made",
+        userId,
+        questionId: question.groupId ? null : id,
+        meta: {
+          category: question.category,
+          scope: question.groupId ? "circle" : question.flashMinutes ? "flash" : "public",
+          confidenceBucket,
+        },
+      });
       const totalUserVotes = await prisma.vote.count({ where: { userId } });
       if (totalUserVotes === 1) {
-        void recordAnalyticsEvent({ name: "first_call", userId, questionId: id });
+        void recordAnalyticsEvent({ name: "first_call", userId, questionId: question.groupId ? null : id });
+        void recordAnalyticsEvent({ name: "first_call_made", userId, questionId: question.groupId ? null : id });
       }
     }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Link, NavLink, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/AuthContext.js";
+import { trackLandingView, trackSessionStartOnce } from "./lib/analytics.js";
 import { captureReferralCodeFromUrl } from "./lib/apiBase.js";
 import { api } from "./lib/api.js";
 import { initTheme } from "./lib/theme.js";
@@ -227,6 +228,10 @@ function isOnboardingExemptPath(pathname: string): boolean {
 function AppShell() {
   const { user, needsOnboarding } = useAuth();
   const location = useLocation();
+  useEffect(() => {
+    trackSessionStartOnce();
+    trackLandingView(location.pathname, location.search);
+  }, [location.pathname, location.search]);
   if (needsOnboarding && !isOnboardingExemptPath(location.pathname)) {
     return <Navigate to="/welcome" state={{ from: location }} replace />;
   }

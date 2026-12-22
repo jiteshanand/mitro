@@ -447,6 +447,23 @@ export const ANALYTICS_EVENTS = [
   "circle_joined",
   "circle_invited",
   "notification_optin",
+  "landing_view",
+  "share_landing_view",
+  "invite_landing_view",
+  "first_call_made",
+  "call_made",
+  "question_created",
+  "question_closed",
+  "question_resolved",
+  "reveal_open",
+  "next_call_after_result",
+  "challenge_sent",
+  "league_notify_me",
+  "session_start",
+  "report_submitted",
+  "report_reviewed",
+  "dispute_opened",
+  "grievance_submitted",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
 

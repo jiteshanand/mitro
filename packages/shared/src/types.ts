@@ -264,6 +264,62 @@ export interface ResolutionMetricsDTO {
   byFormat: ResolutionMetricsBucketDTO[];
 }
 
+export type FounderWindow = "today" | "7d" | "28d";
+
+export interface FounderFunnelStepDTO {
+  step: string;
+  count: number;
+  pctOfTop: number | null;
+  pctOfPrev: number | null;
+}
+
+export interface FounderDashboardDTO {
+  window: FounderWindow;
+  generatedAt: string;
+  kpis: {
+    signups: number;
+    activatedEver: number;
+    activatedUnder60s: number;
+    activationRatePct: number | null;
+    activationUnder60sPct: number | null;
+    dau: number;
+    wau: number;
+    callsMade: number;
+    callsPerActiveUser: number | null;
+    questionsCreated: number;
+    questionsResolved: number;
+    medianHoursToResolve: number | null;
+    overdueBacklog: number;
+    flashCalls: number;
+    flashSharePct: number | null;
+  };
+  viral: {
+    shareClicks: number;
+    shareLandings: number;
+    inviteLandings: number;
+    inviteJoins: number;
+    signupsFromShareOrInvite: number;
+    viralCoeffEstimate: number | null;
+  };
+  funnel: FounderFunnelStepDTO[];
+  retention: {
+    d1Eligible: number;
+    d1Returned: number;
+    d1Pct: number | null;
+    d7Eligible: number;
+    d7Returned: number;
+    d7Pct: number | null;
+  };
+  topCategories: { category: string; calls: number }[];
+  trustOps: {
+    reportsSubmitted: number;
+    reportsReviewed: number;
+    autoHides: number;
+    disputesOpened: number;
+    overdueBacklog: number;
+  };
+}
+
 export interface DisputeDTO {
   id: string;
   questionId: string;

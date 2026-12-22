@@ -13,6 +13,7 @@ import type {
 } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
+import { isAnalyticsOptedOut, setAnalyticsOptOut } from "../lib/analytics.js";
 import { trackEvent } from "../lib/analytics.js";
 import { creatorBadges, forecastBadgeLabels } from "../lib/badges.js";
 import { AccountSettings } from "../components/AccountSettings.js";
@@ -49,6 +50,7 @@ export function ProfilePage() {
   const [privacyMsg, setPrivacyMsg] = useState<string | null>(null);
   const [privacyErr, setPrivacyErr] = useState<string | null>(null);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
+  const [analyticsOptOut, setAnalyticsOptOutState] = useState(() => isAnalyticsOptedOut());
   const [error, setError] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
 
@@ -369,6 +371,19 @@ export function ProfilePage() {
                 checked={privacy.showCirclesCount}
                 disabled={savingPrivacy}
                 onChange={() => savePrivacy({ showCirclesCount: !privacy.showCirclesCount })}
+              />
+            </label>
+            <label>
+              <span>Opt out of first-party client analytics events on this device</span>
+              <input
+                type="checkbox"
+                checked={analyticsOptOut}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAnalyticsOptOut(next);
+                  setAnalyticsOptOutState(next);
+                  setPrivacyMsg(next ? "Client analytics disabled on this device" : "Client analytics re-enabled");
+                }}
               />
             </label>
           </div>

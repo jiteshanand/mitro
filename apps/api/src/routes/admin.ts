@@ -8,6 +8,9 @@ import {
   reviewReportSchema,
   moderationGroupActionSchema,
   type AdminAnalyticsDTO,
+  type FounderDashboardDTO,
+  type FounderFunnelStepDTO,
+  type FounderWindow,
   type GroupedReportDTO,
   type ModerationAuditDTO,
   type PublicUser,
@@ -213,6 +216,16 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       .createMany({
         data: [
           { name: "resolved", questionId: id, userId: adminId, meta: { category: question.category, flash: Boolean(question.flashMinutes) } },
+          {
+            name: "question_resolved",
+            questionId: id,
+            userId: adminId,
+            meta: {
+              category: question.category,
+              hoursToResolve: Number((ttrMinutes / 60).toFixed(2)),
+              sensitive: isSensitiveCategory(question.category),
+            },
+          },
           { name: "time_to_resolve", questionId: id, userId: adminId, meta: { minutes: ttrMinutes, category: question.category, flash: Boolean(question.flashMinutes) } },
         ],
       })
@@ -956,6 +969,221 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       funnel: { last7d: toMap(funnel7dRows), total: toMap(funnelTotalRows) },
     };
     return analytics;
+  });
+
+  app.get("/admin/analytics/founder", guards, async (request) => {
+    await closeExpiredQuestions();
+    const rawWindow = (request.query as { window?: string }).window;
+    const window: FounderWindow = rawWindow === "today" || rawWindow === "28d" ? rawWindow : "7d";
+    const now = new Date();
+    const since =
+      window === "today"
+        ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+        : new Date(now.getTime() - (window === "28d" ? 28 : 7) * 86_400_000);
+    const dayAgo = new Date(now.getTime() - 86_400_000);
+    const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
+
+    const pct = (num: number, den: number): number | null => (den > 0 ? Math.round((num / den) * 1000) / 10 : null);
+
+    const [
+      signups,
+      callsInWindow,
+      flashCalls,
+      questionsCreated,
+      resolvedRows,
+      overdueBacklog,
+      dauVotes,
+      wauVotes,
+      eventCounts,
+      categoryVotes,
+      reportsSubmitted,
+      reportsReviewed,
+      disputesOpened,
+      recentUsers,
+    ] = await Promise.all([
+      prisma.user.findMany({
+        where: { createdAt: { gte: since } },
+        select: { id: true, createdAt: true },
+      }),
+      prisma.vote.count({ where: { createdAt: { gte: since } } }),
+      prisma.vote.count({ where: { createdAt: { gte: since }, question: { flashMinutes: { not: null } } } }),
+      prisma.question.count({ where: { createdAt: { gte: since }, groupId: null } }),
+      prisma.question.findMany({
+        where: { groupId: null, status: "RESOLVED", resolvedAt: { gte: since } },
+        select: { closesAt: true, resolvedAt: true },
+      }),
+      prisma.question.count({ where: { groupId: null, status: "CLOSED" } }),
+      prisma.vote.findMany({ where: { createdAt: { gte: dayAgo } }, distinct: ["userId"], select: { userId: true } }),
+      prisma.vote.findMany({ where: { createdAt: { gte: weekAgo } }, distinct: ["userId"], select: { userId: true } }),
+      prisma.analyticsEvent.groupBy({
+        by: ["name"],
+        where: { createdAt: { gte: since } },
+        _count: { _all: true },
+      }),
+      prisma.vote.findMany({
+        where: { createdAt: { gte: since }, question: { groupId: null } },
+        select: { question: { select: { category: true } } },
+        take: 5000,
+      }),
+      prisma.report.count({ where: { createdAt: { gte: since } } }),
+      prisma.report.count({ where: { reviewedAt: { gte: since } } }),
+      prisma.dispute.count({ where: { createdAt: { gte: since } } }),
+      prisma.user.findMany({
+        where: { createdAt: { gte: new Date(now.getTime() - 35 * 86_400_000) } },
+        select: { id: true, createdAt: true },
+      }),
+    ]);
+
+    const evMap = new Map(eventCounts.map((e) => [e.name, e._count._all]));
+    const ev = (name: string) => evMap.get(name) ?? 0;
+
+    // Activation: first call ever and <60s from signup for users who signed up in window.
+    const signupIds = signups.map((u) => u.id);
+    const firstVotesByUser =
+      signupIds.length > 0
+        ? await prisma.vote.groupBy({
+            by: ["userId"],
+            where: { userId: { in: signupIds } },
+            _min: { createdAt: true },
+          })
+        : [];
+    const createdById = new Map(signups.map((u) => [u.id, u.createdAt.getTime()]));
+    let activatedEver = 0;
+    let activatedUnder60s = 0;
+    for (const fv of firstVotesByUser) {
+      if (!fv._min.createdAt) continue;
+      activatedEver++;
+      const signupMs = createdById.get(fv.userId);
+      if (signupMs !== undefined && fv._min.createdAt.getTime() - signupMs <= 60_000) {
+        activatedUnder60s++;
+      }
+    }
+
+    // D1 and D7 retention cohorts (aggregates only, based on vote/session return after signup).
+    const d1Cutoff = now.getTime() - 2 * 86_400_000;
+    const d7Cutoff = now.getTime() - 8 * 86_400_000;
+    const d1EligibleUsers = recentUsers.filter((u) => u.createdAt.getTime() <= d1Cutoff);
+    const d7EligibleUsers = recentUsers.filter((u) => u.createdAt.getTime() <= d7Cutoff);
+    const cohortIds = [...new Set([...d1EligibleUsers.map((u) => u.id), ...d7EligibleUsers.map((u) => u.id)])];
+    const cohortVotes =
+      cohortIds.length > 0
+        ? await prisma.vote.findMany({
+            where: { userId: { in: cohortIds } },
+            select: { userId: true, createdAt: true },
+          })
+        : [];
+    const votesByUser = new Map<string, number[]>();
+    for (const v of cohortVotes) {
+      const arr = votesByUser.get(v.userId) ?? [];
+      arr.push(v.createdAt.getTime());
+      votesByUser.set(v.userId, arr);
+    }
+    const d1Returned = d1EligibleUsers.filter((u) => {
+      const t0 = u.createdAt.getTime();
+      return (votesByUser.get(u.id) ?? []).some((ts) => ts >= t0 + 86_400_000 && ts < t0 + 2 * 86_400_000);
+    }).length;
+    const d7Returned = d7EligibleUsers.filter((u) => {
+      const t0 = u.createdAt.getTime();
+      return (votesByUser.get(u.id) ?? []).some((ts) => ts >= t0 + 6 * 86_400_000 && ts < t0 + 8 * 86_400_000);
+    }).length;
+
+    const ttrHours = resolvedRows
+      .filter((r) => r.resolvedAt)
+      .map((r) => Math.max(0, (r.resolvedAt!.getTime() - r.closesAt.getTime()) / 3_600_000))
+      .sort((a, b) => a - b);
+    const medianHoursToResolve =
+      ttrHours.length > 0 ? Math.round(ttrHours[Math.floor((ttrHours.length - 1) / 2)] * 10) / 10 : null;
+
+    const catCounts = new Map<string, number>();
+    for (const v of categoryVotes) {
+      const c = v.question.category;
+      catCounts.set(c, (catCounts.get(c) ?? 0) + 1);
+    }
+    const topCategories = [...catCounts.entries()]
+      .map(([category, calls]) => ({ category, calls }))
+      .sort((a, b) => b.calls - a.calls)
+      .slice(0, 8);
+
+    const shareClicks = ev("share_click") + ev("league_share_click") + ev("flash_share_click");
+    const shareLandings = ev("share_landing_view");
+    const inviteLandings = ev("invite_landing_view");
+    const inviteJoins = ev("invite_join_after_login") + ev("circle_joined");
+    const signupsFromShareOrInvite = ev("signup_after_league") + ev("invite_join_after_login");
+    const viralCoeffEstimate =
+      signups.length > 0 ? Math.round((signupsFromShareOrInvite / signups.length) * 100) / 100 : null;
+
+    const activeUsersWindow =
+      window === "today" ? dauVotes.length : wauVotes.length;
+    const callsPerActiveUser =
+      activeUsersWindow > 0 ? Math.round((callsInWindow / activeUsersWindow) * 10) / 10 : null;
+
+    // Funnel: Landing -> Signup -> First call -> Circle -> Share -> Return
+    const landingCount = ev("landing_view") + shareLandings + inviteLandings + ev("detail_view");
+    const circleCount = ev("circle_created") + ev("circle_joined") + ev("invite_join_after_login");
+    const returnCount = d1Returned + ev("session_start");
+    const rawFunnel: { step: string; count: number }[] = [
+      { step: "Landing", count: landingCount },
+      { step: "Signup", count: signups.length },
+      { step: "First call", count: activatedEver },
+      { step: "Circle", count: circleCount },
+      { step: "Share", count: shareClicks },
+      { step: "Return", count: returnCount },
+    ];
+    const topCount = rawFunnel[0].count;
+    const funnel: FounderFunnelStepDTO[] = rawFunnel.map((row, idx) => ({
+      step: row.step,
+      count: row.count,
+      pctOfTop: idx === 0 ? (row.count > 0 ? 100 : null) : pct(row.count, topCount),
+      pctOfPrev: idx === 0 ? (row.count > 0 ? 100 : null) : pct(row.count, rawFunnel[idx - 1].count),
+    }));
+
+    const out: FounderDashboardDTO = {
+      window,
+      generatedAt: now.toISOString(),
+      kpis: {
+        signups: signups.length,
+        activatedEver,
+        activatedUnder60s,
+        activationRatePct: pct(activatedEver, signups.length),
+        activationUnder60sPct: pct(activatedUnder60s, signups.length),
+        dau: dauVotes.length,
+        wau: wauVotes.length,
+        callsMade: callsInWindow,
+        callsPerActiveUser,
+        questionsCreated,
+        questionsResolved: resolvedRows.length,
+        medianHoursToResolve,
+        overdueBacklog,
+        flashCalls,
+        flashSharePct: pct(flashCalls, callsInWindow),
+      },
+      viral: {
+        shareClicks,
+        shareLandings,
+        inviteLandings,
+        inviteJoins,
+        signupsFromShareOrInvite,
+        viralCoeffEstimate,
+      },
+      funnel,
+      retention: {
+        d1Eligible: d1EligibleUsers.length,
+        d1Returned,
+        d1Pct: pct(d1Returned, d1EligibleUsers.length),
+        d7Eligible: d7EligibleUsers.length,
+        d7Returned,
+        d7Pct: pct(d7Returned, d7EligibleUsers.length),
+      },
+      topCategories,
+      trustOps: {
+        reportsSubmitted,
+        reportsReviewed,
+        autoHides: ev("auto_hide_triggered"),
+        disputesOpened,
+        overdueBacklog,
+      },
+    };
+    return out;
   });
 
   app.get("/admin/notifications/audit", guards, async () => {

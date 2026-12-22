@@ -7,6 +7,8 @@ import type {
   QuestionSummaryDTO,
   QuestionDetailDTO,
   QuestionQuality,
+  FounderDashboardDTO,
+  FounderWindow,
   ResolutionAuditLogDTO,
   ResolutionMetricsDTO,
   ResolutionQueueResponseDTO,
@@ -405,6 +407,8 @@ export const api = {
   getModerationAudit: () => request<{ rows: ModerationAuditDTO[] }>("/admin/moderation/audit"),
 
   getAdminAnalytics: () => request<AdminAnalyticsDTO>("/admin/analytics"),
+  getFounderDashboard: (window: FounderWindow = "7d") =>
+    request<FounderDashboardDTO>(`/admin/analytics/founder?window=${encodeURIComponent(window)}`),
   getSiteSettings: () => request<SiteSettingsDTO>("/settings"),
   getLeagues: () => request<LeagueDTO[]>("/leagues"),
   getLeague: (slug: string) => request<LeagueDetailDTO>(`/leagues/${encodeURIComponent(slug)}`),
