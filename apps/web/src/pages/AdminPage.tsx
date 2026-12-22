@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import {
   leagueSchema,
   type AdminAnalyticsDTO,
+  type GroupedReportDTO,
   type LeagueDTO,
   type LeagueInput,
+  type ModerationActionType,
   type QuestionSummaryDTO,
   type ReportDTO,
   type SiteSettingKey,
@@ -104,57 +106,134 @@ function DisputesTab() {
 }
 
 function ReportsTab() {
-  const [reports, setReports] = useState<ReportDTO[]>([]);
+  const [rows, setRows] = useState<GroupedReportDTO[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [noteByKey, setNoteByKey] = useState<Record<string, string>>({});
 
   const load = () => {
     api
-      .listReports()
-      .then(setReports)
+      .getGroupedAdminReports()
+      .then((res) => setRows(res.rows))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
   };
 
   useEffect(load, []);
 
-  const act = async (id: string, action: "dismiss" | "action") => {
+  const act = async (r: GroupedReportDTO, action: ModerationActionType) => {
+    const key = `${r.targetType}:${r.targetId}`;
+    setBusyKey(key);
+    setError(null);
     try {
-      if (action === "dismiss") await api.dismissReport(id);
-      else await api.actionReport(id);
+      await api.applyModerationGroupAction({
+        targetType: r.targetType,
+        targetId: r.targetId,
+        action,
+        reasonCode: Object.keys(r.reasonMix)[0] ?? "POLICY",
+        ...(noteByKey[key]?.trim() ? { note: noteByKey[key].trim() } : {}),
+      });
       load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Action failed");
+    } finally {
+      setBusyKey(null);
     }
   };
 
   return (
     <div>
       {error && <p className="error-text">{error}</p>}
-      {reports.length === 0 && <p className="muted-text">No pending reports.</p>}
+      {rows.length === 0 && <p className="muted-text">No pending reports in the moderation queue.</p>}
       <div className="question-list">
-        {reports.map((r) => (
-          <div key={r.id} className="card">
-            <span className="status-pill">{r.targetType}</span>
-            <p className="question-card__title" style={{ marginTop: 8 }}>
-              {r.targetPreview}
-            </p>
-            <p className="muted-text">
-              Reported by {r.reporter.displayName}: {r.reason}
-            </p>
-            {r.targetType === "QUESTION" ? (
-              <a href={`/questions/${r.targetId}`} target="_blank" rel="noreferrer">
-                Open question →
-              </a>
-            ) : null}
-            <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-              <button className="btn btn--ghost" onClick={() => act(r.id, "dismiss")}>
-                Dismiss
-              </button>
-              <button className="btn" onClick={() => act(r.id, "action")}>
-                Mark actioned
-              </button>
+        {rows.map((r) => {
+          const key = `${r.targetType}:${r.targetId}`;
+          const reasons = Object.entries(r.reasonMix)
+            .map(([k, v]) => `${k} (${v})`)
+            .join(" · ");
+          return (
+            <div key={key} className="card">
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <span className="status-pill">{r.targetType}</span>
+                <span className="status-pill" style={{ background: r.severity === "HIGH" ? "#fee2e2" : undefined, color: r.severity === "HIGH" ? "#b91c1c" : undefined }}>
+                  {r.severity} SLA
+                </span>
+                {r.overdue && (
+                  <span className="status-pill" style={{ background: "#fef3c7", color: "#b45309" }}>
+                    &gt;24h OVERDUE
+                  </span>
+                )}
+                {r.isHidden && <span className="status-pill">Hidden</span>}
+                {r.hasOpenDispute && <span className="status-pill">Has open dispute</span>}
+                <span className="muted-text" style={{ fontSize: 12.5 }}>
+                  {r.reporterCount} distinct reporter{r.reporterCount === 1 ? "" : "s"}
+                </span>
+              </div>
+
+              <p className="question-card__title" style={{ marginTop: 8 }}>
+                {r.currentContent ?? "(removed)"}
+              </p>
+              <p className="muted-text" style={{ fontSize: 13 }}>
+                Reasons: {reasons}
+              </p>
+              {r.notes.length > 0 && (
+                <p className="muted-text" style={{ fontSize: 12.5 }}>
+                  Notes: {r.notes.join(" | ")}
+                </p>
+              )}
+              {r.snapshot && (
+                <details style={{ marginBottom: 8, fontSize: 12.5 }}>
+                  <summary style={{ cursor: "pointer" }}>View server snapshot at report time</summary>
+                  <pre style={{ whiteSpace: "pre-wrap", fontSize: 11.5, marginTop: 6 }}>
+                    {JSON.stringify(r.snapshot, null, 2)}
+                  </pre>
+                </details>
+              )}
+              {r.author && (
+                <p className="muted-text" style={{ fontSize: 12.5 }}>
+                  Author: <strong>{r.author.displayName}</strong> · {r.author.totalCalls} calls · {r.author.points} pts ·{" "}
+                  {r.author.priorReports} prior reports · {r.author.priorActions} prior actions
+                </p>
+              )}
+              {r.targetUrl && (
+                <a href={r.targetUrl} target="_blank" rel="noreferrer" style={{ fontSize: 13 }}>
+                  Open target →
+                </a>
+              )}
+
+              <input
+                type="text"
+                placeholder="Optional audit note…"
+                value={noteByKey[key] ?? ""}
+                onChange={(e) => setNoteByKey((m) => ({ ...m, [key]: e.target.value }))}
+                style={{ width: "100%", marginTop: 8, marginBottom: 8 }}
+              />
+
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {(
+                  [
+                    ["DISMISS", "Dismiss"],
+                    ["HIDE", "Hide"],
+                    ["DELETE", "Delete"],
+                    ["WARN", "Warn author"],
+                    ["SUSPEND_7D", "Suspend 7d"],
+                    ["SUSPEND_PERMANENT", "Suspend perm"],
+                    ["RESTORE", "Restore"],
+                  ] as [ModerationActionType, string][]
+                ).map(([action, label]) => (
+                  <button
+                    key={action}
+                    type="button"
+                    className={action === "DISMISS" || action === "RESTORE" ? "btn btn--ghost" : "btn"}
+                    disabled={busyKey === key}
+                    onClick={() => act(r, action)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -265,6 +344,12 @@ function AnalyticsTab() {
                 ["reveal_open", "Reveal opens"],
                 ["next_flash_call", "Next flash calls"],
                 ["circle_join_after_flash", "Circle join post-flash"],
+                ["report_submitted", "Reports filed"],
+                ["report_reviewed", "Reports reviewed"],
+                ["block_created", "Blocks"],
+                ["mute_created", "Mutes"],
+                ["auto_hide_triggered", "Auto-hides"],
+                ["appeal_submitted", "Appeals"],
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="stat-tile">

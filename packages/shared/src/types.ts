@@ -12,6 +12,7 @@ import type {
   ProfileVisibility,
   NotificationCategory,
   EmailDigestFrequency,
+  ModerationActionType,
 } from "./enums.js";
 import type { QuestionOutcomes } from "./outcomes.js";
 
@@ -529,6 +530,56 @@ export interface NotificationAuditRowDTO {
 export interface NotificationsResponse {
   notifications: NotificationDTO[];
   unreadCount: number;
+}
+
+export interface BlockedMutedUserDTO {
+  userId: string;
+  displayName: string;
+  username: string | null;
+  createdAt: string;
+}
+
+export interface SafetyListDTO {
+  blocked: BlockedMutedUserDTO[];
+  muted: BlockedMutedUserDTO[];
+}
+
+export interface GroupedReportDTO {
+  targetType: ReportTargetType;
+  targetId: string;
+  targetUrl: string | null;
+  reporterCount: number;
+  reasonMix: Record<string, number>;
+  severity: "HIGH" | "MEDIUM" | "NORMAL";
+  oldestCreatedAt: string;
+  overdue: boolean;
+  snapshot: Record<string, unknown> | null;
+  currentContent: string | null;
+  isHidden: boolean;
+  hasOpenDispute: boolean;
+  notes: string[];
+  author: {
+    id: string;
+    displayName: string;
+    createdAt: string;
+    totalCalls: number;
+    points: number;
+    priorReports: number;
+    priorActions: number;
+    suspendedUntil: string | null;
+  } | null;
+}
+
+export interface ModerationAuditDTO {
+  id: string;
+  adminName: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  targetAuthorId: string | null;
+  action: ModerationActionType;
+  reasonCode: string;
+  note: string | null;
+  createdAt: string;
 }
 
 export interface AdminAnalyticsDTO {

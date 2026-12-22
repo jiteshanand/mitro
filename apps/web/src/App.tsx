@@ -20,6 +20,7 @@ import { ChallengePage } from "./pages/ChallengePage.js";
 import { ProfilePage } from "./pages/ProfilePage.js";
 import { PublicProfilePage } from "./pages/PublicProfilePage.js";
 import { NotificationsPage } from "./pages/NotificationsPage.js";
+import { RulesPage } from "./pages/RulesPage.js";
 import { MyForecastStatsPage } from "./pages/MyForecastStatsPage.js";
 import { PublicForecastStatsPage } from "./pages/PublicForecastStatsPage.js";
 import { LoginPage } from "./pages/LoginPage.js";
@@ -317,6 +318,7 @@ function AppShell() {
               }
             />
             <Route path="/about" element={<AboutPage />} />
+            <Route path="/rules" element={<RulesPage />} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms" element={<TermsPage />} />
             <Route

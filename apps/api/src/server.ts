@@ -11,6 +11,7 @@ import { leaderboardRoutes } from "./routes/leaderboard.js";
 import { commentRoutes } from "./routes/comments.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { reportRoutes } from "./routes/reports.js";
+import { safetyRoutes } from "./routes/safety.js";
 import { userRoutes } from "./routes/users.js";
 import { shareRoutes } from "./routes/share.js";
 import { groupRoutes } from "./routes/groups.js";
@@ -71,6 +72,7 @@ async function main() {
   await app.register(commentRoutes);
   await app.register(notificationRoutes);
   await app.register(reportRoutes);
+  await app.register(safetyRoutes);
   await app.register(userRoutes);
   await app.register(shareRoutes);
   await app.register(groupRoutes);

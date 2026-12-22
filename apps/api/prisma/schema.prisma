@@ -93,6 +93,29 @@ enum DisputeStatus {
 enum ReportTargetType {
   QUESTION
   COMMENT
+  USER
+  GROUP
+}
+
+enum ReportReason {
+  SPAM_SCAM
+  HARASSMENT_ABUSE
+  HATE
+  SEXUAL_CONTENT
+  MISINFORMATION
+  IMPERSONATION
+  ILLEGAL_CONTENT
+  OTHER
+}
+
+enum ModerationActionType {
+  DISMISS
+  HIDE
+  DELETE
+  WARN
+  SUSPEND_7D
+  SUSPEND_PERMANENT
+  RESTORE
 }
 
 enum ReportStatus {
@@ -196,6 +219,9 @@ model User {
   showRecentResolved   Boolean           @default(true)
   showOpenCalls        Boolean           @default(false)
   showCirclesCount     Boolean           @default(false)
+  // Safety & moderation suspension state (blocks write actions: vote, ask, comment, invite).
+  suspendedUntil       DateTime?
+  suspendedReason      String?
   createdAt         DateTime   @default(now())
 
   // Lightweight referral attribution: every user gets a short code baked into
@@ -219,6 +245,11 @@ model User {
   notifications     Notification[]
   following         UserFollow[]     @relation("UserFollowing")
   followers         UserFollow[]     @relation("UserFollowers")
+  blocksGiven       UserBlock[]      @relation("BlocksGiven")
+  blocksReceived    UserBlock[]      @relation("BlocksReceived")
+  mutesGiven        UserMute[]       @relation("MutesGiven")
+  mutesReceived     UserMute[]       @relation("MutesReceived")
+  moderationLogs    ModerationAuditLog[] @relation("AdminModerationLogs")
   resolvedQuestions Question[]       @relation("ResolvedByAdmin")
   disputesRaised    Dispute[]        @relation("DisputesRaised")
   disputesResolved  Dispute[]        @relation("DisputesResolvedByAdmin")
@@ -301,6 +332,8 @@ model Question {
   optionA             String?
   optionB             String?
   description         String
+  hiddenAt            DateTime?
+  hiddenReason        String?
   resolutionCriteria  String
   category            String
   status              QuestionStatus @default(PENDING)
@@ -544,6 +577,8 @@ model Comment {
   isHotTake  Boolean   @default(false)
   createdAt  DateTime  @default(now())
   deletedAt  DateTime?
+  hiddenAt   DateTime?
+  hiddenReason String?
   upvotes    CommentUpvote[]
 
   @@index([questionId, createdAt])
@@ -627,20 +662,67 @@ model Dispute {
 }
 
 model Report {
-  id           String           @id @default(uuid())
-  targetType   ReportTargetType
-  targetId     String
-  reporterId   String
-  reporter     User             @relation("ReportsFiled", fields: [reporterId], references: [id], onDelete: Cascade)
-  reason       String
-  status       ReportStatus     @default(PENDING)
-  reviewedById String?
-  reviewedBy   User?            @relation("ReportsReviewedByAdmin", fields: [reviewedById], references: [id])
-  createdAt    DateTime         @default(now())
-  reviewedAt   DateTime?
+  id             String                @id @default(uuid())
+  targetType     ReportTargetType
+  targetId       String
+  targetAuthorId String?
+  reporterId     String
+  reporter       User                  @relation("ReportsFiled", fields: [reporterId], references: [id], onDelete: Cascade)
+  reason         String
+  note           String?
+  snapshot       Json?
+  targetUrl      String?
+  status         ReportStatus          @default(PENDING)
+  actionTaken    ModerationActionType?
+  actionNote     String?
+  reviewedById   String?
+  reviewedBy     User?                 @relation("ReportsReviewedByAdmin", fields: [reviewedById], references: [id])
+  createdAt      DateTime              @default(now())
+  reviewedAt     DateTime?
 
   @@index([status])
   @@index([targetType, targetId])
+  @@index([reporterId, createdAt])
+}
+
+model UserBlock {
+  id        String   @id @default(uuid())
+  blockerId String
+  blocker   User     @relation("BlocksGiven", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User     @relation("BlocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model UserMute {
+  id        String   @id @default(uuid())
+  muterId   String
+  muter     User     @relation("MutesGiven", fields: [muterId], references: [id], onDelete: Cascade)
+  mutedId   String
+  muted     User     @relation("MutesReceived", fields: [mutedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([muterId, mutedId])
+  @@index([mutedId])
+}
+
+model ModerationAuditLog {
+  id             String               @id @default(uuid())
+  adminId        String
+  admin          User                 @relation("AdminModerationLogs", fields: [adminId], references: [id])
+  targetType     ReportTargetType
+  targetId       String
+  targetAuthorId String?
+  action         ModerationActionType
+  reasonCode     String
+  note           String?
+  createdAt      DateTime             @default(now())
+
+  @@index([createdAt])
+  @@index([targetAuthorId])
 }
 
 // One per (question, challenger) — re-clicking "Challenge a friend" on the

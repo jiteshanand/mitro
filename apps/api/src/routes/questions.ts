@@ -23,6 +23,7 @@ import {
   type VoteVisibility,
 } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
+import { checkSuspendedError, getBlockedUserIds, getHiddenAuthorIds } from "../lib/safety.js";
 import { recordAnalyticsEvent } from "./events.js";
 import { computeAggregate, getCachedAggregate, maybeRecordSnapshot, visibleAggregate, weighTally } from "../lib/aggregate.js";
 import { computeQualityRating, getCachedQualityRating } from "../lib/rating.js";
@@ -96,6 +97,7 @@ type QuestionWithAuthor = {
   createdAt: Date;
   updatedAt: Date;
   flashMinutes: number | null;
+  hiddenAt?: Date | null;
   leagueId: string | null;
   matchFixture: string | null;
   hiddenVotes: boolean;
@@ -346,7 +348,17 @@ export async function listQuestionSummaries(
     take: 100,
   })) as QuestionWithAuthor[];
 
-  const questionIds = questions.map((q) => q.id);
+  const [hiddenAuthorIds, blockedIds] = await Promise.all([
+    getHiddenAuthorIds(viewerId),
+    getBlockedUserIds(viewerId),
+  ]);
+  const visibleQuestions = questions.filter((q) => {
+    if (q.hiddenAt && q.authorId !== viewerId) return false;
+    // In public feeds, hide questions by blocked/muted authors; in shared private circles, keep aggregates visible.
+    if (!q.groupId && hiddenAuthorIds.has(q.authorId)) return false;
+    return true;
+  });
+  const questionIds = visibleQuestions.map((q) => q.id);
 
   const myVoteByQuestion = viewerId
     ? new Map<string, MyVote>(
@@ -410,7 +422,7 @@ export async function listQuestionSummaries(
   }
 
   const summaries: QuestionSummaryDTO[] = await Promise.all(
-    questions.map(async (q) => {
+    visibleQuestions.map(async (q) => {
       const [aggregate, quality] = await Promise.all([getCachedAggregate(q.id), getCachedQualityRating(q.id)]);
       const hiddenNow = votesHiddenNow(q);
       const isLiveFlash = q.flashMinutes !== null && q.status === "OPEN" && q.closesAt > now;
@@ -429,7 +441,10 @@ export async function listQuestionSummaries(
         closesAt: q.closesAt.toISOString(),
         createdAt: q.createdAt.toISOString(),
         updatedAt: q.updatedAt.toISOString(),
-        author: authorToPublic(q.author),
+        author:
+          q.groupId && blockedIds.has(q.authorId)
+            ? { ...authorToPublic(q.author), displayName: "Circle member", username: null, profileVisible: false }
+            : authorToPublic(q.author),
         aggregate: visibleAggregate(aggregate, hiddenNow),
         quality,
         commentCount: commentCountByQuestion.get(q.id) ?? 0,
@@ -638,6 +653,8 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
   app.post("/questions", { preHandler: app.authenticate }, async (request, reply) => {
     const body = createQuestionSchema.parse(request.body);
     const authorId = request.authUser!.sub;
+    const susp = await checkSuspendedError(authorId);
+    if (susp) return reply.code(403).send({ error: susp });
 
     if (body.groupId) {
       const member = await prisma.groupMember.findUnique({
@@ -934,9 +951,14 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const body = castVoteSchema.parse(request.body);
     const userId = request.authUser!.sub;
+    const susp = await checkSuspendedError(userId);
+    if (susp) return reply.code(403).send({ error: susp });
 
     const question = await prisma.question.findUnique({ where: { id } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
+    if (question.hiddenAt) {
+      return reply.code(400).send({ error: "Calls are frozen while this question is under moderator review" });
+    }
     if (!(await canAccessQuestion(question, userId))) return reply.code(404).send({ error: "Question not found" });
 
     // Everything from here is inside one transaction, behind a row lock on

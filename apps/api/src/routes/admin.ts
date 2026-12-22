@@ -5,7 +5,10 @@ import {
   upholdDisputeSchema,
   dismissDisputeSchema,
   reviewReportSchema,
+  moderationGroupActionSchema,
   type AdminAnalyticsDTO,
+  type GroupedReportDTO,
+  type ModerationAuditDTO,
   type PublicUser,
   type QuestionSummaryDTO,
   type ReportDTO,
@@ -261,6 +264,282 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       data: { status: "ACTIONED", reviewedAt: new Date(), reviewedById: adminId },
     });
     return reply.send({ id, status: "ACTIONED" });
+  });
+
+  app.get("/admin/reports/grouped", guards, async () => {
+    const pending = await prisma.report.findMany({
+      where: { status: "PENDING" },
+      orderBy: { createdAt: "asc" },
+    });
+
+    const groups = new Map<string, typeof pending>();
+    for (const r of pending) {
+      const key = `${r.targetType}:${r.targetId}`;
+      const list = groups.get(key) ?? [];
+      list.push(r);
+      groups.set(key, list);
+    }
+
+    const qIds = pending.filter((r) => r.targetType === "QUESTION").map((r) => r.targetId);
+    const cIds = pending.filter((r) => r.targetType === "COMMENT").map((r) => r.targetId);
+    const uIds = pending.filter((r) => r.targetType === "USER").map((r) => r.targetId);
+    const gIds = pending.filter((r) => r.targetType === "GROUP").map((r) => r.targetId);
+    const authorIds = Array.from(new Set(pending.map((r) => r.targetAuthorId).filter((x): x is string => Boolean(x))));
+
+    const [questions, comments, users, groupsDb, openDisputes, authors, priorReportCounts, priorActionCounts] = await Promise.all([
+      qIds.length > 0 ? prisma.question.findMany({ where: { id: { in: qIds } }, select: { id: true, title: true, hiddenAt: true, status: true } }) : [],
+      cIds.length > 0 ? prisma.comment.findMany({ where: { id: { in: cIds } }, select: { id: true, body: true, hiddenAt: true, deletedAt: true } }) : [],
+      uIds.length > 0 ? prisma.user.findMany({ where: { id: { in: uIds } }, select: { id: true, displayName: true, username: true, suspendedUntil: true } }) : [],
+      gIds.length > 0 ? prisma.group.findMany({ where: { id: { in: gIds } }, select: { id: true, name: true } }) : [],
+      qIds.length > 0 ? prisma.dispute.findMany({ where: { questionId: { in: qIds }, status: "OPEN" }, select: { questionId: true } }) : [],
+      authorIds.length > 0
+        ? prisma.user.findMany({
+            where: { id: { in: authorIds } },
+            select: { id: true, displayName: true, createdAt: true, points: true, suspendedUntil: true, _count: { select: { votes: true } } },
+          })
+        : [],
+      authorIds.length > 0
+        ? prisma.report.groupBy({ by: ["targetAuthorId"], where: { targetAuthorId: { in: authorIds } }, _count: { _all: true } })
+        : [],
+      authorIds.length > 0
+        ? prisma.moderationAuditLog.groupBy({ by: ["targetAuthorId"], where: { targetAuthorId: { in: authorIds }, action: { not: "DISMISS" } }, _count: { _all: true } })
+        : [],
+    ]);
+
+    const qById = new Map(questions.map((q) => [q.id, q]));
+    const cById = new Map(comments.map((c) => [c.id, c]));
+    const uById = new Map(users.map((u) => [u.id, u]));
+    const gById = new Map(groupsDb.map((g) => [g.id, g]));
+    const disputeSet = new Set(openDisputes.map((d) => d.questionId));
+    const authorById = new Map(authors.map((a) => [a.id, a]));
+    const priorRepMap = new Map(priorReportCounts.map((r) => [r.targetAuthorId ?? "", r._count._all]));
+    const priorActMap = new Map(priorActionCounts.map((r) => [r.targetAuthorId ?? "", r._count._all]));
+
+    const HIGH_REASONS = new Set(["ILLEGAL_CONTENT", "SEXUAL_CONTENT", "HARASSMENT_ABUSE"]);
+    const MED_REASONS = new Set(["HATE", "IMPERSONATION", "MISINFORMATION"]);
+    const now = Date.now();
+
+    const rows: GroupedReportDTO[] = [];
+    for (const list of groups.values()) {
+      const first = list[0]!;
+      const reasonMix: Record<string, number> = {};
+      let severity: "HIGH" | "MEDIUM" | "NORMAL" = "NORMAL";
+      const notes: string[] = [];
+      for (const r of list) {
+        reasonMix[r.reason] = (reasonMix[r.reason] ?? 0) + 1;
+        if (HIGH_REASONS.has(r.reason)) severity = "HIGH";
+        else if (MED_REASONS.has(r.reason) && severity !== "HIGH") severity = "MEDIUM";
+        if (r.note) notes.push(r.note);
+      }
+
+      let currentContent: string | null = null;
+      let isHidden = false;
+      if (first.targetType === "QUESTION") {
+        const q = qById.get(first.targetId);
+        currentContent = q ? q.title : "(deleted)";
+        isHidden = Boolean(q?.hiddenAt);
+      } else if (first.targetType === "COMMENT") {
+        const c = cById.get(first.targetId);
+        currentContent = c && !c.deletedAt ? c.body : "(deleted)";
+        isHidden = Boolean(c?.hiddenAt);
+      } else if (first.targetType === "USER") {
+        const u = uById.get(first.targetId);
+        currentContent = u ? `${u.displayName}${u.username ? ` (@${u.username})` : ""}` : "(deleted)";
+        isHidden = Boolean(u?.suspendedUntil && u.suspendedUntil.getTime() > now);
+      } else if (first.targetType === "GROUP") {
+        const g = gById.get(first.targetId);
+        currentContent = g ? g.name : "(deleted)";
+      }
+
+      const authorObj = first.targetAuthorId ? authorById.get(first.targetAuthorId) : null;
+      rows.push({
+        targetType: first.targetType,
+        targetId: first.targetId,
+        targetUrl: first.targetUrl,
+        reporterCount: new Set(list.map((r) => r.reporterId)).size,
+        reasonMix,
+        severity,
+        oldestCreatedAt: first.createdAt.toISOString(),
+        overdue: now - first.createdAt.getTime() > 24 * 3600_000,
+        snapshot: (first.snapshot as Record<string, unknown> | null) ?? null,
+        currentContent,
+        isHidden,
+        hasOpenDispute: first.targetType === "QUESTION" && disputeSet.has(first.targetId),
+        notes,
+        author: authorObj
+          ? {
+              id: authorObj.id,
+              displayName: authorObj.displayName,
+              createdAt: authorObj.createdAt.toISOString(),
+              totalCalls: authorObj._count.votes,
+              points: authorObj.points,
+              priorReports: priorRepMap.get(authorObj.id) ?? 0,
+              priorActions: priorActMap.get(authorObj.id) ?? 0,
+              suspendedUntil: authorObj.suspendedUntil?.toISOString() ?? null,
+            }
+          : null,
+      });
+    }
+
+    const sevWeight = { HIGH: 0, MEDIUM: 1, NORMAL: 2 };
+    rows.sort(
+      (a, b) =>
+        sevWeight[a.severity] - sevWeight[b.severity] ||
+        new Date(a.oldestCreatedAt).getTime() - new Date(b.oldestCreatedAt).getTime(),
+    );
+    return { rows };
+  });
+
+  app.post("/admin/reports/group-action", guards, async (request, reply) => {
+    const body = moderationGroupActionSchema.parse(request.body);
+    const adminId = request.authUser!.sub;
+    const now = new Date();
+
+    const pending = await prisma.report.findMany({
+      where: { targetType: body.targetType, targetId: body.targetId, status: "PENDING" },
+      orderBy: { createdAt: "asc" },
+    });
+
+    const targetAuthorId = pending[0]?.targetAuthorId ?? (body.targetType === "USER" ? body.targetId : null);
+    const oldest = pending[0]?.createdAt ?? now;
+    const hoursToReview = Math.round(((now.getTime() - oldest.getTime()) / 3600_000) * 10) / 10;
+
+    await prisma.$transaction(async (tx) => {
+      if (body.action === "HIDE") {
+        if (body.targetType === "QUESTION") {
+          await tx.question.updateMany({ where: { id: body.targetId }, data: { hiddenAt: now, hiddenReason: body.note ?? body.reasonCode } });
+        } else if (body.targetType === "COMMENT") {
+          await tx.comment.updateMany({ where: { id: body.targetId }, data: { hiddenAt: now, hiddenReason: body.note ?? body.reasonCode } });
+        }
+      } else if (body.action === "DELETE") {
+        if (body.targetType === "QUESTION") {
+          await tx.question.updateMany({ where: { id: body.targetId }, data: { status: "WITHDRAWN", hiddenAt: now, hiddenReason: body.note ?? body.reasonCode } });
+        } else if (body.targetType === "COMMENT") {
+          await tx.comment.updateMany({ where: { id: body.targetId }, data: { deletedAt: now, hiddenAt: now } });
+        }
+      } else if (body.action === "RESTORE") {
+        if (body.targetType === "QUESTION") {
+          await tx.question.updateMany({ where: { id: body.targetId }, data: { hiddenAt: null, hiddenReason: null } });
+        } else if (body.targetType === "COMMENT") {
+          await tx.comment.updateMany({ where: { id: body.targetId }, data: { hiddenAt: null, hiddenReason: null, deletedAt: null } });
+        } else if (targetAuthorId) {
+          await tx.user.updateMany({ where: { id: targetAuthorId }, data: { suspendedUntil: null, suspendedReason: null } });
+        }
+      } else if ((body.action === "SUSPEND_7D" || body.action === "SUSPEND_PERMANENT") && targetAuthorId) {
+        const until = body.action === "SUSPEND_7D" ? new Date(now.getTime() + 7 * 86_400_000) : new Date("2099-12-31T23:59:59.000Z");
+        await tx.user.update({
+          where: { id: targetAuthorId },
+          data: { suspendedUntil: until, suspendedReason: body.note ?? body.reasonCode },
+        });
+        // Hide suspended user's open questions (calls frozen, voided only by explicit moderator decision).
+        await tx.question.updateMany({
+          where: { authorId: targetAuthorId, status: "OPEN", hiddenAt: null },
+          data: { hiddenAt: now, hiddenReason: "Author suspended" },
+        });
+      }
+
+      if (pending.length > 0) {
+        await tx.report.updateMany({
+          where: { id: { in: pending.map((p) => p.id) } },
+          data: {
+            status: body.action === "DISMISS" ? "DISMISSED" : "ACTIONED",
+            actionTaken: body.action,
+            actionNote: body.note ?? null,
+            reviewedById: adminId,
+            reviewedAt: now,
+          },
+        });
+      }
+
+      await tx.moderationAuditLog.create({
+        data: {
+          adminId,
+          targetType: body.targetType,
+          targetId: body.targetId,
+          targetAuthorId,
+          action: body.action,
+          reasonCode: body.reasonCode,
+          note: body.note ?? null,
+        },
+      });
+    });
+
+    // Notify author (system notification with appeal path) for enforcement actions.
+    if (targetAuthorId && body.action !== "DISMISS") {
+      const actionDesc =
+        body.action === "RESTORE"
+          ? "Content or account access has been restored after moderator review."
+          : body.action === "WARN"
+            ? `Moderator warning (${body.reasonCode}). Please review Mitro's community rules.`
+            : body.action === "SUSPEND_7D"
+              ? `Your account has been suspended for 7 days (${body.reasonCode}). You may submit an appeal.`
+              : body.action === "SUSPEND_PERMANENT"
+                ? `Your account has been suspended (${body.reasonCode}). You may submit an appeal.`
+                : `Your content was moderated (${body.action.toLowerCase()} · ${body.reasonCode}). You may submit an appeal.`;
+      await prisma.notification
+        .create({
+          data: {
+            userId: targetAuthorId,
+            type: "SYSTEM_NOTICE",
+            title: body.action === "RESTORE" ? "Moderation review update" : "Moderation notice",
+            message: actionDesc,
+            deepLink: "/rules#appeal",
+          },
+        })
+        .catch(() => {});
+    }
+
+    // Notify reporters with privacy-safe outcome category only (never naming actions against another user).
+    const reporterIds = Array.from(new Set(pending.map((p) => p.reporterId)));
+    if (reporterIds.length > 0) {
+      const outcomeMsg =
+        body.action === "DISMISS" || body.action === "RESTORE"
+          ? "Your report was reviewed — the reported content was kept."
+          : "Your report was reviewed — action was taken under our community rules.";
+      await prisma.notification
+        .createMany({
+          data: reporterIds.map((uid) => ({
+            userId: uid,
+            type: "SYSTEM_NOTICE",
+            title: "Report reviewed",
+            message: outcomeMsg,
+            deepLink: "/notifications",
+          })),
+        })
+        .catch(() => {});
+    }
+
+    await prisma.analyticsEvent
+      .create({
+        data: {
+          name: "report_reviewed",
+          questionId: body.targetType === "QUESTION" ? body.targetId : null,
+          meta: { action: body.action, hoursToReview, count: pending.length },
+        },
+      })
+      .catch(() => {});
+
+    return reply.send({ ok: true, reviewedCount: pending.length, action: body.action });
+  });
+
+  app.get("/admin/moderation/audit", guards, async () => {
+    const logs = await prisma.moderationAuditLog.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 60,
+      include: { admin: { select: { displayName: true } } },
+    });
+    const rows: ModerationAuditDTO[] = logs.map((l) => ({
+      id: l.id,
+      adminName: l.admin.displayName,
+      targetType: l.targetType,
+      targetId: l.targetId,
+      targetAuthorId: l.targetAuthorId,
+      action: l.action,
+      reasonCode: l.reasonCode,
+      note: l.note,
+      createdAt: l.createdAt.toISOString(),
+    }));
+    return { rows };
   });
 
   app.get("/admin/signups/suspicious", guards, async (): Promise<SuspiciousSignupDTO[]> => {

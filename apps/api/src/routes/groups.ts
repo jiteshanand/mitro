@@ -18,6 +18,7 @@ import {
 } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { notifyCircleMemberJoined, notifyCircleNudge } from "../lib/notify.js";
+import { checkSuspendedError, getBlockedUserIds } from "../lib/safety.js";
 import type { JwtPayload } from "../lib/auth-plugin.js";
 import { isValidStandingsShareSignature, standingsShareSignature } from "../lib/shareSignature.js";
 import { notifyCircleWeeklyWinner } from "../lib/notify.js";
@@ -242,14 +243,20 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { joinedAt: "asc" },
     });
 
-    const [summary, outcomes] = await Promise.all([toSummaryDto(group, userId), computeResolvedOutcomes({ groupId: id })]);
+    const [summary, outcomes, blockedIds] = await Promise.all([
+      toSummaryDto(group, userId),
+      computeResolvedOutcomes({ groupId: id }),
+      getBlockedUserIds(userId),
+    ]);
+    const isOwner = membership.role === "OWNER";
     const detail: GroupDetailDTO = {
       ...summary,
       members: members.map((m) => {
         const acc = outcomes.get(m.user.id);
+        const hideName = !isOwner && blockedIds.has(m.user.id);
         return {
           userId: m.user.id,
-          displayName: m.user.displayName,
+          displayName: hideName ? "Circle member" : m.user.displayName,
           role: m.role,
           joinedAt: m.joinedAt.toISOString(),
           points: acc?.points ?? 0,
@@ -308,6 +315,8 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
   app.post("/groups/:id/nudge", { preHandler: app.authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const userId = request.authUser!.sub;
+    const susp = await checkSuspendedError(userId);
+    if (susp) return reply.code(403).send({ error: susp });
     const membership = await requireMembership(id, userId);
     if (!membership) return reply.code(404).send({ error: "Group not found" });
 

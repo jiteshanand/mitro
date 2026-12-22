@@ -122,8 +122,44 @@ export type DisputeStatus = (typeof DisputeStatus)[keyof typeof DisputeStatus];
 export const ReportTargetType = {
   QUESTION: "QUESTION",
   COMMENT: "COMMENT",
+  USER: "USER",
+  GROUP: "GROUP",
 } as const;
 export type ReportTargetType = (typeof ReportTargetType)[keyof typeof ReportTargetType];
+
+export const ReportReason = {
+  SPAM_SCAM: "SPAM_SCAM",
+  HARASSMENT_ABUSE: "HARASSMENT_ABUSE",
+  HATE: "HATE",
+  SEXUAL_CONTENT: "SEXUAL_CONTENT",
+  MISINFORMATION: "MISINFORMATION",
+  IMPERSONATION: "IMPERSONATION",
+  ILLEGAL_CONTENT: "ILLEGAL_CONTENT",
+  OTHER: "OTHER",
+} as const;
+export type ReportReason = (typeof ReportReason)[keyof typeof ReportReason];
+
+export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
+  SPAM_SCAM: "Spam or scam",
+  HARASSMENT_ABUSE: "Harassment or abuse",
+  HATE: "Hate speech",
+  SEXUAL_CONTENT: "Sexual content",
+  MISINFORMATION: "Misinformation on a resolved/closing question",
+  IMPERSONATION: "Impersonation",
+  ILLEGAL_CONTENT: "Illegal content",
+  OTHER: "Other",
+};
+
+export const ModerationActionType = {
+  DISMISS: "DISMISS",
+  HIDE: "HIDE",
+  DELETE: "DELETE",
+  WARN: "WARN",
+  SUSPEND_7D: "SUSPEND_7D",
+  SUSPEND_PERMANENT: "SUSPEND_PERMANENT",
+  RESTORE: "RESTORE",
+} as const;
+export type ModerationActionType = (typeof ModerationActionType)[keyof typeof ModerationActionType];
 
 export const ReportStatus = {
   PENDING: "PENDING",

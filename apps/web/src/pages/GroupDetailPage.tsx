@@ -22,6 +22,7 @@ import { CircleChallenge, buildStandingsShare } from "../components/CircleChalle
 import { ShareMenu } from "../components/ShareMenu.js";
 import { CircleChecklist, STANDINGS_VIEWED_KEY } from "../components/CircleChecklist.js";
 import { FlashRooms, isLiveFlashRoom } from "../components/feed/FlashRooms.js";
+import { ReportModal } from "../components/ReportModal.js";
 
 type Tab = "questions" | "standings" | "members" | "disputes";
 type Board = "week" | "all" | "flash";
@@ -46,6 +47,7 @@ export function GroupDetailPage() {
   const [questions, setQuestions] = useState<QuestionSummaryDTO[] | null>(null);
   const [standings, setStandings] = useState<StandingDTO[] | null>(null);
   const [flashStandings, setFlashStandings] = useState<StandingDTO[] | null>(null);
+  const [reportingCircle, setReportingCircle] = useState(false);
   const [challenge, setChallenge] = useState<CircleChallengeDTO | null>(null);
   const [board, setBoard] = useState<Board>("week");
   const [tab, setTab] = useState<Tab>("questions");
@@ -199,8 +201,21 @@ export function GroupDetailPage() {
             <Link className="btn" to={`/new?groupId=${group.id}`}>
               + Ask in this circle
             </Link>
+            {!group.isOwner && (
+              <button type="button" className="btn btn--ghost" onClick={() => setReportingCircle(true)}>
+                Report
+              </button>
+            )}
           </div>
         </div>
+        {reportingCircle && (
+          <ReportModal
+            targetType="GROUP"
+            targetId={group.id}
+            targetLabel={`circle "${group.name}"`}
+            onClose={() => setReportingCircle(false)}
+          />
+        )}
 
         <div className="chead__tabs" role="tablist" aria-label="Circle sections">
           {(

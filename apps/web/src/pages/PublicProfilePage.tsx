@@ -6,6 +6,7 @@ import { useAuth } from "../lib/AuthContext.js";
 import { trackEvent } from "../lib/analytics.js";
 import { QuestionTile } from "../components/QuestionTile.js";
 import { ShareMenu } from "../components/ShareMenu.js";
+import { ReportModal } from "../components/ReportModal.js";
 
 function formatMemberSince(iso: string): string {
   return new Date(iso).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
@@ -22,6 +23,9 @@ export function PublicProfilePage() {
   const [profile, setProfile] = useState<PublicProfileDTO | null>(null);
   const [questions, setQuestions] = useState<QuestionSummaryDTO[]>([]);
   const [followBusy, setFollowBusy] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+  const [confirmBlock, setConfirmBlock] = useState(false);
+  const [safetyMsg, setSafetyMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const trackedRef = useRef<string | null>(null);
 
@@ -197,8 +201,68 @@ export function PublicProfilePage() {
               Privacy settings
             </Link>
           )}
+          {viewer && !isSelf && (
+            <>
+              <button type="button" className="btn btn--ghost" onClick={() => setShowReport(true)}>
+                Report
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={async () => {
+                  await api.muteUser(profile.id);
+                  setSafetyMsg(`Muted ${profile.displayName}. Manage at /me#blocked.`);
+                }}
+              >
+                Mute
+              </button>
+              <button type="button" className="btn btn--ghost" onClick={() => setConfirmBlock(true)}>
+                Block
+              </button>
+            </>
+          )}
         </div>
+        {safetyMsg && <p className="muted-text" style={{ margin: "10px 0 0", fontSize: 13 }}>✓ {safetyMsg}</p>}
       </section>
+
+      {showReport && (
+        <ReportModal
+          targetType="USER"
+          targetId={profile.id}
+          targetLabel={`${profile.displayName}'s profile`}
+          onClose={() => setShowReport(false)}
+        />
+      )}
+
+      {confirmBlock && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setConfirmBlock(false)}>
+          <div className="card safety-modal" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>Block {profile.displayName}?</h3>
+            <p className="muted-text" style={{ fontSize: 13.5, lineHeight: 1.5 }}>
+              Blocking is one-way and silent (they won’t be notified). They won’t be able to follow, challenge, nudge, or
+              trigger social notifications to you, existing follows both ways will be removed, and their questions and
+              comments will be hidden for you. You can unblock anytime at /me#blocked.
+            </p>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              <button type="button" className="btn btn--ghost" onClick={() => setConfirmBlock(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={async () => {
+                  await api.blockUser(profile.id);
+                  setProfile((p) => (p ? { ...p, isFollowing: false } : p));
+                  setConfirmBlock(false);
+                  setSafetyMsg(`Blocked ${profile.displayName}. Manage anytime at /me#blocked.`);
+                }}
+              >
+                Confirm block
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {tr && tr.badges.length > 0 && (
         <div className="badge-row">

@@ -20,6 +20,10 @@ import type {
   NotificationsResponse,
   NotificationAuditRowDTO,
   NotificationPrefsDTO,
+  GroupedReportDTO,
+  ModerationAuditDTO,
+  ModerationGroupActionInput,
+  SafetyListDTO,
   AdminAnalyticsDTO,
   DisputeDTO,
   ReportDTO,
@@ -340,6 +344,25 @@ export const api = {
   nudgeCircle: (groupId: string) =>
     request<{ ok: boolean; sentCount: number }>(`/groups/${groupId}/nudge`, { method: "POST" }),
   getAdminNotificationAudit: () => request<{ rows: NotificationAuditRowDTO[] }>("/admin/notifications/audit"),
+  getSafetyBlocked: () => request<SafetyListDTO>("/safety/blocked"),
+  createReport: (body: { targetType: string; targetId: string; reason: string; note?: string; targetUrl?: string }) =>
+    request<{ id: string; status: string; deduped?: boolean; message?: string }>("/reports", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  blockUser: (userId: string) => request<{ ok: boolean; blocked: boolean }>(`/safety/block/${userId}`, { method: "POST" }),
+  unblockUser: (userId: string) => request<{ ok: boolean; blocked: boolean }>(`/safety/block/${userId}`, { method: "DELETE" }),
+  muteUser: (userId: string) => request<{ ok: boolean; muted: boolean }>(`/safety/mute/${userId}`, { method: "POST" }),
+  unmuteUser: (userId: string) => request<{ ok: boolean; muted: boolean }>(`/safety/mute/${userId}`, { method: "DELETE" }),
+  submitSafetyAppeal: (message: string) =>
+    request<{ ok: boolean; message: string }>("/safety/appeal", { method: "POST", body: JSON.stringify({ message }) }),
+  getGroupedAdminReports: () => request<{ rows: GroupedReportDTO[] }>("/admin/reports/grouped"),
+  applyModerationGroupAction: (body: ModerationGroupActionInput) =>
+    request<{ ok: boolean; reviewedCount: number; action: string }>("/admin/reports/group-action", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getModerationAudit: () => request<{ rows: ModerationAuditDTO[] }>("/admin/moderation/audit"),
 
   getAdminAnalytics: () => request<AdminAnalyticsDTO>("/admin/analytics"),
   getSiteSettings: () => request<SiteSettingsDTO>("/settings"),

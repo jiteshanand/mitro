@@ -8,6 +8,7 @@ import type {
   ProfilePrivacyDTO,
   ProfileVisibility,
   ReferralStatsDTO,
+  SafetyListDTO,
   StreakDTO,
 } from "@mitro/shared";
 import { api } from "../lib/api.js";
@@ -43,6 +44,7 @@ export function ProfilePage() {
   const [notifPrefs, setNotifPrefs] = useState<NotificationPrefsDTO | null>(null);
   const [notifMsg, setNotifMsg] = useState<string | null>(null);
   const [savingNotif, setSavingNotif] = useState(false);
+  const [safetyList, setSafetyList] = useState<SafetyListDTO | null>(null);
   const [usernameDraft, setUsernameDraft] = useState("");
   const [privacyMsg, setPrivacyMsg] = useState<string | null>(null);
   const [privacyErr, setPrivacyErr] = useState<string | null>(null);
@@ -67,6 +69,7 @@ export function ProfilePage() {
       })
       .catch(() => {});
     api.getNotificationPrefs().then(setNotifPrefs).catch(() => {});
+    api.getSafetyBlocked().then(setSafetyList).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -76,7 +79,10 @@ export function ProfilePage() {
     if (location.hash === "#notifications" && notifPrefs) {
       document.getElementById("notifications")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-  }, [location.hash, privacy, notifPrefs]);
+    if (location.hash === "#blocked" && safetyList) {
+      document.getElementById("blocked")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [location.hash, privacy, notifPrefs, safetyList]);
 
   if (error) return <p className="error-text">{error}</p>;
   if (!karma || !streak || !user) return <p className="muted-text">Loading…</p>;
@@ -512,6 +518,72 @@ export function ProfilePage() {
           )}
 
           {notifMsg && <p className="muted-text" style={{ margin: "8px 0 0", color: "var(--good)" }}>✓ {notifMsg}</p>}
+        </section>
+      )}
+
+      {safetyList && (
+        <section id="blocked" className="card ppriv">
+          <div className="ppriv__head">
+            <div>
+              <h3 style={{ margin: 0 }}>Blocked &amp; muted accounts</h3>
+              <p className="muted-text" style={{ margin: "3px 0 0", fontSize: 13 }}>
+                Blocking is one-way and silent. Unblocking does not restore prior follows.
+              </p>
+            </div>
+            <Link to="/rules" className="btn btn--ghost">
+              Community rules →
+            </Link>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <strong style={{ fontSize: 13 }}>Blocked ({safetyList.blocked.length})</strong>
+            {safetyList.blocked.length === 0 ? (
+              <p className="muted-text" style={{ margin: 0, fontSize: 13 }}>No blocked accounts.</p>
+            ) : (
+              safetyList.blocked.map((b) => (
+                <div key={b.userId} className="safety-row">
+                  <span>
+                    <strong>{b.displayName}</strong>
+                    {b.username && <span className="muted-text"> @{b.username}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={async () => {
+                      await api.unblockUser(b.userId);
+                      setSafetyList((s) => (s ? { ...s, blocked: s.blocked.filter((x) => x.userId !== b.userId) } : s));
+                    }}
+                  >
+                    Unblock
+                  </button>
+                </div>
+              ))
+            )}
+
+            <strong style={{ fontSize: 13, marginTop: 6 }}>Muted ({safetyList.muted.length})</strong>
+            {safetyList.muted.length === 0 ? (
+              <p className="muted-text" style={{ margin: 0, fontSize: 13 }}>No muted accounts.</p>
+            ) : (
+              safetyList.muted.map((m) => (
+                <div key={m.userId} className="safety-row">
+                  <span>
+                    <strong>{m.displayName}</strong>
+                    {m.username && <span className="muted-text"> @{m.username}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn--ghost"
+                    onClick={async () => {
+                      await api.unmuteUser(m.userId);
+                      setSafetyList((s) => (s ? { ...s, muted: s.muted.filter((x) => x.userId !== m.userId) } : s));
+                    }}
+                  >
+                    Unmute
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
         </section>
       )}
 

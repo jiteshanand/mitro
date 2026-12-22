@@ -1,6 +1,7 @@
 import { prisma } from "./prisma.js";
 import { addWeeks, istWeekStart, outcomeLabel, type NotificationType, type QuestionOutcomes } from "@mitro/shared";
 import { computeStandings } from "./standings.js";
+import { getBlockedUserIds, isBlockedEitherWay } from "./safety.js";
 
 const POINT_MILESTONES = [100, 250, 500, 1000] as const;
 const CALL_MILESTONES = [5, 10, 25, 50] as const;
@@ -492,8 +493,13 @@ export async function notifyCircleNudge(
   const dayKey = new Date().toISOString().slice(0, 10);
   const dedupeKey = `circle_nudge:${groupId}:${dayKey}`;
 
+  const senderBlocked = await getBlockedUserIds(senderId);
   const candidates = members.filter(
-    (m) => m.user.notifyInApp && m.user.notifyCircles && (votesByUser.get(m.userId)?.size ?? 0) < openQuestions.length,
+    (m) =>
+      !senderBlocked.has(m.userId) &&
+      m.user.notifyInApp &&
+      m.user.notifyCircles &&
+      (votesByUser.get(m.userId)?.size ?? 0) < openQuestions.length,
   );
   if (candidates.length === 0) return 0;
 
@@ -534,6 +540,7 @@ export async function notifyNewFollower(
   followeeId: string,
 ): Promise<void> {
   if (followerId === followeeId) return;
+  if (await isBlockedEitherWay(followerId, followeeId)) return;
   const followee = await prisma.user.findUnique({
     where: { id: followeeId },
     select: { notifyInApp: true, notifySocial: true },

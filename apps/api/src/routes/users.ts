@@ -13,6 +13,7 @@ import {
 } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { notifyNewFollower } from "../lib/notify.js";
+import { isBlockedEitherWay } from "../lib/safety.js";
 import type { JwtPayload } from "../lib/auth-plugin.js";
 import { computeKarmaFor, isFoundingMember } from "./leaderboard.js";
 import { computeForecastDetail, isScoredStatus } from "../lib/forecastStats.js";
@@ -300,6 +301,9 @@ export async function userRoutes(app: FastifyInstance): Promise<void> {
     if (!target) return reply.code(404).send({ error: "User not found" });
     if (target.id === followerId) return reply.code(400).send({ error: "You can't follow yourself" });
     if (target.profileVisibility === "PRIVATE") return reply.code(403).send({ error: "This profile is private" });
+    if (await isBlockedEitherWay(followerId, target.id)) {
+      return reply.code(403).send({ error: "Unable to follow this user" });
+    }
 
     const existingFollow = await prisma.userFollow.findUnique({
       where: { followerId_followeeId: { followerId, followeeId: target.id } },

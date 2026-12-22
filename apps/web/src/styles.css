@@ -10887,3 +10887,69 @@ input[type="range"].calm-slider::-moz-range-thumb {
   background: rgba(225, 29, 72, 0.12);
   color: #e11d48;
 }
+
+/* ── Safety: Report Modal & /me#blocked ───────────────────────────────────────────────── */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.safety-modal {
+  width: min(480px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.safety-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.safety-modal__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.safety-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.safety-reason {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.safety-reason.is-on {
+  border-color: var(--ink);
+  background: rgba(0, 0, 0, 0.03);
+}
+.safety-modal__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.safety-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}

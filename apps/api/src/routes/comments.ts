@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { createCommentSchema, votesHiddenNow, type CommentDTO, type PublicUser } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
 import { canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
+import { checkSuspendedError, getHiddenAuthorIds } from "../lib/safety.js";
 
 // referralCode is deliberately never looked up here — this builds a PublicUser
 // for someone else's comment author, and a referral code is only ever shown
@@ -39,11 +40,17 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ error: "Question not found" });
     }
 
-    const comments = await prisma.comment.findMany({
+    const hiddenAuthors = await getHiddenAuthorIds(viewerId);
+    const rawComments = await prisma.comment.findMany({
       where: { questionId: id, deletedAt: null },
       include: { user: true, _count: { select: { upvotes: true } } },
       orderBy: { createdAt: "asc" },
       take: 500,
+    });
+    const comments = rawComments.filter((c) => {
+      if (c.hiddenAt && c.userId !== viewerId) return false;
+      if (hiddenAuthors.has(c.userId)) return false;
+      return true;
     });
     const myUpvoted = new Set(
       viewerId
@@ -110,6 +117,8 @@ export async function commentRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const body = createCommentSchema.parse(request.body);
     const userId = request.authUser!.sub;
+    const susp = await checkSuspendedError(userId);
+    if (susp) return reply.code(403).send({ error: susp });
 
     const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true, status: true, authorId: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });

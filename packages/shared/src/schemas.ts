@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { QuestionStatus, QuestionType, VoteDirection, Resolution, ReportTargetType } from "./enums.js";
+import { QuestionStatus, QuestionType, VoteDirection, Resolution, ReportTargetType, ModerationActionType } from "./enums.js";
 
 const emailField = z.string().trim().toLowerCase().pipe(z.string().email().max(254));
 const passwordField = z.string().min(8, "Password must be at least 8 characters").max(128);
@@ -263,9 +263,25 @@ export type DismissDisputeInput = z.infer<typeof dismissDisputeSchema>;
 export const createReportSchema = z.object({
   targetType: z.nativeEnum(ReportTargetType),
   targetId: z.string().uuid(),
-  reason: z.string().min(3).max(500),
+  reason: z.string().min(3).max(80),
+  note: z.string().trim().max(500).optional(),
+  targetUrl: z.string().max(300).optional(),
 });
 export type CreateReportInput = z.infer<typeof createReportSchema>;
+
+export const moderationGroupActionSchema = z.object({
+  targetType: z.nativeEnum(ReportTargetType),
+  targetId: z.string().uuid(),
+  action: z.nativeEnum(ModerationActionType),
+  reasonCode: z.string().trim().min(2).max(80),
+  note: z.string().trim().max(500).optional(),
+});
+export type ModerationGroupActionInput = z.infer<typeof moderationGroupActionSchema>;
+
+export const safetyAppealSchema = z.object({
+  message: z.string().trim().min(10).max(1000),
+});
+export type SafetyAppealInput = z.infer<typeof safetyAppealSchema>;
 
 export const reviewReportSchema = z.object({
   note: z.string().max(500).optional(),
@@ -364,6 +380,12 @@ export const ANALYTICS_EVENTS = [
   "reveal_open",
   "next_flash_call",
   "circle_join_after_flash",
+  "report_submitted",
+  "report_reviewed",
+  "block_created",
+  "mute_created",
+  "auto_hide_triggered",
+  "appeal_submitted",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
 
