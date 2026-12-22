@@ -19,6 +19,7 @@ import { FollowButton } from "../components/FollowButton.js";
 import { ShareButton } from "../components/ShareButton.js";
 import { SharePredictionButton } from "../components/SharePredictionButton.js";
 import { CalledItBanner } from "../components/CalledItBanner.js";
+import { ReportModal } from "../components/ReportModal.js";
 import { ChallengeButton } from "../components/ChallengeButton.js";
 import { QuestionForm, type QuestionFormValues } from "../components/QuestionForm.js";
 import { CriteriaList } from "../components/CriteriaList.js";
@@ -513,28 +514,12 @@ export function QuestionDetailPage() {
             )}
 
             {reporting && (
-              <div className="card qpanel">
-                <h3>Flag this question</h3>
-                <label>
-                  Reason
-                  <select value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
-                    {REPORT_REASONS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <textarea placeholder="Optional details" value={reportNote} onChange={(e) => setReportNote(e.target.value)} />
-                <div className="frail__row">
-                  <button className="btn" onClick={handleReportSubmit}>
-                    Submit report
-                  </button>
-                  <button className="btn btn--ghost" onClick={() => setReporting(false)}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
+              <ReportModal
+                targetType="QUESTION"
+                targetId={question.id}
+                targetLabel="question"
+                onClose={() => setReporting(false)}
+              />
             )}
 
             {resolving && canResolve && (

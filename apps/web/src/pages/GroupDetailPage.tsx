@@ -201,11 +201,9 @@ export function GroupDetailPage() {
             <Link className="btn" to={`/new?groupId=${group.id}`}>
               + Ask in this circle
             </Link>
-            {!group.isOwner && (
-              <button type="button" className="btn btn--ghost" onClick={() => setReportingCircle(true)}>
-                Report
-              </button>
-            )}
+            <button type="button" className="btn btn--ghost" onClick={() => setReportingCircle(true)}>
+              Report circle
+            </button>
           </div>
         </div>
         {reportingCircle && (

@@ -10,6 +10,7 @@ import {
 } from "@mitro/shared";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/AuthContext.js";
+import { ReportModal } from "../ReportModal.js";
 import { formatTimeAgo } from "../../lib/time.js";
 
 interface TakesPanelProps {
@@ -51,6 +52,7 @@ export function TakesPanel({
   const { user } = useAuth();
   const location = useLocation();
   const [comments, setComments] = useState<CommentDTO[]>([]);
+  const [reportingCommentId, setReportingCommentId] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [draft, setDraft] = useState("");
   const [posting, setPosting] = useState(false);
@@ -280,8 +282,8 @@ export function TakesPanel({
                 </div>
                 <p className="take__body">{c.body}</p>
                 <div className="take__tools">
-                  {allowReports && user && !canDelete && !reported.has(c.id) && (
-                    <button type="button" onClick={() => report(c.id)}>
+                  {user && !mine && !reported.has(c.id) && (
+                    <button type="button" onClick={() => setReportingCommentId(c.id)}>
                       Report
                     </button>
                   )}
@@ -296,6 +298,17 @@ export function TakesPanel({
             );
           })}
         </ul>
+      )}
+      {reportingCommentId && (
+        <ReportModal
+          targetType="COMMENT"
+          targetId={reportingCommentId}
+          targetLabel="comment / hot take"
+          onClose={() => {
+            setReported((prev) => new Set(prev).add(reportingCommentId));
+            setReportingCommentId(null);
+          }}
+        />
       )}
     </div>
   );
