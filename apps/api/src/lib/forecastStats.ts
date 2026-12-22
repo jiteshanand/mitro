@@ -223,13 +223,23 @@ export async function computeResolvedOutcomes(where: {
           user: { select: { displayName: true } },
         },
       },
+      votes: {
+        select: {
+          userId: true,
+          direction: true,
+          confidence: true,
+          crowdPctAtVote: true,
+          user: { select: { displayName: true } },
+        },
+      },
     },
   });
 
   const receipts = await loadReceiptUpvotes(prisma, questions.map((q) => q.id));
   const byUser = new Map<string, ResolvedOutcomeAccumulator>();
   for (const q of questions) {
-    for (const vote of q.finalPredictions) {
+    const scoredVotes = q.finalPredictions.length > 0 ? q.finalPredictions : q.votes;
+    for (const vote of scoredVotes) {
       const resolution = q.resolution!;
       const existing = byUser.get(vote.userId);
       const correct = vote.direction === resolution ? 1 : 0;

@@ -887,9 +887,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const categoryBreakdown = categoryCounts.map((c) => ({ category: c.category, count: c._count._all }));
 
     const [openQuestions, overdueQuestions] = await Promise.all([
-      prisma.question.findMany({ where: { status: "OPEN", groupId: null }, include: { author: true, league: questionLeagueSelect }, take: 200 }),
+      prisma.question.findMany({ where: { status: "OPEN", groupId: null, hiddenAt: null }, include: { author: true, league: questionLeagueSelect }, take: 200 }),
       prisma.question.findMany({
-        where: { status: { in: ["OPEN", "CLOSED"] }, closesAt: { lt: new Date() }, groupId: null },
+        where: { status: { in: ["OPEN", "CLOSED"] }, closesAt: { lt: new Date() }, groupId: null, hiddenAt: null },
         include: { author: true, league: questionLeagueSelect },
         take: 50,
       }),

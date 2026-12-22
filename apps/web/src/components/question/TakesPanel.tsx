@@ -304,8 +304,10 @@ export function TakesPanel({
           targetType="COMMENT"
           targetId={reportingCommentId}
           targetLabel="comment / hot take"
-          onClose={() => {
+          onSubmitted={() => {
             setReported((prev) => new Set(prev).add(reportingCommentId));
+          }}
+          onClose={() => {
             setReportingCommentId(null);
           }}
         />

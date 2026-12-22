@@ -260,38 +260,23 @@ export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
     return applyProfileVisibility(entries, request);
   });
 
-  // Points — the headline board. No minimum: points are already a sum, so a
-  // newcomer with one great call legitimately sits above someone with none.
+  // Points — the headline board. Computed from resolved public votes so it
+  // always reconciles with resolved predictions even if cached user counters lag.
   app.get("/leaderboard/points", async (request) => {
     const range = parseRange(request.query);
-    if (range === "week") {
-      const byUser = await computeResolvedOutcomes({ resolvedAt: { gte: new Date(Date.now() - WEEK_MS) } });
-      const entries: PointsLeaderboardEntryDTO[] = Array.from(byUser.entries())
-        .map(([userId, acc]) => ({
-          userId,
-          displayName: acc.displayName,
-          points: acc.points,
-          resolvedVoteCount: acc.total,
-          correctCount: acc.correct,
-        }))
-        .sort((a, b) => b.points - a.points)
-        .slice(0, 50);
-      return applyProfileVisibility(entries, request);
-    }
-
-    const users = await prisma.user.findMany({
-      where: { resolvedVoteCount: { gt: 0 } },
-      orderBy: [{ points: "desc" }, { resolvedVoteCount: "desc" }],
-      select: { id: true, displayName: true, points: true, resolvedVoteCount: true, correctPredictionCount: true },
-      take: 50,
-    });
-    const entries: PointsLeaderboardEntryDTO[] = users.map((u) => ({
-      userId: u.id,
-      displayName: u.displayName,
-      points: u.points,
-      resolvedVoteCount: u.resolvedVoteCount,
-      correctCount: u.correctPredictionCount,
-    }));
+    const byUser = await computeResolvedOutcomes(
+      range === "week" ? { resolvedAt: { gte: new Date(Date.now() - WEEK_MS) } } : {},
+    );
+    const entries: PointsLeaderboardEntryDTO[] = Array.from(byUser.entries())
+      .map(([userId, acc]) => ({
+        userId,
+        displayName: acc.displayName,
+        points: acc.points,
+        resolvedVoteCount: acc.total,
+        correctCount: acc.correct,
+      }))
+      .sort((a, b) => b.points - a.points || b.resolvedVoteCount - a.resolvedVoteCount)
+      .slice(0, 50);
     return applyProfileVisibility(entries, request);
   });
 

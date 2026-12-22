@@ -293,9 +293,9 @@ function ReportsTab() {
 function MiniQuestionRow({ q }: { q: QuestionSummaryDTO }) {
   return (
     <div className="card">
-      <p className="question-card__title" style={{ marginBottom: 8 }}>
+      <Link to={`/questions/${q.id}`} className="question-card__title" style={{ display: "block", marginBottom: 8 }}>
         {q.title}
-      </p>
+      </Link>
       <div className="question-card__row" style={{ marginTop: 0 }}>
         <YesNoBadges yesWeightedPct={q.aggregate.yesWeightedPct} outcomes={q} />
         <span className="muted-text">

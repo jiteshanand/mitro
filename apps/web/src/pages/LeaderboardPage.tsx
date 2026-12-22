@@ -126,7 +126,18 @@ export function LeaderboardPage() {
           A confident miss costs more than a cautious one.
         </p>
         {points.length === 0 ? (
-          <p className="muted-text">No resolved predictions yet.</p>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+            <p className="muted-text" style={{ margin: 0 }}>
+              {range === "week"
+                ? "No public questions resolved in the last 7 days."
+                : "No resolved public predictions yet."}
+            </p>
+            {range === "week" && (
+              <button type="button" className="btn btn--ghost" style={{ padding: "5px 10px", fontSize: 12.5 }} onClick={() => setRange("all")}>
+                View All-time Top callers →
+              </button>
+            )}
+          </div>
         ) : (
           <table className="leaderboard-table">
             <thead>

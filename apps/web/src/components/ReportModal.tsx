@@ -9,10 +9,11 @@ interface ReportModalProps {
   targetType: ReportTargetType;
   targetId: string;
   targetLabel?: string;
+  onSubmitted?: () => void;
   onClose: () => void;
 }
 
-export function ReportModal({ targetType, targetId, targetLabel, onClose }: ReportModalProps) {
+export function ReportModal({ targetType, targetId, targetLabel, onSubmitted, onClose }: ReportModalProps) {
   const [reason, setReason] = useState<ReportReason>("SPAM_SCAM");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -32,6 +33,7 @@ export function ReportModal({ targetType, targetId, targetLabel, onClose }: Repo
         targetUrl: window.location.pathname + window.location.hash,
       });
       setDoneMsg("Thanks — our moderator will review. You won't be named.");
+      onSubmitted?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit report");
     } finally {
