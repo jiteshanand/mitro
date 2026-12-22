@@ -58,15 +58,13 @@ async function main() {
     "GET /notifications/preferences returns full defaults (in-app on, emailDigest OFF, IST quiet hours, circles)",
   );
 
-  // Find shared disposable QA circle
-  const groups = await (
-    await fetch(`${API_BASE}/groups`, { headers: { Authorization: `Bearer ${ownerToken}` } })
-  ).json();
-  const qaGroup = groups.find((g) => g.name.includes("QA Circles Fixture")) ?? groups[0];
+  // Find shared disposable QA circle from member's preferences circles list
+  const qaGroup = prefs.circles.find((g) => g.name.includes("QA Circles Fixture")) ?? prefs.circles[0];
   assert(Boolean(qaGroup), "Found disposable QA circle");
+  const qaGroupId = qaGroup.groupId;
 
   // Unmute circle for member first, mark all read + clear read for clean baseline
-  await fetch(`${API_BASE}/notifications/circles/${qaGroup.id}/mute`, {
+  await fetch(`${API_BASE}/notifications/circles/${qaGroupId}/mute`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ muted: false }),
@@ -87,7 +85,7 @@ async function main() {
       resolutionCriteria: "Verified by local weather report.",
       category: "Everyday",
       type: "YES_NO",
-      groupId: qaGroup.id,
+      groupId: qaGroupId,
       closesAt,
     }),
   });
@@ -107,7 +105,7 @@ async function main() {
     await fetch(`${API_BASE}/notifications`, { headers: { Authorization: `Bearer ${outsiderToken}` } })
   ).json();
   assert(
-    !outsiderNotifs.notifications.some((n) => n.groupId === qaGroup.id),
+    !outsiderNotifs.notifications.some((n) => n.groupId === qaGroupId),
     "Non-member outsider receives ZERO private circle notifications",
   );
 
@@ -122,7 +120,7 @@ async function main() {
   assert(readOne.unreadCount === Math.max(0, beforeUnread - 1), "POST /notifications/:id/read decrements unreadCount immediately");
 
   // 4. Mute circle -> subsequent circle question does NOT notify muted member
-  const muteRes = await fetch(`${API_BASE}/notifications/circles/${qaGroup.id}/mute`, {
+  const muteRes = await fetch(`${API_BASE}/notifications/circles/${qaGroupId}/mute`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ muted: true }),
@@ -138,7 +136,7 @@ async function main() {
       resolutionCriteria: "Verified by QA.",
       category: "Everyday",
       type: "YES_NO",
-      groupId: qaGroup.id,
+      groupId: qaGroupId,
       closesAt,
     }),
   });
@@ -154,7 +152,7 @@ async function main() {
   );
 
   // Unmute circle back
-  await fetch(`${API_BASE}/notifications/circles/${qaGroup.id}/mute`, {
+  await fetch(`${API_BASE}/notifications/circles/${qaGroupId}/mute`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ muted: false }),

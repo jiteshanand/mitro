@@ -17,6 +17,8 @@ interface CalledItBannerProps {
   outcome: { correctCount: number; totalCount: number } | null;
   /** Forecast points the viewer earned (negative for a miss). */
   points: number | null;
+  /** True when this question was a live flash room (shows separate +25% flash bonus + live brag copy). */
+  isFlash?: boolean;
   /** Private group questions have no public share card — they share a plain
    * link instead, which only the group's members can open. */
   shareable: boolean;
@@ -35,6 +37,7 @@ export function CalledItBanner({
   crowdSummary,
   outcome,
   points,
+  isFlash = false,
   shareable,
 }: CalledItBannerProps) {
   const share = usePredictionShare(questionId);
@@ -91,9 +94,12 @@ export function CalledItBanner({
   const crowdLine = pctRight === null ? null : `${beatTheCrowd ? "Only " : ""}${pctRight}% of predictors got this right.`;
   const pointsLabel = points === null ? null : `${points >= 0 ? "+" : ""}${points} pts`;
 
+  const flashBonusPts = isFlash && correct && points !== null && points > 0 ? Math.round(points - points / 1.25) : 0;
   const contrast = crowdSummary ? `Crowd said ${crowdSummary}, result: ${resolvedLabel}.` : `Result: ${resolvedLabel}.`;
   const message = correct
-    ? `🎯 I called it on Mitro. ${contrast}${pointsLabel ? ` (${pointsLabel})` : ""} Think you can call better?`
+    ? isFlash
+      ? `⚡ I called it live on Mitro! ${contrast}${pointsLabel ? ` (${pointsLabel}, incl. 1.25× flash bonus)` : ""} Think you can call the next flash?`
+      : `🎯 I called it on Mitro. ${contrast}${pointsLabel ? ` (${pointsLabel})` : ""} Think you can call better?`
     : `I got this wrong on Mitro. ${contrast}${pointsLabel ? ` (${pointsLabel})` : ""} Crowd knew better. Call the next one:`;
   const shareText = myVote.hotTake ? `${message}\nMy hot take: “${myVote.hotTake}”` : message;
   const linkToShare = shareable ? share?.url : `${window.location.origin}/questions/${questionId}`;
@@ -110,12 +116,15 @@ export function CalledItBanner({
           </p>
         </div>
         {points !== null && (
-          <div className="called-it__score" title="Forecast points: confidence, multiplied for beating the crowd, plus hot-take receipts">
+          <div className="called-it__score" title="Forecast points: confidence, multiplied for beating the crowd, plus hot-take receipts and 1.25× flash bonus">
             <span className="called-it__score-value num">
               {points >= 0 ? "+" : ""}
               {points}
             </span>
             <span className="called-it__score-label">points</span>
+            {flashBonusPts > 0 && (
+              <span className="called-it__flash-bonus">⚡ +{flashBonusPts} flash bonus (1.25×)</span>
+            )}
           </div>
         )}
       </div>

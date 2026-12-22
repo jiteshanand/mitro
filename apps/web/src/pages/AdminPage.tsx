@@ -259,6 +259,12 @@ function AnalyticsTab() {
                 ["mute_circle", "Mute circle"],
                 ["return_after_notification", "Return post-notif"],
                 ["call_after_notification", "Call post-notif"],
+                ["flash_view", "Flash views"],
+                ["flash_call", "Flash calls"],
+                ["time_to_close_at_call", "Flash close-time"],
+                ["reveal_open", "Reveal opens"],
+                ["next_flash_call", "Next flash calls"],
+                ["circle_join_after_flash", "Circle join post-flash"],
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="stat-tile">

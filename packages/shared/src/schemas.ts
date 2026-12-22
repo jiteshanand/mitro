@@ -132,7 +132,7 @@ const closesAtMustBeFuture = (data: { closesAt?: string }, ctx: z.RefinementCtx)
 };
 
 /** Flash room lengths, in minutes. */
-export const FLASH_ROOM_MINUTES = [60, 180] as const;
+export const FLASH_ROOM_MINUTES = [15, 30, 60, 180] as const;
 
 export const createQuestionSchema = questionFieldsSchema
   .extend({
@@ -140,7 +140,7 @@ export const createQuestionSchema = questionFieldsSchema
     flashMinutes: z
       .number()
       .int()
-      .refine((m) => (FLASH_ROOM_MINUTES as readonly number[]).includes(m), "Flash rooms last 1 or 3 hours")
+      .refine((m) => (FLASH_ROOM_MINUTES as readonly number[]).includes(m), "Flash rooms last 15m, 30m, 1h, or 3h")
       .optional(),
     hiddenVotes: z.boolean().optional(),
     revealVotesAtClose: z.boolean().optional(),
@@ -358,6 +358,12 @@ export const ANALYTICS_EVENTS = [
   "mute_circle",
   "return_after_notification",
   "call_after_notification",
+  "flash_view",
+  "flash_call",
+  "time_to_close_at_call",
+  "reveal_open",
+  "next_flash_call",
+  "circle_join_after_flash",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
 

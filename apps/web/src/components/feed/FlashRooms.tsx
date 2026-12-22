@@ -7,12 +7,16 @@ import {
   type QuestionUpdateEvent,
   type VoteDirection,
 } from "@mitro/shared";
-import { getAccessToken } from "../../lib/api.js";
+import { api, getAccessToken } from "../../lib/api.js";
+import { trackEvent } from "../../lib/analytics.js";
 import { getSocket } from "../../lib/socket.js";
 import { rememberPendingCall } from "../../lib/pendingCall.js";
+import { formatTimeIst } from "../../lib/time.js";
 import { VoteTray } from "./VoteTray.js";
 
-const URGENT_MS = 30 * 60_000;
+const AMBER_MS = 30 * 60_000;
+const RED_MS = 10 * 60_000;
+const FINAL_MS = 60_000;
 const BUMP_MS = 900;
 
 /** The current time, re-read every second while mounted. */
@@ -160,12 +164,29 @@ function FlashRoomCard({
   const navigate = useNavigate();
   const location = useLocation();
   const now = useNow();
-  const { live: agg, bumped, newCalls, swing } = useLiveAggregate(q);
+  const { live: agg, bumped, newCalls, swing: liveSwing } = useLiveAggregate(q);
   const [draft, setDraft] = useState<VoteDirection | null>(null);
+  const [following, setFollowing] = useState(Boolean(q.isFollowing));
+  const [shareNote, setShareNote] = useState<string | null>(null);
+  const trackedView = useRef(false);
+
+  useEffect(() => {
+    if (trackedView.current) return;
+    trackedView.current = true;
+    trackEvent("flash_view", { questionId: q.id, meta: { flashMinutes: q.flashMinutes ?? 60 } });
+  }, [q.id, q.flashMinutes]);
 
   const left = new Date(q.closesAt).getTime() - now;
   const open = left > 0;
-  const urgent = open && left < URGENT_MS;
+  const urgency: "closed" | "final" | "red" | "amber" | "normal" = !open
+    ? "closed"
+    : left <= FINAL_MS
+      ? "final"
+      : left <= RED_MS
+        ? "red"
+        : left <= AMBER_MS
+          ? "amber"
+          : "normal";
   const windowMs = (q.flashMinutes ?? 60) * 60_000;
   const drain = open ? Math.max(0.02, Math.min(1, left / windowMs)) : 0;
   const hidden = Boolean(agg.splitHidden);
@@ -174,6 +195,19 @@ function FlashRoomCard({
   const picked = draft ?? q.myVote?.direction ?? null;
   const href = `/questions/${q.id}`;
   const tag = q.groupName ? `🔒 ${q.groupName}` : q.league?.shortName ?? q.category;
+  const calls5m = (q.flashPulse?.callsLast5m ?? 0) + newCalls;
+  const totalSwing = (q.flashPulse?.swingSinceOpen ?? 0) + liveSwing;
+
+  const badgeLabel =
+    urgency === "closed"
+      ? "Calls locked"
+      : urgency === "final"
+        ? "Final calls"
+        : urgency === "red"
+          ? "<10m · Closing"
+          : urgency === "amber"
+            ? "Closing soon"
+            : "FLASH LIVE";
 
   const choose = (direction: VoteDirection) => {
     if (!loggedIn) {
@@ -183,9 +217,35 @@ function FlashRoomCard({
     setDraft(direction);
   };
 
+  const handleToggleNotify = async () => {
+    const next = !following;
+    setFollowing(next);
+    try {
+      if (next) await api.followQuestion(q.id);
+      else await api.unfollowQuestion(q.id);
+    } catch {
+      setFollowing(!next);
+    }
+  };
+
+  const handleShareChallenge = async () => {
+    const url = `${window.location.origin}/questions/${q.id}`;
+    const text = q.groupName
+      ? `⚡ Live flash in our circle — make your call before it locks!`
+      : `⚡ Live flash on Mitro: "${q.title}" — ${agg.totalVotes} calls in, closes ${formatTimeIst(q.closesAt)}. Make your call:`;
+    trackEvent("share_click", { questionId: q.id, meta: { channel: "flash_card", kind: "challenge" } });
+    try {
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      setShareNote("Link copied");
+      setTimeout(() => setShareNote(null), 1800);
+    } catch {
+      window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, "_blank", "noopener,noreferrer");
+    }
+  };
+
   return (
     <article
-      className={`froom${q.type === "AB" ? " is-ab" : ""}${draft ? " is-voting" : ""}${urgent ? " is-urgent" : ""}${bumped ? " is-bumped" : ""}`}
+      className={`froom froom--${urgency}${q.type === "AB" ? " is-ab" : ""}${draft ? " is-voting" : ""}${urgency === "red" || urgency === "final" ? " is-urgent" : ""}${bumped ? " is-bumped" : ""}`}
     >
       <div className="froom__drain" aria-hidden="true">
         <span style={{ width: `${drain * 100}%` }} />
@@ -193,12 +253,12 @@ function FlashRoomCard({
 
       <div className="froom__top">
         <div className="froom__tag">
-          <span className="froom__live">{!open ? "Closed" : urgent ? "Final minutes" : "Live"}</span>
+          <span className="froom__live">{badgeLabel}</span>
           <span className="froom__cat">{tag}</span>
         </div>
         <div className="froom__clock" role="timer" aria-label={open ? `${hms(left)} left` : "Closed"}>
           <strong className="num">{open ? clock(left) : "—"}</strong>
-          <span>{open ? "to lock" : "locked"}</span>
+          <span>{open ? `Closes ${formatTimeIst(q.closesAt)}` : "locked"}</span>
         </div>
       </div>
 
@@ -228,11 +288,11 @@ function FlashRoomCard({
         <div className="froom__pulse num">
           <span>
             {agg.totalVotes} {agg.totalVotes === 1 ? "call" : "calls"} in
-            {newCalls > 0 && <b> · +{newCalls} just now</b>}
+            {calls5m > 0 && <b> · +{calls5m} in 5m</b>}
           </span>
-          {swing !== 0 && (
-            <span className={swing > 0 ? "is-yes" : "is-no"}>
-              {swing > 0 ? "▲" : "▼"} {Math.abs(swing)}% to {outcomeLabel(q, swing > 0 ? "YES" : "NO")}
+          {totalSwing !== 0 && !hidden && (
+            <span className={totalSwing > 0 ? "is-yes" : "is-no"}>
+              {totalSwing > 0 ? "▲" : "▼"} {Math.abs(totalSwing)}% since open
             </span>
           )}
         </div>
@@ -272,15 +332,33 @@ function FlashRoomCard({
               compact
               onCancel={() => setDraft(null)}
               onConfirm={async (input) => {
+                const secsLeft = Math.max(0, Math.round((new Date(q.closesAt).getTime() - Date.now()) / 1000));
                 await onVote(input);
+                trackEvent("flash_call", { questionId: q.id, meta: { direction: input.direction, confidence: input.confidence } });
+                trackEvent("time_to_close_at_call", { questionId: q.id, meta: { secondsLeft: secsLeft } });
                 setDraft(null);
               }}
             />
           )}
+          {q.myVote && !draft && (
+            <div className="froom__post-call">
+              <span className="froom__locked-pick">
+                ✓ Locked: <strong>{outcomeLabel(q, q.myVote.direction)}</strong> ({q.myVote.confidence}%)
+              </span>
+              <div className="froom__post-actions">
+                <button type="button" className="froom__mini-btn" onClick={handleShareChallenge}>
+                  {shareNote ?? "Share challenge"}
+                </button>
+                <button type="button" className="froom__mini-btn" onClick={handleToggleNotify}>
+                  {following ? "🔔 Result alert on" : "🔕 Notify result"}
+                </button>
+              </div>
+            </div>
+          )}
         </>
       ) : (
         <Link to={href} className="froom__closed">
-          Room closed{q.myVote ? ` · you called ${outcomeLabel(q, q.myVote.direction)}` : ""}. See the result →
+          Calls locked{q.myVote ? ` · you called ${outcomeLabel(q, q.myVote.direction)}` : ""} · Resolving soon →
         </Link>
       )}
     </article>

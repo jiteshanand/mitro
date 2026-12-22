@@ -305,6 +305,7 @@ export async function notifyCircleNewQuestion(
   questionId: string,
   questionTitle: string,
   authorId: string,
+  isFlash = false,
 ): Promise<void> {
   const group = await prisma.group.findUnique({ where: { id: groupId }, select: { id: true, name: true } });
   if (!group) return;
@@ -361,8 +362,10 @@ export async function notifyCircleNewQuestion(
         groupId,
         questionId,
         type: "CIRCLE_NEW_QUESTION",
-        title: `New question in ${group.name}`,
-        message: `"${questionTitle}" — make your call before it closes.`,
+        title: isFlash ? `⚡ Flash live in ${group.name}` : `New question in ${group.name}`,
+        message: isFlash
+          ? `"${questionTitle}" — live flash room! Make your call before the clock hits zero.`
+          : `"${questionTitle}" — make your call before it closes.`,
         deepLink: `/questions/${questionId}`,
         dedupeKey,
         actorId: authorId,

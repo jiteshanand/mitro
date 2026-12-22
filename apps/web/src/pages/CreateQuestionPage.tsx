@@ -90,10 +90,55 @@ const closesAtOf = (d: Draft) =>
   d.flash ? new Date(Date.now() + d.flash * 60_000) : d.closeDate && d.closeTime ? new Date(`${d.closeDate}T${d.closeTime}`) : null;
 
 const FLASH_PRESETS = [
+  { label: "⚡ 15 min flash", minutes: 15 },
+  { label: "⚡ 30 min flash", minutes: 30 },
   { label: "⚡ 1 hr flash", minutes: 60 },
   { label: "⚡ 3 hr flash", minutes: 180 },
 ];
-const flashLength = (minutes: number) => (minutes === 60 ? "1 hour" : `${minutes / 60} hours`);
+const flashLength = (minutes: number) =>
+  minutes < 60 ? `${minutes} min` : minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
+
+const FLASH_TEMPLATES: {
+  label: string;
+  title: string;
+  description: string;
+  resolutionCriteria: string;
+  category: string;
+  minutes: number;
+}[] = [
+  {
+    label: "🏏 Next wicket / over",
+    title: "Will a wicket fall in the next 3 overs?",
+    description: "Live match moment — resolves immediately once the 3rd over completes.",
+    resolutionCriteria: "Resolves YES if at least one wicket falls in the next 3 completed overs on official broadcast/Cricbuzz.",
+    category: "Sports",
+    minutes: 15,
+  },
+  {
+    label: "🪙 Toss winner",
+    title: "Will the chasing team win tonight's toss and bowl first?",
+    description: "Pre-match flash room locking right before the coin toss.",
+    resolutionCriteria: "Resolves YES if the toss winner elects to field/bowl first per official match toss announcement.",
+    category: "Sports",
+    minutes: 30,
+  },
+  {
+    label: "📈 Sensex close",
+    title: "Will Sensex close in the green today at 3:30 PM IST?",
+    description: "Intraday market close call locking before the final bell.",
+    resolutionCriteria: "Resolves YES if BSE Sensex official closing level today is above previous trading day's close.",
+    category: "Business",
+    minutes: 60,
+  },
+  {
+    label: "🎬 Trailer / episode",
+    title: "Will the new trailer cross 10M YouTube views within 3 hours?",
+    description: "Live pop-culture milestone flash room.",
+    resolutionCriteria: "Resolves YES if the official YouTube upload displays 10M+ views at the 3-hour mark.",
+    category: "Entertainment",
+    minutes: 180,
+  },
+];
 
 const CLOSE_PRESETS: { label: string; at: () => Date }[] = [
   {
@@ -607,10 +652,38 @@ export function CreateQuestionPage() {
               ))}
             </div>
             {draft.flash && (
-              <small className="ask-flash-note">
-                Flash room: a live-moment call that closes {flashLength(draft.flash)} after it goes live. Pick a date
-                below to make it a normal question.
-              </small>
+              <>
+                <small className="ask-flash-note">
+                  Flash room: a live-moment call that closes {flashLength(draft.flash)} after it goes live (locked once calls come in).
+                </small>
+                <div className="ask-flash-templates">
+                  <span className="muted-text" style={{ fontSize: 12, fontWeight: 600 }}>Quick flash templates:</span>
+                  <div className="ask-chips" style={{ marginTop: 6 }}>
+                    {FLASH_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.label}
+                        type="button"
+                        className="ask-chip"
+                        onClick={() => {
+                          const end = new Date(Date.now() + tpl.minutes * 60_000);
+                          setDraft((d) => ({
+                            ...d,
+                            title: tpl.title,
+                            description: tpl.description,
+                            resolutionCriteria: tpl.resolutionCriteria,
+                            category: tpl.category,
+                            closeDate: toDateValue(end),
+                            closeTime: toTimeValue(end),
+                            flash: tpl.minutes,
+                          }));
+                        }}
+                      >
+                        {tpl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
             )}
             <div className="ask-datetime">
               <label>

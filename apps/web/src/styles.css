@@ -10817,3 +10817,73 @@ input[type="range"].calm-slider::-moz-range-thumb {
   margin-top: 4px;
   border-top: 1px solid var(--border);
 }
+
+/* ── Flash Question FOMO Upgrade (4-tier urgency + post-call bar + flash bonus) ───────── */
+.froom--amber {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.froom--amber .froom__live {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+.froom--red,
+.froom--final {
+  border-color: rgba(225, 29, 72, 0.65);
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.14);
+}
+.froom--final .froom__live {
+  background: #e11d48;
+  color: #fff;
+  animation: flash-pulse 0.9s ease-in-out infinite;
+}
+.froom--closed {
+  opacity: 0.85;
+}
+.froom__post-call {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  margin-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 12px;
+}
+.froom__locked-pick {
+  color: var(--ink);
+}
+.froom__post-actions {
+  display: flex;
+  gap: 6px;
+}
+.froom__mini-btn {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.froom__mini-btn:hover {
+  border-color: var(--ink);
+}
+.ask-flash-templates {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(225, 29, 72, 0.04);
+  border: 1px dashed rgba(225, 29, 72, 0.25);
+}
+.called-it__flash-bonus {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(225, 29, 72, 0.12);
+  color: #e11d48;
+}

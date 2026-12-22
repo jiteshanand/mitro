@@ -382,9 +382,45 @@ export async function listQuestionSummaries(
 
   const social = await loadSocial(questionIds, viewerId);
 
+  // Real server-backed social proof for live flash rooms: calls in last 5 min + crowd swing since opening snapshot.
+  const now = new Date();
+  const liveFlashIds = questions
+    .filter((q) => q.flashMinutes !== null && q.status === "OPEN" && q.closesAt > now)
+    .map((q) => q.id);
+  const fiveMinAgo = new Date(now.getTime() - 5 * 60_000);
+  const [recentFlashVotes, openingSnapshots] =
+    liveFlashIds.length > 0
+      ? await Promise.all([
+          prisma.vote.groupBy({
+            by: ["questionId"],
+            where: { questionId: { in: liveFlashIds }, createdAt: { gte: fiveMinAgo } },
+            _count: { _all: true },
+          }),
+          prisma.aggregateSnapshot.findMany({
+            where: { questionId: { in: liveFlashIds }, totalVotes: { gt: 0 } },
+            orderBy: { timestamp: "asc" },
+            select: { questionId: true, yesWeightedPct: true },
+          }),
+        ])
+      : [[], []];
+  const calls5mByQ = new Map(recentFlashVotes.map((r) => [r.questionId, r._count._all]));
+  const openPctByQ = new Map<string, number>();
+  for (const s of openingSnapshots) {
+    if (!openPctByQ.has(s.questionId)) openPctByQ.set(s.questionId, s.yesWeightedPct);
+  }
+
   const summaries: QuestionSummaryDTO[] = await Promise.all(
     questions.map(async (q) => {
       const [aggregate, quality] = await Promise.all([getCachedAggregate(q.id), getCachedQualityRating(q.id)]);
+      const hiddenNow = votesHiddenNow(q);
+      const isLiveFlash = q.flashMinutes !== null && q.status === "OPEN" && q.closesAt > now;
+      const openPct = openPctByQ.get(q.id);
+      const flashPulse = isLiveFlash
+        ? {
+            callsLast5m: calls5mByQ.get(q.id) ?? 0,
+            swingSinceOpen: hiddenNow || openPct === undefined ? 0 : Math.round(aggregate.yesWeightedPct - openPct),
+          }
+        : null;
       return {
         id: q.id,
         title: q.title,
@@ -394,7 +430,7 @@ export async function listQuestionSummaries(
         createdAt: q.createdAt.toISOString(),
         updatedAt: q.updatedAt.toISOString(),
         author: authorToPublic(q.author),
-        aggregate: visibleAggregate(aggregate, votesHiddenNow(q)),
+        aggregate: visibleAggregate(aggregate, hiddenNow),
         quality,
         commentCount: commentCountByQuestion.get(q.id) ?? 0,
         myVote: myVoteByQuestion.get(q.id) ?? null,
@@ -412,6 +448,7 @@ export async function listQuestionSummaries(
         resolvedByAdmin: Boolean(q.resolvedById),
         imageUrl: questionImageUrl(q),
         flashMinutes: q.flashMinutes,
+        flashPulse,
         league: leagueToQuestionDto(q.league),
         matchFixture: q.matchFixture,
         ...voteVisibilityFields(q),
@@ -670,7 +707,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
     });
 
     if (question.groupId) {
-      void notifyCircleNewQuestion(question.groupId, question.id, question.title, authorId).catch(() => {});
+      void notifyCircleNewQuestion(question.groupId, question.id, question.title, authorId, Boolean(question.flashMinutes)).catch(() => {});
     }
 
     return reply.code(201).send({ id: question.id, status: question.status });
@@ -769,6 +806,13 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
     const movesDeadline =
       body.closesAt !== undefined && Math.abs(new Date(body.closesAt).getTime() - question.closesAt.getTime()) >= 60_000;
+
+    if (movesDeadline && question.flashMinutes !== null) {
+      const voteCount = await prisma.vote.count({ where: { questionId: id } });
+      if (voteCount > 0) {
+        return reply.code(400).send({ error: "Flash room close time cannot be extended after calls are placed" });
+      }
+    }
 
     const updated = (await prisma.question.update({
       where: { id },

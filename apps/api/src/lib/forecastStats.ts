@@ -70,9 +70,10 @@ async function recordPredictionScoresForQuestion(
   questionId: string,
   reason: PredictionScoreReason,
 ): Promise<void> {
-  const question = await tx.question.findUnique({ where: { id: questionId }, select: { resolution: true } });
+  const question = await tx.question.findUnique({ where: { id: questionId }, select: { resolution: true, flashMinutes: true } });
   if (!question?.resolution) return;
   const resolution = question.resolution;
+  const isFlash = Boolean(question.flashMinutes);
 
   const votes = await getLockedPredictions(tx, questionId);
   const receipts = await loadReceiptUpvotes(tx, [questionId]);
@@ -85,6 +86,7 @@ async function recordPredictionScoresForQuestion(
       resolution,
       crowdPct: v.crowdPctAtVote,
       receiptUpvotes: receiptsFor(receipts, questionId, v.userId),
+      isFlash,
     });
     const latest = await tx.predictionScore.findFirst({
       where: { questionId, userId: v.userId },
@@ -124,7 +126,7 @@ export async function recomputeUserForecastStats(tx: Prisma.TransactionClient, u
   // group predictions only ever count on that group's own leaderboard.
   const votes = await tx.finalPrediction.findMany({
     where: { userId, question: { status: { in: [...SCORED_STATUSES] }, resolution: { not: null }, groupId: null } },
-    select: { questionId: true, direction: true, confidence: true, crowdPctAtVote: true, question: { select: { resolution: true } } },
+    select: { questionId: true, direction: true, confidence: true, crowdPctAtVote: true, question: { select: { resolution: true, flashMinutes: true } } },
   });
 
   if (votes.length === 0) {
@@ -149,6 +151,7 @@ export async function recomputeUserForecastStats(tx: Prisma.TransactionClient, u
       resolution,
       crowdPct: v.crowdPctAtVote,
       receiptUpvotes: receiptsFor(receipts, v.questionId, userId),
+      isFlash: Boolean(v.question.flashMinutes),
     }).points;
   }
 
@@ -210,6 +213,7 @@ export async function computeResolvedOutcomes(where: {
     select: {
       id: true,
       resolution: true,
+      flashMinutes: true,
       finalPredictions: {
         select: {
           userId: true,
@@ -236,6 +240,7 @@ export async function computeResolvedOutcomes(where: {
         resolution,
         crowdPct: vote.crowdPctAtVote,
         receiptUpvotes: receiptsFor(receipts, q.id, vote.userId),
+        isFlash: Boolean(q.flashMinutes),
       });
       if (existing) {
         existing.correct += correct;

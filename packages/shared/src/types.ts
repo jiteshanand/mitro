@@ -90,8 +90,13 @@ export interface QuestionSummaryDTO {
   voterInitials: string[];
   /** The newest hot take, shown as the card's quote. */
   featuredTake: FeaturedTakeDTO | null;
-  /** Set on flash rooms (1–3 hour questions): the room's length in minutes. */
+  /** Set on flash rooms (15m–3h questions): the room's length in minutes. */
   flashMinutes: number | null;
+  /** Real server-computed social proof for live flash rooms (never fabricated). */
+  flashPulse?: {
+    callsLast5m: number;
+    swingSinceOpen: number;
+  } | null;
   league: QuestionLeagueDTO | null;
   /** e.g. "RCB vs MI · Chinnaswamy". */
   matchFixture: string | null;

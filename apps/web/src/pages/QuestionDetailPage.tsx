@@ -581,6 +581,22 @@ export function QuestionDetailPage() {
             )}
           </div>
 
+          {question.status === "CLOSED" && question.flashMinutes && (
+            <div className="card called-it called-it--neutral">
+              <div className="called-it__top">
+                <div>
+                  <strong>⚡ Flash calls locked · Resolving soon</strong>
+                  <p>
+                    {question.myVote
+                      ? `Your call (${outcomeLabel(question, question.myVote.direction)} at ${question.myVote.confidence}%) is locked. `
+                      : "Voting is locked for this flash room. "}
+                    Outcome will be revealed once verified against the resolution criteria.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
           {(question.status === "RESOLVED" || question.status === "WITHDRAWN" || question.status === "DISPUTED") &&
             question.myVote && (
               <CalledItBanner
@@ -593,6 +609,7 @@ export function QuestionDetailPage() {
                 crowdSummary={shortConsensus(question, question.aggregate.yesWeightedPct)}
                 outcome={question.outcome}
                 points={question.myPoints}
+                isFlash={Boolean(question.flashMinutes)}
                 shareable={!question.groupId}
               />
             )}

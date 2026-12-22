@@ -52,24 +52,37 @@ export function forecastPoints({
   };
 }
 
+export const FLASH_BONUS_MULTIPLIER = 1.25;
+
 /** Points actually earned by one resolved prediction. A missing crowd share
- * (no record of the crowd at vote time) scores as an even 50/50 crowd. */
+ * (no record of the crowd at vote time) scores as an even 50/50 crowd.
+ * Flash rooms earn a separate +25% (1.25×) bonus on correct calls. */
 export function resolvedPoints({
   direction,
   confidence,
   resolution,
   crowdPct,
   receiptUpvotes = 0,
+  isFlash = false,
 }: {
   direction: "YES" | "NO";
   confidence: number;
   resolution: "YES" | "NO";
   crowdPct: number | null;
   receiptUpvotes?: number;
-}): { points: number; crowdMultiplier: number; correct: boolean } {
+  isFlash?: boolean;
+}): { points: number; basePoints: number; flashBonus: number; crowdMultiplier: number; correct: boolean } {
   const b = forecastPoints({ confidence, crowdPct: crowdPct ?? 50, receiptUpvotes });
   const correct = direction === resolution;
-  return { points: correct ? b.ifRight : b.ifWrong, crowdMultiplier: correct ? b.crowdMultiplier : 1, correct };
+  const basePoints = correct ? b.ifRight : b.ifWrong;
+  const flashBonus = correct && isFlash ? Math.round(b.ifRight * (FLASH_BONUS_MULTIPLIER - 1)) : 0;
+  return {
+    points: basePoints + flashBonus,
+    basePoints,
+    flashBonus,
+    crowdMultiplier: correct ? b.crowdMultiplier : 1,
+    correct,
+  };
 }
 
 /** The share of the crowd currently backing `direction`, from the Yes-weighted %. */
