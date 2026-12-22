@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   consensusSummary,
+  shortConsensus,
   outcomeLabel,
   HIDDEN_SPLIT_MIN_VOTES,
   type AggregateSnapshotDTO,
@@ -589,7 +590,7 @@ export function QuestionDetailPage() {
                 myVote={question.myVote}
                 outcomes={question}
                 resolution={question.resolution}
-                crowdSummary={consensusSummary(question, question.aggregate.yesWeightedPct)}
+                crowdSummary={shortConsensus(question, question.aggregate.yesWeightedPct)}
                 outcome={question.outcome}
                 points={question.myPoints}
                 shareable={!question.groupId}

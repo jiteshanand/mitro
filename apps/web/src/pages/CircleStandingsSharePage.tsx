@@ -49,15 +49,29 @@ export function CircleStandingsSharePage() {
 
   if (!data) return <p className="muted-text">Loading weekly standings…</p>;
 
+  const headline =
+    data.activePlayers > 0
+      ? data.leadMargin !== null && data.leadMargin > 0
+        ? `#1 leads by +${data.leadMargin} pts this week`
+        : data.leadMargin === 0
+          ? "Tied at the top this week"
+          : "Weekly race is underway"
+      : "This week's race is open";
+
+  const fourthCount = data.closingThisWeek > 0 ? data.closingThisWeek : (data.openQuestions ?? 0);
+  const fourthLabel = data.closingThisWeek > 0 ? "Closing before Sunday IST" : "Open calls live";
+
   return (
     <div className="card cstand-pub">
       <div className="cstand-pub__top">
         <span className="cjoin__badge">🏆 Private circle · Weekly race</span>
         <span className="cweek__clock num">{endsIn(data.weekEndsAt)}</span>
       </div>
-      <h1>Best predictor this week</h1>
+      <h1>{headline}</h1>
       <p className="muted-text">
-        Aggregates-only snapshot for a private circle on Mitro. Member names, individual scores, and questions stay inside the circle.
+        {data.activePlayers > 0
+          ? "Aggregates-only snapshot for a private circle on Mitro. Member names, individual scores, and questions stay inside the circle."
+          : "No calls have settled yet this week — the first resolved call sets the board. Member names and questions stay private inside the circle."}
       </p>
 
       <div className="cstand-pub__grid">
@@ -67,7 +81,7 @@ export function CircleStandingsSharePage() {
         </div>
         <div className="cstand-pub__stat">
           <span className="cstand-pub__num num">
-            {data.leadMargin !== null ? (data.leadMargin === 0 ? "Tied" : `+${data.leadMargin} pts`) : "—"}
+            {data.leadMargin !== null ? (data.leadMargin === 0 ? "Tied" : `+${data.leadMargin} pts`) : "Open"}
           </span>
           <span className="cstand-pub__label">#1 lead margin</span>
         </div>
@@ -76,8 +90,8 @@ export function CircleStandingsSharePage() {
           <span className="cstand-pub__label">Calls settled this week</span>
         </div>
         <div className="cstand-pub__stat">
-          <span className="cstand-pub__num num">{data.closingThisWeek}</span>
-          <span className="cstand-pub__label">Closing before Sunday IST</span>
+          <span className="cstand-pub__num num">{fourthCount}</span>
+          <span className="cstand-pub__label">{fourthLabel}</span>
         </div>
       </div>
 

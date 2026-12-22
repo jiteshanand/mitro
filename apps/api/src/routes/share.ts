@@ -6,7 +6,7 @@ import { renderShareCard, renderPredictionCard, renderGroupInviteCard, renderSta
 import { getGroupInvitePreview, getPublicCircleStandings } from "./groups.js";
 import { isValidPredictionShareSignature, isValidStandingsShareSignature, predictionShareSignature } from "../lib/shareSignature.js";
 import { isScoredStatus } from "../lib/forecastStats.js";
-import { consensusSummary, crowdShareFor, outcomeLabel, resolvedPoints } from "@mitro/shared";
+import { consensusSummary, crowdShareFor, outcomeLabel, resolvedPoints, shortConsensus } from "@mitro/shared";
 
 function escapeHtml(s: string): string {
   return s
@@ -39,13 +39,13 @@ function sendCard(reply: FastifyReply, card: Buffer, format: CardFormat) {
   return reply.type(format === "jpg" ? "image/jpeg" : "image/png").send(card);
 }
 
-async function latestScore(questionId: string, userId: string): Promise<number | null> {
+async function latestScore(questionId: string, userId: string): Promise<{ score: number; points: number | null } | null> {
   const row = await prisma.predictionScore.findFirst({
     where: { questionId, userId },
     orderBy: { version: "desc" },
-    select: { score: true },
+    select: { score: true, points: true },
   });
-  return row?.score ?? null;
+  return row ? { score: row.score, points: row.points } : null;
 }
 
 export async function shareRoutes(app: FastifyInstance): Promise<void> {
@@ -92,7 +92,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const votesText = `${aggregate.totalVotes} call${aggregate.totalVotes === 1 ? "" : "s"}`;
     const summaryText =
       question.status === "RESOLVED" && question.resolution
-        ? `Resolved: ${outcomeLabel(question, question.resolution)} · Crowd called ${consensusSummary(question, aggregate.yesWeightedPct)} · ${votesText} · ${hasEvidence ? "See evidence, call" : "Call"} the next one on Mitro`
+        ? `Resolved: ${outcomeLabel(question, question.resolution)} · Crowd called ${shortConsensus(question, aggregate.yesWeightedPct)} · ${votesText} · ${hasEvidence ? "See evidence, call" : "Call"} the next one on Mitro`
         : question.status === "WITHDRAWN"
           ? `Voided · points returned · ${votesText} · Call the next one on Mitro`
           : question.status === "DISPUTED"
@@ -258,6 +258,7 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
         leadMargin: summary.leadMargin,
         resolvedThisWeek: summary.resolvedThisWeek,
         closingThisWeek: summary.closingThisWeek,
+        openQuestions: summary.openQuestions ?? 0,
       },
       format,
     );
@@ -360,15 +361,15 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const isDisputed = question.status === "DISPUTED";
     const resolved = !isVoid && !isDisputed && isScoredStatus(question.status) && Boolean(question.resolution);
     const correct = resolved ? vote.direction === question.resolution : null;
-    const [score, aggregate] = await Promise.all([
+    const [latest, aggregate] = await Promise.all([
       resolved ? latestScore(id, userId) : Promise.resolve(null),
       getCachedAggregate(id),
     ]);
     const crowdPct = crowdShareFor(vote.direction, aggregate.yesWeightedPct);
     const points = resolved
-      ? resolvedPoints({ direction: vote.direction, confidence: vote.confidence, resolution: question.resolution!, crowdPct }).points
+      ? (latest?.points ?? resolvedPoints({ direction: vote.direction, confidence: vote.confidence, resolution: question.resolution!, crowdPct }).points)
       : null;
-    const crowdLine = `Crowd said ${consensusSummary(question, aggregate.yesWeightedPct)}`;
+    const crowdLine = `Crowd called ${shortConsensus(question, aggregate.yesWeightedPct)}`;
 
     const title = escapeHtml(question.title);
     const headline = isVoid
@@ -435,13 +436,13 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const isDisputed = question.status === "DISPUTED";
     const resolved = !isVoid && !isDisputed && isScoredStatus(question.status) && Boolean(question.resolution);
     const correct = resolved ? vote.direction === question.resolution : null;
-    const [score, aggregate] = await Promise.all([
+    const [latest, aggregate] = await Promise.all([
       resolved ? latestScore(id, userId) : Promise.resolve(null),
       getCachedAggregate(id),
     ]);
     const crowdPct = crowdShareFor(vote.direction, aggregate.yesWeightedPct);
     const points = resolved
-      ? resolvedPoints({ direction: vote.direction, confidence: vote.confidence, resolution: question.resolution!, crowdPct }).points
+      ? (latest?.points ?? resolvedPoints({ direction: vote.direction, confidence: vote.confidence, resolution: question.resolution!, crowdPct }).points)
       : null;
 
     const format = formatOf(request);
@@ -457,9 +458,9 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
         status: question.status as "OPEN" | "CLOSED" | "RESOLVED" | "WITHDRAWN" | "DISPUTED",
         resolved,
         correct,
-        score,
+        score: latest?.score ?? null,
         points,
-        crowdSummary: `Crowd said ${consensusSummary(question, aggregate.yesWeightedPct)}`,
+        crowdSummary: `Crowd called ${shortConsensus(question, aggregate.yesWeightedPct)}`,
         hotTake: isVoid || isDisputed ? null : vote.hotTake,
       },
       format,

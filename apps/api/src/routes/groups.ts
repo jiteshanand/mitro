@@ -132,10 +132,12 @@ export async function getPublicCircleStandings(groupId: string): Promise<PublicC
   const weekEnd = addWeeks(weekStart, 1);
   const lastWeekStart = addWeeks(weekStart, -1);
 
-  const [standings, lastWeek, closingThisWeek, resolvedThisWeek] = await Promise.all([
+  const now = new Date();
+  const [standings, lastWeek, closingThisWeek, openQuestions, resolvedThisWeek] = await Promise.all([
     computeStandings({ groupId }, { limit: CIRCLE_STANDINGS_LIMIT, userIds: memberIds, resolvedAt: { gte: weekStart } }),
     computeStandings({ groupId }, { limit: 1, userIds: memberIds, resolvedAt: { gte: lastWeekStart, lt: weekStart } }),
-    prisma.question.count({ where: { groupId, status: "OPEN", closesAt: { gt: new Date(), lt: weekEnd } } }),
+    prisma.question.count({ where: { groupId, status: "OPEN", closesAt: { gt: now, lte: weekEnd } } }),
+    prisma.question.count({ where: { groupId, status: "OPEN", closesAt: { gt: now } } }),
     prisma.question.count({ where: { groupId, status: "RESOLVED", resolvedAt: { gte: weekStart } } }),
   ]);
 
@@ -147,6 +149,7 @@ export async function getPublicCircleStandings(groupId: string): Promise<PublicC
     activePlayers: standings.length,
     leadMargin,
     closingThisWeek,
+    openQuestions,
     resolvedThisWeek,
     hasLastWeekChampion: Boolean(lastWeek[0] && lastWeek[0].points > 0),
   };

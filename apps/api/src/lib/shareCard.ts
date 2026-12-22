@@ -299,16 +299,31 @@ export interface StandingsCardInput {
   leadMargin: number | null;
   resolvedThisWeek: number;
   closingThisWeek: number;
+  openQuestions?: number;
 }
 
 /** Public aggregates-only weekly standings card. Zero member names, scores, or invite codes. */
 export function renderStandingsCard(
-  { totalMembers, activePlayers, leadMargin, resolvedThisWeek, closingThisWeek }: StandingsCardInput,
+  { totalMembers, activePlayers, leadMargin, resolvedThisWeek, closingThisWeek, openQuestions = 0 }: StandingsCardInput,
   format: CardFormat = "jpg",
 ): Buffer {
   const playersVal = activePlayers > 0 ? String(activePlayers) : String(totalMembers);
   const playersLabel = activePlayers > 0 ? "Players on the board" : "Members in the race";
-  const leadVal = leadMargin !== null ? (leadMargin === 0 ? "Tied" : `+${leadMargin} pts`) : "—";
+  const leadVal = leadMargin !== null ? (leadMargin === 0 ? "Tied" : `+${leadMargin} pts`) : "Open";
+  const headline =
+    activePlayers > 0
+      ? leadMargin !== null && leadMargin > 0
+        ? `#1 leads by +${leadMargin} pts this week`
+        : leadMargin === 0
+          ? "Tied at the top this week"
+          : "Weekly race is underway"
+      : "This week's race is open";
+  const subline =
+    activePlayers > 0
+      ? "Aggregates-only snapshot · member names stay private inside the circle"
+      : "No calls settled yet this week · member names stay private inside the circle";
+  const fourthVal = closingThisWeek > 0 ? closingThisWeek : openQuestions;
+  const fourthLabel = closingThisWeek > 0 ? "Closing by Sunday IST" : "Open calls live";
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
   <rect width="${WIDTH}" height="${HEIGHT}" fill="${PAGE_BG}" />
@@ -320,8 +335,8 @@ export function renderStandingsCard(
   <rect x="${WIDTH - 370}" y="68" width="290" height="44" rx="22" fill="#FEF3C7" />
   <text x="${WIDTH - 225}" y="97" font-size="20" font-weight="700" fill="${AMBER}" text-anchor="middle">WEEKLY CIRCLE RACE</text>
 
-  <text x="80" y="195" font-size="48" font-weight="800" fill="${TEXT_PRIMARY}">Best predictor this week</text>
-  <text x="80" y="238" font-size="24" fill="${TEXT_SECONDARY}">Aggregates-only snapshot · member names stay private inside the circle</text>
+  <text x="80" y="195" font-size="46" font-weight="800" fill="${TEXT_PRIMARY}">${escapeXml(headline)}</text>
+  <text x="80" y="238" font-size="23" fill="${TEXT_SECONDARY}">${escapeXml(subline)}</text>
 
   <rect x="80" y="280" width="245" height="175" rx="20" fill="${PAGE_BG}" />
   <text x="108" y="365" font-size="52" font-weight="800" fill="${TEXT_PRIMARY}">${escapeXml(playersVal)}</text>
@@ -336,8 +351,8 @@ export function renderStandingsCard(
   <text x="638" y="415" font-size="20" fill="${TEXT_SECONDARY}">Settled this week</text>
 
   <rect x="875" y="280" width="245" height="175" rx="20" fill="${PAGE_BG}" />
-  <text x="903" y="365" font-size="52" font-weight="800" fill="${BRAND}">${closingThisWeek}</text>
-  <text x="903" y="415" font-size="20" fill="${TEXT_SECONDARY}">Closing by Sunday IST</text>
+  <text x="903" y="365" font-size="52" font-weight="800" fill="${BRAND}">${fourthVal}</text>
+  <text x="903" y="415" font-size="20" fill="${TEXT_SECONDARY}">${escapeXml(fourthLabel)}</text>
 
   <text x="80" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}">Private circle · forwarding never grants join access</text>
   <text x="${WIDTH - 80}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">Start your circle on Mitro</text>

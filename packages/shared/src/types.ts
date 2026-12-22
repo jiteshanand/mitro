@@ -658,6 +658,7 @@ export interface PublicCircleStandingsDTO {
   activePlayers: number;
   leadMargin: number | null;
   closingThisWeek: number;
+  openQuestions?: number;
   resolvedThisWeek: number;
   hasLastWeekChampion: boolean;
 }

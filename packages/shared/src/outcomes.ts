@@ -46,10 +46,15 @@ export function splitPercentages(yesWeightedPct: number): { yes: number; no: num
   return { yes, no: 100 - yes };
 }
 
-/** "Confidence-weighted crowd: Yes 62%", or for A/B the leading option: "Confidence-weighted crowd: India 62%". */
-export function consensusSummary(q: QuestionOutcomes, yesWeightedPct: number): string {
+/** Short leading-side label, e.g. "Yes 62%" or "India 62%". */
+export function shortConsensus(q: QuestionOutcomes, yesWeightedPct: number): string {
   const { yes, no } = splitPercentages(yesWeightedPct);
   const leading: VoteDirection = yes >= 50 ? "YES" : "NO";
   const pct = leading === "YES" ? yes : no;
-  return `Confidence-weighted crowd: ${outcomeLabel(q, leading)} ${pct}%`;
+  return `${outcomeLabel(q, leading)} ${pct}%`;
+}
+
+/** "Confidence-weighted crowd: Yes 62%", or for A/B the leading option: "Confidence-weighted crowd: India 62%". */
+export function consensusSummary(q: QuestionOutcomes, yesWeightedPct: number): string {
+  return `Confidence-weighted crowd: ${shortConsensus(q, yesWeightedPct)}`;
 }

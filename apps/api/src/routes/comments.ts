@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { createCommentSchema, votesHiddenNow, type CommentDTO, type PublicUser } from "@mitro/shared";
 import { prisma } from "../lib/prisma.js";
-import { optionalViewerId, canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
+import { canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
 
 // referralCode is deliberately never looked up here — this builds a PublicUser
 // for someone else's comment author, and a referral code is only ever shown
@@ -11,13 +11,14 @@ function authorToPublic(author: { id: string; displayName: string; role: "USER" 
 }
 
 export async function commentRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/questions/:id/comments", async (request, reply) => {
+  // Debate & hot takes carry commenter names and individual confidence — keep behind login.
+  app.get("/questions/:id/comments", { preHandler: app.authenticate }, async (request, reply) => {
     const { id } = request.params as { id: string };
 
     const question = await prisma.question.findUnique({ where: { id }, select: { groupId: true, status: true, authorId: true, hiddenVotes: true, revealVotesAtClose: true, closesAt: true } });
     if (!question) return reply.code(404).send({ error: "Question not found" });
 
-    const viewerId = await optionalViewerId(request);
+    const viewerId = request.authUser!.sub;
     if (!(await canAccessQuestion(question, viewerId))) {
       return reply.code(404).send({ error: "Question not found" });
     }
