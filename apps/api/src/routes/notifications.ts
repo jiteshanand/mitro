@@ -14,6 +14,7 @@ import { defaultDeepLink, defaultNotificationTitle } from "../lib/notify.js";
 const PREFS_SELECT = {
   notifyInApp: true,
   notifyResults: true,
+  notifyFlash: true,
   notifyClosingSoon: true,
   notifyCircles: true,
   notifyCircleWeekly: true,
@@ -127,6 +128,7 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
     return {
       notifyInApp: user?.notifyInApp ?? true,
       notifyResults: user?.notifyResults ?? true,
+      notifyFlash: user?.notifyFlash ?? true,
       notifyClosingSoon: user?.notifyClosingSoon ?? true,
       notifyCircles: user?.notifyCircles ?? true,
       notifyCircleWeekly: user?.notifyCircleWeekly ?? true,
@@ -152,6 +154,7 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
       data: {
         ...(body.notifyInApp !== undefined ? { notifyInApp: body.notifyInApp } : {}),
         ...(body.notifyResults !== undefined ? { notifyResults: body.notifyResults } : {}),
+        ...(body.notifyFlash !== undefined ? { notifyFlash: body.notifyFlash } : {}),
         ...(body.notifyClosingSoon !== undefined ? { notifyClosingSoon: body.notifyClosingSoon } : {}),
         ...(body.notifyCircles !== undefined ? { notifyCircles: body.notifyCircles } : {}),
         ...(body.notifyCircleWeekly !== undefined ? { notifyCircleWeekly: body.notifyCircleWeekly } : {}),

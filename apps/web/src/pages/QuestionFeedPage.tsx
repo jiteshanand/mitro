@@ -140,7 +140,7 @@ export function QuestionFeedPage() {
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
     for (const q of questions) counts.set(q.category, (counts.get(q.category) ?? 0) + 1);
-    return ["All", ...[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c)];
+    return ["All", "⚡ Flash", ...[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c)];
   }, [questions]);
 
   const filtering = category !== "All" || search.trim() !== "";
@@ -149,7 +149,11 @@ export function QuestionFeedPage() {
     const needle = search.trim().toLowerCase();
     const list = questions.filter((q) => {
       if (!filtering && shown.has(q.id)) return false;
-      if (category !== "All" && q.category !== category) return false;
+      if (category === "⚡ Flash") {
+        if (!isLiveFlashRoom(q)) return false;
+      } else if (category !== "All" && q.category !== category) {
+        return false;
+      }
       if (!needle) return true;
       return (
         q.title.toLowerCase().includes(needle) ||
@@ -208,7 +212,15 @@ export function QuestionFeedPage() {
         {error && <p className="error-text">{error}</p>}
       </section>
 
-      {loaded && <FlashRooms questions={flash} loggedIn={loggedIn} onVote={vote} limit={FLASH_COUNT} />}
+      {loaded && (
+        <FlashRooms
+          questions={flash}
+          loggedIn={loggedIn}
+          onVote={vote}
+          limit={FLASH_COUNT}
+          empty="No live flash rooms right now — start a 15m–3h flash room for a live moment."
+        />
+      )}
 
       {spotlight ? (
         <SpotlightCard

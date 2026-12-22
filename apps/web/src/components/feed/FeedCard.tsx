@@ -123,7 +123,9 @@ export function FeedCard({ question: q, loggedIn, onVote, onPatch, lean = false 
                   {on ? <span aria-hidden="true">✓</span> : <i className="fopt__dot" aria-hidden="true" />}
                   <span>{outcomeLabel(q, d)}</span>
                 </span>
-                <span className="num">{splitHidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`}</span>
+                  <span className="num">
+                    {splitHidden || q.aggregate.totalVotes === 0 ? "–" : `${d === "YES" ? yes : 100 - yes}%`}
+                  </span>
               </button>
             );
           })}

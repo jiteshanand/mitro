@@ -62,12 +62,12 @@ async function main() {
   assert(outsiderView.status === 404, "Circle flash is invisible to non-member outsider (404)");
 
   // 3. Member casts a vote -> flashPulse.callsLast5m >= 1
-  const voteRes = await fetch(`${API_BASE}/questions/${created.id}/votes`, {
-    method: "PUT",
+  const voteRes = await fetch(`${API_BASE}/questions/${created.id}/vote`, {
+    method: "POST",
     headers: { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ direction: "YES", confidence: 80 }),
   });
-  assert(voteRes.status === 200, "Circle member casts flash call (200)");
+  assert(voteRes.ok, `Circle member casts flash call (${voteRes.status})`);
 
   const groupQs = await (
     await fetch(`${API_BASE}/groups/${groupId}/questions`, { headers: { Authorization: `Bearer ${memberToken}` } })
@@ -91,9 +91,9 @@ async function main() {
   const resolveRes = await fetch(`${API_BASE}/questions/${created.id}/resolve`, {
     method: "POST",
     headers: { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ resolution: "YES", resolutionNote: "Wicket fell in over 2." }),
+    body: JSON.stringify({ resolution: "YES", note: "Wicket fell in over 2 on official Cricbuzz scorecard." }),
   });
-  assert(resolveRes.status === 200, "Owner resolves circle flash question (200)");
+  assert(resolveRes.status === 200, `Owner resolves circle flash question (${resolveRes.status})`);
 
   const resolvedDetail = await (
     await fetch(`${API_BASE}/questions/${created.id}`, { headers: { Authorization: `Bearer ${memberToken}` } })
@@ -102,6 +102,46 @@ async function main() {
     typeof resolvedDetail.myPoints === "number" && resolvedDetail.myPoints > 0,
     `Resolved flash awards positive points with 1.25x flash bonus (got +${resolvedDetail.myPoints} pts)`,
   );
+
+  // 5b. Verify flash-specific notification mute (notifyFlash=false stops FLASH_LIVE alerts)
+  const flashPrefRes = await fetch(`${API_BASE}/notifications/preferences`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ notifyFlash: false }),
+  });
+  const flashPref = await flashPrefRes.json();
+  assert(flashPref.notifyFlash === false, "PATCH /notifications/preferences disables notifyFlash");
+
+  const flashMuteQ = await (
+    await fetch(`${API_BASE}/questions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: `QA Flash Mute Check ${Date.now()} — should not alert when notifyFlash=false?`,
+        description: "Disposable flash mute test.",
+        resolutionCriteria: "Verified by QA.",
+        category: "Sports",
+        type: "YES_NO",
+        groupId,
+        flashMinutes: 15,
+        closesAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      }),
+    })
+  ).json();
+  await new Promise((r) => setTimeout(r, 350));
+  const afterFlashMute = await (
+    await fetch(`${API_BASE}/notifications?filter=CIRCLES`, { headers: { Authorization: `Bearer ${memberToken}` } })
+  ).json();
+  assert(
+    !afterFlashMute.notifications.some((n) => n.questionId === flashMuteQ.id),
+    "notifyFlash=false blocks FLASH_LIVE alerts for new flash rooms",
+  );
+  // Restore notifyFlash=true
+  await fetch(`${API_BASE}/notifications/preferences`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${memberToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ notifyFlash: true }),
+  });
 
   // 6. All 6 flash analytics events accepted
   for (const name of [

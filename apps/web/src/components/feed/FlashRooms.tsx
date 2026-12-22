@@ -191,7 +191,8 @@ function FlashRoomCard({
   const drain = open ? Math.max(0.02, Math.min(1, left / windowMs)) : 0;
   const hidden = Boolean(agg.splitHidden);
   const yes = Math.round(agg.yesWeightedPct);
-  const pct = (d: VoteDirection) => (hidden ? "–" : `${d === "YES" ? yes : 100 - yes}%`);
+  const noCallsYet = agg.totalVotes === 0;
+  const pct = (d: VoteDirection) => (hidden || noCallsYet ? "–" : `${d === "YES" ? yes : 100 - yes}%`);
   const picked = draft ?? q.myVote?.direction ?? null;
   const href = `/questions/${q.id}`;
   const tag = q.groupName ? `🔒 ${q.groupName}` : q.league?.shortName ?? q.category;
@@ -269,6 +270,8 @@ function FlashRoomCard({
       <div className="froom__split">
         {hidden ? (
           <p className="froom__hidden">Votes stay hidden until the room locks. Make your call blind.</p>
+        ) : noCallsYet ? (
+          <p className="froom__hidden">No calls yet — make the first live call before the clock runs down.</p>
         ) : (
           <>
             <div className="froom__scores">

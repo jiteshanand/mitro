@@ -23,6 +23,8 @@ export function defaultNotificationTitle(type: NotificationType): string {
       return "Closing soon";
     case "CIRCLE_NEW_QUESTION":
       return "New circle question";
+    case "FLASH_LIVE":
+      return "⚡ Flash live";
     case "CIRCLE_MEMBER_JOINED":
       return "New circle member";
     case "CIRCLE_WEEKLY_WINNER":
@@ -312,13 +314,16 @@ export async function notifyCircleNewQuestion(
 
   const members = await prisma.groupMember.findMany({
     where: { groupId, mutedAt: null, userId: { not: authorId } },
-    include: { user: { select: { id: true, notifyInApp: true, notifyCircles: true } } },
+    include: { user: { select: { id: true, notifyInApp: true, notifyCircles: true, notifyFlash: true } } },
   });
-  const recipients = members.filter((m) => m.user.notifyInApp && m.user.notifyCircles);
+  const recipients = members.filter(
+    (m) => m.user.notifyInApp && m.user.notifyCircles && (!isFlash || m.user.notifyFlash),
+  );
   if (recipients.length === 0) return;
 
   const oneHourAgo = new Date(Date.now() - ONE_HOUR_MS);
-  const dedupeKey = `circle_new_q:${groupId}`;
+  const notifType: NotificationType = isFlash ? "FLASH_LIVE" : "CIRCLE_NEW_QUESTION";
+  const dedupeKey = `${isFlash ? "flash_live" : "circle_new_q"}:${groupId}`;
   const recent = await prisma.notification.findMany({
     where: {
       userId: { in: recipients.map((r) => r.userId) },
@@ -361,7 +366,7 @@ export async function notifyCircleNewQuestion(
         userId: r.userId,
         groupId,
         questionId,
-        type: "CIRCLE_NEW_QUESTION",
+        type: notifType,
         title: isFlash ? `⚡ Flash live in ${group.name}` : `New question in ${group.name}`,
         message: isFlash
           ? `"${questionTitle}" — live flash room! Make your call before the clock hits zero.`
@@ -374,7 +379,7 @@ export async function notifyCircleNewQuestion(
   }
   if (toCreate.length > 0) {
     await prisma.notification.createMany({ data: toCreate });
-    await logNotificationCreated("CIRCLE_NEW_QUESTION", toCreate.length, questionId);
+    await logNotificationCreated(notifType, toCreate.length, questionId);
   }
 }
 

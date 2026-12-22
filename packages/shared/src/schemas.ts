@@ -386,6 +386,7 @@ export type UpdateProfilePrivacyInput = z.infer<typeof updateProfilePrivacySchem
 export const updateNotificationPrefsSchema = z.object({
   notifyInApp: z.boolean().optional(),
   notifyResults: z.boolean().optional(),
+  notifyFlash: z.boolean().optional(),
   notifyClosingSoon: z.boolean().optional(),
   notifyCircles: z.boolean().optional(),
   notifyCircleWeekly: z.boolean().optional(),

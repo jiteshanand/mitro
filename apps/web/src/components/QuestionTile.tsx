@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { consensusSummary, outcomeLabel, type CastVoteInput, type QuestionSummaryDTO } from "@mitro/shared";
 import { colorForCategory, iconForCategory } from "../lib/categoryColors.js";
 import { photoFallback, questionPhotoUrl } from "../lib/apiBase.js";
-import { daysUntilClose } from "../lib/time.js";
+import { closesInLabel, daysUntilClose } from "../lib/time.js";
 import { ConsensusGauge } from "./ConsensusGauge.js";
 import { InlineVoteControl } from "./InlineVoteControl.js";
 import { OutcomeRows } from "./OutcomeRows.js";
@@ -32,9 +32,7 @@ export function QuestionTile({ question: q, loggedIn, canVote, preview = false, 
       : "Resolved"
     : isVoid
       ? "Voided"
-      : closesInDays <= 0
-        ? "Closed"
-        : `Closes in ${closesInDays}d`;
+      : `${q.flashMinutes ? "⚡ Flash · " : ""}${closesInLabel(q.closesAt)}`;
   const effectiveCanVote = canVote && q.status === "OPEN";
   // A private group question is shared as an invite to its group.
   const groupInvite = q.groupId && q.groupInviteCode ? { inviteCode: q.groupInviteCode, groupName: q.groupName ?? "the group" } : null;
@@ -116,7 +114,12 @@ export function QuestionTile({ question: q, loggedIn, canVote, preview = false, 
         />
 
         {preview ? (
-          <OutcomeRows outcomes={q} yesWeightedPct={q.aggregate.yesWeightedPct} fill={!ambient} />
+          <OutcomeRows
+            outcomes={q}
+            yesWeightedPct={q.aggregate.yesWeightedPct}
+            fill={!ambient}
+            empty={q.aggregate.totalVotes === 0 || Boolean(q.aggregate.splitHidden)}
+          />
         ) : effectiveCanVote ? (
           <InlineVoteControl
             myVote={q.myVote}
@@ -131,6 +134,7 @@ export function QuestionTile({ question: q, loggedIn, canVote, preview = false, 
             yesWeightedPct={q.aggregate.yesWeightedPct}
             to={!loggedIn && q.status === "OPEN" ? `/questions/${q.id}` : undefined}
             fill={!ambient}
+            empty={q.aggregate.totalVotes === 0 || Boolean(q.aggregate.splitHidden)}
           />
         )}
 

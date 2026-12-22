@@ -21,6 +21,8 @@ export function notificationIcon(type: NotificationType): string {
       return "👑";
     case "CIRCLE_NEW_QUESTION":
       return "💬";
+    case "FLASH_LIVE":
+      return "⚡";
     case "CIRCLE_MEMBER_JOINED":
       return "👋";
     case "CIRCLE_NUDGE":
@@ -43,6 +45,8 @@ export function mutePrefKeyForType(type: NotificationType): keyof NotificationPr
       return "notifyResults";
     case "CLOSING_SOON":
       return "notifyClosingSoon";
+    case "FLASH_LIVE":
+      return "notifyFlash";
     case "MILESTONE_REACHED":
       return "notifyMilestones";
     case "CIRCLE_WEEKLY_WINNER":

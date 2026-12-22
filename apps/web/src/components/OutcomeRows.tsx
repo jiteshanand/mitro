@@ -13,10 +13,12 @@ interface OutcomeRowsProps {
   to?: string;
   /** Tint each row up to its share, like a bar chart (photo cards). */
   fill?: boolean;
+  /** True when there are zero calls (or split is hidden): hide fake 50/50 bars and show "–". */
+  empty?: boolean;
 }
 
 /** The gauge's legend: one row per outcome with its full name and share. */
-export function OutcomeRows({ outcomes, yesWeightedPct, myDirection, onPick, to, fill }: OutcomeRowsProps) {
+export function OutcomeRows({ outcomes, yesWeightedPct, myDirection, onPick, to, fill, empty = false }: OutcomeRowsProps) {
   const yes = Math.max(0, Math.min(100, yesWeightedPct));
   const ab = outcomes.type === "AB" ? " is-ab" : "";
   const interactive = Boolean(onPick || to);
@@ -27,7 +29,7 @@ export function OutcomeRows({ outcomes, yesWeightedPct, myDirection, onPick, to,
         const pct = d === "YES" ? yes : 100 - yes;
         const mine = myDirection === d;
         const className = `outcome-row outcome-row--${d.toLowerCase()}${mine ? " is-mine" : ""}`;
-        const style = fill ? ({ "--share": `${pct}%` } as CSSProperties) : undefined;
+        const style = fill ? ({ "--share": empty ? "0%" : `${pct}%` } as CSSProperties) : undefined;
         const body = (
           <>
             <i className="outcome-row__dot" aria-hidden="true" />
@@ -35,7 +37,7 @@ export function OutcomeRows({ outcomes, yesWeightedPct, myDirection, onPick, to,
               {outcomeLabel(outcomes, d)}
               {mine && <span className="outcome-row__mine">✓ Your pick</span>}
             </span>
-            <b className="outcome-row__pct">{pct.toFixed(0)}%</b>
+            <b className="outcome-row__pct">{empty ? "–" : `${pct.toFixed(0)}%`}</b>
           </>
         );
         if (onPick) {

@@ -406,6 +406,15 @@ export function ProfilePage() {
               />
             </label>
             <label>
+              <span>⚡ Flash rooms (live starts &amp; closing alerts)</span>
+              <input
+                type="checkbox"
+                checked={notifPrefs.notifyFlash}
+                disabled={savingNotif || !notifPrefs.notifyInApp}
+                onChange={() => saveNotifPrefs({ notifyFlash: !notifPrefs.notifyFlash })}
+              />
+            </label>
+            <label>
               <span>Closing soon reminders (max 1/day)</span>
               <input
                 type="checkbox"

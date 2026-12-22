@@ -62,6 +62,7 @@ enum NotificationType {
   CIRCLE_NUDGE
   NEW_FOLLOWER
   SYSTEM_NOTICE
+  FLASH_LIVE
 }
 
 enum EmailDigestFrequency {
@@ -177,6 +178,7 @@ model User {
   // Notification preferences — defaults: results/closingSoon/circles/social/system on, email digest off.
   notifyInApp          Boolean              @default(true)
   notifyResults        Boolean              @default(true)
+  notifyFlash          Boolean              @default(true)
   notifyClosingSoon    Boolean              @default(true)
   notifyCircles        Boolean              @default(true)
   notifyCircleWeekly   Boolean              @default(true)

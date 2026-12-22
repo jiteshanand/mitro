@@ -52,6 +52,7 @@ export const NotificationType = {
   CIRCLE_NUDGE: "CIRCLE_NUDGE",
   NEW_FOLLOWER: "NEW_FOLLOWER",
   SYSTEM_NOTICE: "SYSTEM_NOTICE",
+  FLASH_LIVE: "FLASH_LIVE",
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 
@@ -74,6 +75,7 @@ export function notificationCategoryOf(type: NotificationType): NotificationCate
     case "CIRCLE_NEW_QUESTION":
     case "CIRCLE_MEMBER_JOINED":
     case "CIRCLE_NUDGE":
+    case "FLASH_LIVE":
       return "CIRCLES";
     case "CHALLENGE_ACCEPTED":
     case "FOLLOWED_CALL_RESOLVED":

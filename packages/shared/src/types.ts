@@ -503,6 +503,7 @@ export interface CircleMuteDTO {
 export interface NotificationPrefsDTO {
   notifyInApp: boolean;
   notifyResults: boolean;
+  notifyFlash: boolean;
   notifyClosingSoon: boolean;
   notifyCircles: boolean;
   notifyCircleWeekly: boolean;
