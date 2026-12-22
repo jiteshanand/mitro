@@ -264,7 +264,7 @@ export interface ResolutionMetricsDTO {
   byFormat: ResolutionMetricsBucketDTO[];
 }
 
-export type FounderWindow = "today" | "7d" | "28d";
+export type FounderWindow = "today" | "7d" | "28d" | "90d" | "all";
 
 export interface FounderFunnelStepDTO {
   step: string;
@@ -274,9 +274,38 @@ export interface FounderFunnelStepDTO {
   note?: string;
 }
 
+export interface FounderDailyPointDTO {
+  date: string;
+  signups: number;
+  firstCalls: number;
+  calls: number;
+  shares: number;
+  circleJoins: number;
+}
+
+export interface FounderRetentionCellDTO {
+  day: "D1" | "D3" | "D7" | "D14" | "D28";
+  mature: boolean;
+  returned: number;
+  eligible: number;
+  pct: number | null;
+}
+
+export interface FounderRetentionRowDTO {
+  cohortLabel: string;
+  cohortSize: number;
+  cells: FounderRetentionCellDTO[];
+}
+
 export interface FounderDashboardDTO {
   window: FounderWindow;
   generatedAt: string;
+  previousPeriod: {
+    signups: number;
+    callsMade: number;
+    questionsResolved: number;
+    shareClicks: number;
+  } | null;
   kpis: {
     signups: number;
     activatedEver: number;
@@ -311,6 +340,7 @@ export interface FounderDashboardDTO {
     viralCoeffEstimate: number | null;
   };
   funnel: FounderFunnelStepDTO[];
+  dailyTrend: FounderDailyPointDTO[];
   retention: {
     d1Eligible: number;
     d1Returned: number;
@@ -322,6 +352,18 @@ export interface FounderDashboardDTO {
     d7Pct: number | null;
     d7CohortLabel: string;
     d7ImmatureCount: number;
+  };
+  retentionHeatmap: FounderRetentionRowDTO[];
+  overdueBuckets: { bucket: "<24h" | "1-3d" | "3-7d" | ">7d"; count: number }[];
+  qualityDistribution: { stars: number; count: number }[];
+  flashFunnel: { step: string; count: number }[];
+  circlesHealth: {
+    totalCircles: number;
+    activeCircles: number;
+    activeCirclesPct: number | null;
+    avgMembersPerCircle: number | null;
+    questionsPerCircle: number | null;
+    circlesCreatedInWindow: number;
   };
   topCategories: { category: string; calls: number }[];
   trustOps: {

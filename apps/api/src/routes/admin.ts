@@ -974,16 +974,24 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.get("/admin/analytics/founder", guards, async (request) => {
     await closeExpiredQuestions();
     const rawWindow = (request.query as { window?: string }).window;
-    const window: FounderWindow = rawWindow === "today" || rawWindow === "28d" ? rawWindow : "7d";
+    const window: FounderWindow =
+      rawWindow === "today" || rawWindow === "28d" || rawWindow === "90d" || rawWindow === "all" ? rawWindow : "7d";
     const now = new Date();
+    const windowDays = window === "today" ? 1 : window === "28d" ? 28 : window === "90d" ? 90 : window === "all" ? null : 7;
     const since =
       window === "today"
         ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
-        : new Date(now.getTime() - (window === "28d" ? 28 : 7) * 86_400_000);
+        : window === "all"
+          ? new Date(0)
+          : new Date(now.getTime() - windowDays! * 86_400_000);
+    const prevSince = windowDays ? new Date(since.getTime() - windowDays * 86_400_000) : null;
     const dayAgo = new Date(now.getTime() - 86_400_000);
     const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
+    const trendDays = window === "90d" ? 90 : window === "28d" || window === "all" ? 28 : 7;
+    const trendSince = new Date(now.getTime() - trendDays * 86_400_000);
 
     const pct = (num: number, den: number): number | null => (den > 0 ? Math.round((num / den) * 1000) / 10 : null);
+    const toDayKey = (d: Date) => d.toISOString().slice(0, 10);
 
     const [
       signups,
@@ -991,7 +999,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       flashCalls,
       questionsCreated,
       resolvedRows,
-      overdueBacklog,
+      overdueRows,
       dauVotes,
       wauVotes,
       eventCounts,
@@ -1001,7 +1009,18 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       disputesOpened,
       recentUsers,
       qualityAgg,
+      qualityDistRows,
       landingDistinctAnons,
+      prevStats,
+      trendSignups,
+      trendVotes,
+      trendShares,
+      trendJoins,
+      totalCircles,
+      circlesCreatedInWindow,
+      totalCircleMembers,
+      totalCircleQuestions,
+      activeCircleGroups,
     ] = await Promise.all([
       prisma.user.findMany({
         where: { createdAt: { gte: since } },
@@ -1014,7 +1033,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         where: { groupId: null, status: "RESOLVED", resolvedAt: { gte: since } },
         select: { closesAt: true, resolvedAt: true },
       }),
-      prisma.question.count({ where: { groupId: null, status: "CLOSED" } }),
+      prisma.question.findMany({
+        where: { groupId: null, status: "CLOSED" },
+        select: { closesAt: true },
+      }),
       prisma.vote.findMany({ where: { createdAt: { gte: dayAgo } }, distinct: ["userId"], select: { userId: true } }),
       prisma.vote.findMany({ where: { createdAt: { gte: weekAgo } }, distinct: ["userId"], select: { userId: true } }),
       prisma.analyticsEvent.groupBy({
@@ -1031,12 +1053,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       prisma.report.count({ where: { reviewedAt: { gte: since } } }),
       prisma.dispute.count({ where: { createdAt: { gte: since } } }),
       prisma.user.findMany({
-        where: { createdAt: { gte: new Date(now.getTime() - 35 * 86_400_000) } },
+        where: { createdAt: { gte: new Date(now.getTime() - 42 * 86_400_000) } },
         select: { id: true, createdAt: true },
       }),
       prisma.questionRating.aggregate({
         where: { question: { groupId: null } },
         _avg: { rating: true },
+        _count: { _all: true },
+      }),
+      prisma.questionRating.groupBy({
+        by: ["rating"],
+        where: { question: { groupId: null } },
         _count: { _all: true },
       }),
       prisma.analyticsEvent.findMany({
@@ -1048,7 +1075,94 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         distinct: ["anonId"],
         select: { anonId: true },
       }),
+      prevSince
+        ? Promise.all([
+            prisma.user.count({ where: { createdAt: { gte: prevSince, lt: since } } }),
+            prisma.vote.count({ where: { createdAt: { gte: prevSince, lt: since } } }),
+            prisma.question.count({ where: { groupId: null, status: "RESOLVED", resolvedAt: { gte: prevSince, lt: since } } }),
+            prisma.analyticsEvent.count({
+              where: {
+                createdAt: { gte: prevSince, lt: since },
+                name: { in: ["share_click", "league_share_click", "flash_share_click"] },
+              },
+            }),
+          ])
+        : Promise.resolve(null),
+      prisma.user.findMany({ where: { createdAt: { gte: trendSince } }, select: { createdAt: true } }),
+      prisma.vote.findMany({ where: { createdAt: { gte: trendSince } }, select: { userId: true, createdAt: true }, take: 10000 }),
+      prisma.analyticsEvent.findMany({
+        where: {
+          createdAt: { gte: trendSince },
+          name: { in: ["share_click", "league_share_click", "flash_share_click", "invite_sent", "circle_invited"] },
+        },
+        select: { createdAt: true },
+        take: 10000,
+      }),
+      prisma.groupMember.findMany({ where: { joinedAt: { gte: trendSince } }, select: { joinedAt: true }, take: 10000 }),
+      prisma.group.count(),
+      prisma.group.count({ where: { createdAt: { gte: since } } }),
+      prisma.groupMember.count(),
+      prisma.question.count({ where: { groupId: { not: null } } }),
+      prisma.question.findMany({
+        where: { groupId: { not: null }, createdAt: { gte: new Date(now.getTime() - 28 * 86_400_000) } },
+        distinct: ["groupId"],
+        select: { groupId: true },
+      }),
     ]);
+
+    const overdueBacklog = overdueRows.length;
+    const overdueBucketsMap: Record<"<24h" | "1-3d" | "3-7d" | ">7d", number> = {
+      "<24h": 0,
+      "1-3d": 0,
+      "3-7d": 0,
+      ">7d": 0,
+    };
+    for (const r of overdueRows) {
+      const hours = Math.max(0, (now.getTime() - r.closesAt.getTime()) / 3_600_000);
+      if (hours < 24) overdueBucketsMap["<24h"]++;
+      else if (hours < 72) overdueBucketsMap["1-3d"]++;
+      else if (hours < 168) overdueBucketsMap["3-7d"]++;
+      else overdueBucketsMap[">7d"]++;
+    }
+    const overdueBuckets = (["<24h", "1-3d", "3-7d", ">7d"] as const).map((bucket) => ({
+      bucket,
+      count: overdueBucketsMap[bucket],
+    }));
+
+    const qualityMap = new Map(qualityDistRows.map((r) => [r.rating, r._count._all]));
+    const qualityDistribution = [1, 2, 3, 4, 5].map((stars) => ({ stars, count: qualityMap.get(stars) ?? 0 }));
+
+    // Build daily growth trend across trendDays
+    const dailyMap = new Map<string, { signups: number; firstCalls: number; calls: number; shares: number; circleJoins: number }>();
+    for (let i = trendDays - 1; i >= 0; i--) {
+      const d = new Date(now.getTime() - i * 86_400_000);
+      dailyMap.set(toDayKey(d), { signups: 0, firstCalls: 0, calls: 0, shares: 0, circleJoins: 0 });
+    }
+    for (const u of trendSignups) {
+      const slot = dailyMap.get(toDayKey(u.createdAt));
+      if (slot) slot.signups++;
+    }
+    const seenFirstVote = new Set<string>();
+    const sortedTrendVotes = [...trendVotes].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    for (const v of sortedTrendVotes) {
+      const slot = dailyMap.get(toDayKey(v.createdAt));
+      if (slot) {
+        slot.calls++;
+        if (!seenFirstVote.has(v.userId)) {
+          seenFirstVote.add(v.userId);
+          slot.firstCalls++;
+        }
+      }
+    }
+    for (const s of trendShares) {
+      const slot = dailyMap.get(toDayKey(s.createdAt));
+      if (slot) slot.shares++;
+    }
+    for (const j of trendJoins) {
+      const slot = dailyMap.get(toDayKey(j.joinedAt));
+      if (slot) slot.circleJoins++;
+    }
+    const dailyTrend = [...dailyMap.entries()].map(([date, vals]) => ({ date: date.slice(5), ...vals }));
 
     const evMap = new Map(eventCounts.map((e) => [e.name, e._count._all]));
     const ev = (name: string) => evMap.get(name) ?? 0;
@@ -1211,9 +1325,80 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       pctOfPrev: idx === 0 ? (row.count > 0 ? 100 : null) : pct(row.count, rawFunnel[idx - 1].count),
     }));
 
+    // Weekly retention heatmap (D1 / D3 / D7 / D14 / D28) — immature cells explicitly marked mature:false, never 0%.
+    const HEATMAP_DAYS: { day: "D1" | "D3" | "D7" | "D14" | "D28"; offsetDays: number }[] = [
+      { day: "D1", offsetDays: 1 },
+      { day: "D3", offsetDays: 3 },
+      { day: "D7", offsetDays: 7 },
+      { day: "D14", offsetDays: 14 },
+      { day: "D28", offsetDays: 28 },
+    ];
+    const allRecentIds = recentUsers.map((u) => u.id);
+    const allRecentVotes =
+      allRecentIds.length > 0
+        ? await prisma.vote.findMany({ where: { userId: { in: allRecentIds } }, select: { userId: true, createdAt: true } })
+        : [];
+    const allVotesByUser = new Map<string, number[]>();
+    for (const v of allRecentVotes) {
+      const arr = allVotesByUser.get(v.userId) ?? [];
+      arr.push(v.createdAt.getTime());
+      allVotesByUser.set(v.userId, arr);
+    }
+    const weekBuckets = new Map<string, { startMs: number; users: { id: string; createdAt: Date }[] }>();
+    for (const u of recentUsers) {
+      const d = new Date(u.createdAt);
+      const dayOfWeek = (d.getUTCDay() + 6) % 7; // Monday = 0
+      const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dayOfWeek));
+      const key = monday.toISOString().slice(0, 10);
+      const bucket = weekBuckets.get(key) ?? { startMs: monday.getTime(), users: [] };
+      bucket.users.push(u);
+      weekBuckets.set(key, bucket);
+    }
+    const retentionHeatmap = [...weekBuckets.entries()]
+      .sort((a, b) => b[1].startMs - a[1].startMs)
+      .slice(0, 6)
+      .map(([, bucket]) => ({
+        cohortLabel: `Wk of ${fmtCohortDate(bucket.startMs)}`,
+        cohortSize: bucket.users.length,
+        cells: HEATMAP_DAYS.map(({ day, offsetDays }) => {
+          const cutoffMs = now.getTime() - (offsetDays + 1) * 86_400_000;
+          const eligibleUsers = bucket.users.filter((u) => u.createdAt.getTime() <= cutoffMs);
+          if (eligibleUsers.length === 0) {
+            return { day, mature: false, returned: 0, eligible: 0, pct: null };
+          }
+          const returned = eligibleUsers.filter((u) => {
+            const t0 = u.createdAt.getTime();
+            const winStart = t0 + offsetDays * 86_400_000;
+            const winEnd = t0 + (offsetDays + 2) * 86_400_000;
+            return (allVotesByUser.get(u.id) ?? []).some((ts) => ts >= winStart && ts < winEnd);
+          }).length;
+          return { day, mature: true, returned, eligible: eligibleUsers.length, pct: pct(returned, eligibleUsers.length) };
+        }),
+      }));
+
+    const previousPeriod = prevStats
+      ? { signups: prevStats[0], callsMade: prevStats[1], questionsResolved: prevStats[2], shareClicks: prevStats[3] }
+      : null;
+
+    const flashFunnel = [
+      { step: "Flash views", count: flashViews },
+      { step: "Flash calls", count: flashCallEvents },
+      { step: "Reveal opens", count: ev("reveal_open") + ev("result_view") },
+    ];
+
+    const circlesHealth = {
+      totalCircles,
+      activeCircles: activeCircleGroups.length,
+      activeCirclesPct: pct(activeCircleGroups.length, totalCircles),
+      avgMembersPerCircle: totalCircles > 0 ? Math.round((totalCircleMembers / totalCircles) * 10) / 10 : null,
+      questionsPerCircle: totalCircles > 0 ? Math.round((totalCircleQuestions / totalCircles) * 10) / 10 : null,
+      circlesCreatedInWindow,
+    };
+
     const out: FounderDashboardDTO = {
       window,
       generatedAt: now.toISOString(),
+      previousPeriod,
       kpis: {
         signups: signups.length,
         activatedEver,
@@ -1248,6 +1433,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         viralCoeffEstimate,
       },
       funnel,
+      dailyTrend,
       retention: {
         d1Eligible: d1EligibleUsers.length,
         d1Returned,
@@ -1260,6 +1446,11 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         d7CohortLabel,
         d7ImmatureCount,
       },
+      retentionHeatmap,
+      overdueBuckets,
+      qualityDistribution,
+      flashFunnel,
+      circlesHealth,
       topCategories,
       trustOps: {
         reportsSubmitted,
