@@ -15,7 +15,7 @@ import { prisma } from "../lib/prisma.js";
 import { emitQuestionResolved } from "../ws/socket.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
 import { getCachedQualityRating } from "../lib/rating.js";
-import { notifyMilestonesForVoters, notifyQuestionFollowers, notifyResolution } from "../lib/notify.js";
+import { notifyFollowersOnPublicResolution, notifyMilestonesForVoters, notifyQuestionFollowers, notifyResolution } from "../lib/notify.js";
 import { closeExpiredQuestions, voteVisibilityFields } from "./questions.js";
 import { recomputeForecastStatsForQuestion } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
@@ -159,6 +159,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
     await notifyResolution(id, "QUESTION_RESOLVED", question, body.resolution);
     void notifyMilestonesForVoters(id).catch(() => {});
+    void notifyFollowersOnPublicResolution(id, question.title, body.resolution).catch(() => {});
 
     return reply.send({ id, status: "RESOLVED", resolution: body.resolution });
   });

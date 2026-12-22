@@ -170,6 +170,53 @@ export async function notifyUser(userId: string, questionId: string, type: Notif
   await prisma.notification.create({ data: { userId, questionId, type, message } });
 }
 
+/** Notifies followers when a followed user calls a public question right.
+ * Respects `notifyResults`, skips private profiles, and caps at 3 follow alerts per follower per 24h. */
+export async function notifyFollowersOnPublicResolution(
+  questionId: string,
+  title: string,
+  resolution: "YES" | "NO",
+): Promise<void> {
+  const winners = await prisma.finalPrediction.findMany({
+    where: { questionId, direction: resolution },
+    include: { user: { select: { id: true, displayName: true, profileVisibility: true } } },
+  });
+  const visibleWinners = winners.filter((w) => w.user.profileVisibility !== "PRIVATE");
+  if (visibleWinners.length === 0) return;
+
+  const winnerIds = visibleWinners.map((w) => w.user.id);
+  const follows = await prisma.userFollow.findMany({
+    where: { followeeId: { in: winnerIds }, follower: { notifyResults: true } },
+    select: { followerId: true, followeeId: true },
+  });
+  if (follows.length === 0) return;
+
+  const dayAgo = new Date(Date.now() - 24 * 3600_000);
+  const recentCounts = await prisma.notification.groupBy({
+    by: ["userId"],
+    where: { userId: { in: Array.from(new Set(follows.map((f) => f.followerId))) }, type: "FOLLOWED_CALL_RESOLVED", createdAt: { gte: dayAgo } },
+    _count: { _all: true },
+  });
+  const countMap = new Map(recentCounts.map((r) => [r.userId, r._count._all]));
+  const nameById = new Map(visibleWinners.map((w) => [w.user.id, w.user.displayName]));
+
+  const data: { userId: string; questionId: string; type: NotificationType; message: string }[] = [];
+  const notifiedFollowers = new Set<string>();
+  for (const f of follows) {
+    if (notifiedFollowers.has(f.followerId)) continue;
+    const used = countMap.get(f.followerId) ?? 0;
+    if (used >= 3) continue;
+    notifiedFollowers.add(f.followerId);
+    data.push({
+      userId: f.followerId,
+      questionId,
+      type: "FOLLOWED_CALL_RESOLVED",
+      message: `🎯 ${nameById.get(f.followeeId)} called "${title}" right! See the result and call the next one.`,
+    });
+  }
+  if (data.length > 0) await prisma.notification.createMany({ data });
+}
+
 export async function notifyAdmins(questionId: string, type: NotificationType, message: string): Promise<void> {
   const admins = await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true } });
   if (admins.length === 0) return;

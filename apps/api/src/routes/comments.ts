@@ -6,8 +6,24 @@ import { canAccessQuestion, isGroupOwnerOf } from "../lib/questionAccess.js";
 // referralCode is deliberately never looked up here — this builds a PublicUser
 // for someone else's comment author, and a referral code is only ever shown
 // to its own owner (auth responses), never exposed about another user.
-function authorToPublic(author: { id: string; displayName: string; role: "USER" | "ADMIN"; accuracyScore: number | null }): PublicUser {
-  return { id: author.id, displayName: author.displayName, role: author.role, accuracyScore: author.accuracyScore, referralCode: null };
+function authorToPublic(author: {
+  id: string;
+  displayName: string;
+  username?: string | null;
+  profileVisibility?: "PUBLIC" | "MEMBERS_ONLY" | "PRIVATE";
+  role: "USER" | "ADMIN";
+  accuracyScore: number | null;
+}): PublicUser {
+  const visible = author.profileVisibility !== "PRIVATE";
+  return {
+    id: author.id,
+    displayName: author.displayName,
+    username: visible ? (author.username ?? null) : null,
+    profileVisible: visible,
+    role: author.role,
+    accuracyScore: author.accuracyScore,
+    referralCode: null,
+  };
 }
 
 export async function commentRoutes(app: FastifyInstance): Promise<void> {

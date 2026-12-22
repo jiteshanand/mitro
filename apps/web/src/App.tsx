@@ -263,6 +263,7 @@ function AppShell() {
             />
             <Route path="/challenges/:code" element={<ChallengePage />} />
             <Route path="/u/:userId" element={<PublicProfilePage />} />
+            <Route path="/profile/:userId" element={<PublicProfilePage />} />
             <Route path="/u/:userId/stats" element={<PublicForecastStatsPage />} />
             <Route
               path="/me/stats"

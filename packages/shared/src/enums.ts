@@ -45,8 +45,16 @@ export const NotificationType = {
   CHALLENGE_ACCEPTED: "CHALLENGE_ACCEPTED",
   CIRCLE_WEEKLY_WINNER: "CIRCLE_WEEKLY_WINNER",
   MILESTONE_REACHED: "MILESTONE_REACHED",
+  FOLLOWED_CALL_RESOLVED: "FOLLOWED_CALL_RESOLVED",
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
+
+export const ProfileVisibility = {
+  PUBLIC: "PUBLIC",
+  MEMBERS_ONLY: "MEMBERS_ONLY",
+  PRIVATE: "PRIVATE",
+} as const;
+export type ProfileVisibility = (typeof ProfileVisibility)[keyof typeof ProfileVisibility];
 
 export const ChallengeParticipantStatus = {
   OPENED: "OPENED",

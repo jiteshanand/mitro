@@ -8,14 +8,29 @@ import type {
 } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { creatorBadges } from "../lib/badges.js";
+import { trackEvent } from "../lib/analytics.js";
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 
 type Range = "all" | "week";
 
-function NameWithBadges({ userId, rank, name, badges }: { userId: string; rank: number; name: string; badges: string[] }) {
-  return (
-    <Link to={`/u/${userId}`} className="question-card__title-link" style={{ minWidth: 0 }}>
+function NameWithBadges({
+  userId,
+  username,
+  profileVisible = true,
+  rank,
+  name,
+  badges,
+}: {
+  userId: string;
+  username?: string | null;
+  profileVisible?: boolean;
+  rank: number;
+  name: string;
+  badges: string[];
+}) {
+  const inner = (
+    <>
       <div>
         {rank <= 3 && <span style={{ marginRight: 6 }}>{MEDALS[rank - 1]}</span>}
         {name}
@@ -29,6 +44,23 @@ function NameWithBadges({ userId, rank, name, badges }: { userId: string; rank: 
           ))}
         </div>
       )}
+    </>
+  );
+  if (!profileVisible) {
+    return (
+      <div className="question-card__title-link" style={{ minWidth: 0, cursor: "default" }}>
+        {inner}
+      </div>
+    );
+  }
+  return (
+    <Link
+      to={`/u/${username ?? userId}`}
+      className="question-card__title-link"
+      style={{ minWidth: 0 }}
+      onClick={() => trackEvent("leaderboard_profile_click", { meta: { rank } })}
+    >
+      {inner}
     </Link>
   );
 }
@@ -110,7 +142,7 @@ export function LeaderboardPage() {
                 <tr key={p.userId}>
                   <td>{i + 1}</td>
                   <td>
-                    <NameWithBadges userId={p.userId} rank={i + 1} name={p.displayName} badges={[]} />
+                    <NameWithBadges userId={p.userId} username={p.username} profileVisible={p.profileVisible} rank={i + 1} name={p.displayName} badges={[]} />
                   </td>
                   <td className="num">{p.points}</td>
                   <td className="num">
@@ -150,6 +182,8 @@ export function LeaderboardPage() {
                   <td>
                     <NameWithBadges
                       userId={c.userId}
+                      username={c.username}
+                      profileVisible={c.profileVisible}
                       rank={i + 1}
                       name={c.displayName}
                       badges={creatorBadges(i + 1, c.avgRating)}
@@ -189,7 +223,7 @@ export function LeaderboardPage() {
                 <tr key={a.userId}>
                   <td>{i + 1}</td>
                   <td>
-                    <NameWithBadges userId={a.userId} rank={i + 1} name={a.displayName} badges={[]} />
+                    <NameWithBadges userId={a.userId} username={a.username} profileVisible={a.profileVisible} rank={i + 1} name={a.displayName} badges={[]} />
                   </td>
                   <td>{a.accuracyScore.toFixed(1)}%</td>
                   <td>{a.resolvedVoteCount}</td>
@@ -224,7 +258,7 @@ export function LeaderboardPage() {
                   <tr key={f.userId}>
                     <td>{i + 1}</td>
                     <td>
-                      <NameWithBadges userId={f.userId} rank={i + 1} name={f.displayName} badges={[]} />
+                      <NameWithBadges userId={f.userId} username={f.username} profileVisible={f.profileVisible} rank={i + 1} name={f.displayName} badges={[]} />
                     </td>
                     <td>{f.forecastScore.toFixed(1)}</td>
                     <td>{f.resolvedVoteCount}</td>
@@ -268,7 +302,7 @@ export function LeaderboardPage() {
                   <tr key={a.userId}>
                     <td>{i + 1}</td>
                     <td>
-                      <NameWithBadges userId={a.userId} rank={i + 1} name={a.displayName} badges={[]} />
+                      <NameWithBadges userId={a.userId} username={a.username} profileVisible={a.profileVisible} rank={i + 1} name={a.displayName} badges={[]} />
                     </td>
                     <td>{a.accuracyScore.toFixed(1)}%</td>
                     <td>{a.resolvedVoteCount}</td>

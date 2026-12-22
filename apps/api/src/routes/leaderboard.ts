@@ -1,4 +1,5 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { JwtPayload } from "../lib/auth-plugin.js";
 import type {
   CreatorLeaderboardEntryDTO,
   AccuracyLeaderboardEntryDTO,
@@ -170,6 +171,37 @@ export async function computeKarmaFor(userId: string): Promise<MyKarmaDTO> {
   };
 }
 
+async function applyProfileVisibility<T extends { userId: string; displayName: string; username?: string | null; profileVisible?: boolean }>(
+  entries: T[],
+  request: FastifyRequest,
+): Promise<T[]> {
+  if (entries.length === 0) return entries;
+  let viewerId: string | null = null;
+  if (request.headers.authorization) {
+    try {
+      viewerId = (await request.jwtVerify<JwtPayload>()).sub;
+    } catch {
+      viewerId = null;
+    }
+  }
+  const ids = Array.from(new Set(entries.map((e) => e.userId)));
+  const rows = await prisma.user.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, profileVisibility: true, username: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return entries.map((e) => {
+    const u = byId.get(e.userId);
+    const vis = u?.profileVisibility ?? "MEMBERS_ONLY";
+    const isSelf = viewerId === e.userId;
+    if (vis === "PRIVATE" && !isSelf) {
+      return { ...e, displayName: "Anonymous member", username: null, profileVisible: false };
+    }
+    const visible = isSelf || vis === "PUBLIC" || (vis === "MEMBERS_ONLY" && Boolean(viewerId));
+    return { ...e, username: visible ? (u?.username ?? null) : null, profileVisible: visible };
+  });
+}
+
 export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
   app.get("/leaderboard/creators", async (request) => {
     const range = parseRange(request.query);
@@ -188,7 +220,7 @@ export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
       .sort((a, b) => b.score - a.score)
       .slice(0, 50);
 
-    return entries;
+    return applyProfileVisibility(entries, request);
   });
 
   // A. Accuracy leaderboard — % of resolved predictions called correctly.
@@ -207,7 +239,7 @@ export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
         }))
         .sort((a, b) => b.accuracyScore - a.accuracyScore)
         .slice(0, 50);
-      return entries;
+      return applyProfileVisibility(entries, request);
     }
 
     const users = await prisma.user.findMany({
@@ -225,7 +257,7 @@ export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
       .sort((a, b) => b.accuracyScore - a.accuracyScore)
       .slice(0, 50);
 
-    return entries;
+    return applyProfileVisibility(entries, request);
   });
 
   // Points — the headline board. No minimum: points are already a sum, so a
@@ -244,7 +276,7 @@ export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
         }))
         .sort((a, b) => b.points - a.points)
         .slice(0, 50);
-      return entries;
+      return applyProfileVisibility(entries, request);
     }
 
     const users = await prisma.user.findMany({
@@ -260,11 +292,11 @@ export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
       resolvedVoteCount: u.resolvedVoteCount,
       correctCount: u.correctPredictionCount,
     }));
-    return entries;
+    return applyProfileVisibility(entries, request);
   });
 
   // B. Forecaster leaderboard — Brier-based, rewards calibration not just direction.
-  app.get("/leaderboard/forecaster", async () => {
+  app.get("/leaderboard/forecaster", async (request) => {
     const users = await prisma.user.findMany({
       where: { resolvedVoteCount: { gte: MIN_RESOLVED_VOTES_FOR_MAIN_BOARD } },
       orderBy: { accuracyScore: "desc" },
@@ -279,7 +311,7 @@ export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
       resolvedVoteCount: u.resolvedVoteCount,
     }));
 
-    return entries;
+    return applyProfileVisibility(entries, request);
   });
 
   // C. Category leaderboard — accuracy within one category (Business, Politics, Sports, …).
@@ -298,7 +330,7 @@ export async function leaderboardRoutes(app: FastifyInstance): Promise<void> {
       .sort((a, b) => b.accuracyScore - a.accuracyScore)
       .slice(0, 50);
 
-    return entries;
+    return applyProfileVisibility(entries, request);
   });
 
   app.get("/leaderboard/me", { preHandler: app.authenticate }, async (request) => {

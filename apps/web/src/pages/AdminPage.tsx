@@ -244,6 +244,13 @@ function AnalyticsTab() {
                 ["first_call_after_login", "1st call post-login"],
                 ["invite_sent", "Invites sent"],
                 ["invite_join_after_login", "Invite joins"],
+                ["profile_view", "Profile views"],
+                ["profile_share", "Profile shares"],
+                ["follow_click", "Follow clicks"],
+                ["challenge_click", "Challenge clicks"],
+                ["privacy_toggle", "Privacy toggles"],
+                ["leaderboard_profile_click", "Board → profile"],
+                ["signup_after_profile", "Signup post-profile"],
               ] as const
             ).map(([key, label]) => (
               <div key={key} className="stat-tile">

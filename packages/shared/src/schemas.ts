@@ -343,8 +343,31 @@ export const ANALYTICS_EVENTS = [
   "first_call_after_login",
   "invite_sent",
   "invite_join_after_login",
+  "profile_view",
+  "profile_share",
+  "follow_click",
+  "challenge_click",
+  "privacy_toggle",
+  "leaderboard_profile_click",
+  "signup_after_profile",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
+
+export const updateProfilePrivacySchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9_]{3,24}$/, "3–24 lowercase letters, numbers, or underscores")
+    .nullable()
+    .optional(),
+  profileVisibility: z.enum(["PUBLIC", "MEMBERS_ONLY", "PRIVATE"]).optional(),
+  showCity: z.boolean().optional(),
+  showRecentResolved: z.boolean().optional(),
+  showOpenCalls: z.boolean().optional(),
+  showCirclesCount: z.boolean().optional(),
+});
+export type UpdateProfilePrivacyInput = z.infer<typeof updateProfilePrivacySchema>;
 
 export const updateNotificationPrefsSchema = z.object({
   notifyResults: z.boolean().optional(),

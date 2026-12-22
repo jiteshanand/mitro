@@ -55,6 +55,13 @@ enum NotificationType {
   CHALLENGE_ACCEPTED
   CIRCLE_WEEKLY_WINNER
   MILESTONE_REACHED
+  FOLLOWED_CALL_RESOLVED
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  MEMBERS_ONLY
+  PRIVATE
 }
 
 enum ChallengeParticipantStatus {
@@ -156,9 +163,17 @@ model User {
   points               Int        @default(0)
 
   // Notification preferences — all opt-out so active users get reveal/winner/milestone alerts without spam.
-  notifyResults        Boolean    @default(true)
-  notifyCircleWeekly   Boolean    @default(true)
-  notifyMilestones     Boolean    @default(true)
+  notifyResults        Boolean           @default(true)
+  notifyCircleWeekly   Boolean           @default(true)
+  notifyMilestones     Boolean           @default(true)
+
+  // Public profile & track record privacy controls (default: Members only, private circles never exposed).
+  username             String?           @unique
+  profileVisibility    ProfileVisibility @default(MEMBERS_ONLY)
+  showCity             Boolean           @default(false)
+  showRecentResolved   Boolean           @default(true)
+  showOpenCalls        Boolean           @default(false)
+  showCirclesCount     Boolean           @default(false)
   createdAt         DateTime   @default(now())
 
   // Lightweight referral attribution: every user gets a short code baked into
@@ -180,6 +195,8 @@ model User {
   comments          Comment[]
   follows           QuestionFollow[]
   notifications     Notification[]
+  following         UserFollow[]     @relation("UserFollowing")
+  followers         UserFollow[]     @relation("UserFollowers")
   resolvedQuestions Question[]       @relation("ResolvedByAdmin")
   disputesRaised    Dispute[]        @relation("DisputesRaised")
   disputesResolved  Dispute[]        @relation("DisputesResolvedByAdmin")
@@ -549,6 +566,18 @@ model Notification {
   readAt     DateTime?
 
   @@index([userId, createdAt])
+}
+
+model UserFollow {
+  id         String   @id @default(uuid())
+  followerId String
+  follower   User     @relation("UserFollowing", fields: [followerId], references: [id], onDelete: Cascade)
+  followeeId String
+  followee   User     @relation("UserFollowers", fields: [followeeId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([followerId, followeeId])
+  @@index([followeeId])
 }
 
 model Dispute {

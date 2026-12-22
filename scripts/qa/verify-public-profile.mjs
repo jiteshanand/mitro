@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+/**
+ * End-to-end verification for Public Profile + Track Record (Visibility, Usernames, Follow, Privacy, Analytics).
+ * Uses disposable QA users only (zero impact on real users).
+ */
+const API_BASE = process.env.API_BASE || "http://127.0.0.1:4000";
+const WEB_BASE = process.env.WEB_BASE || "https://mitro.social";
+const QA_PASS = "QaCirclePass123!";
+
+function assert(cond, msg) {
+  if (!cond) throw new Error(`FAIL: ${msg}`);
+  console.log(`  PASS: ${msg}`);
+}
+
+async function login(email) {
+  const res = await fetch(`${API_BASE}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password: QA_PASS }),
+  });
+  if (!res.ok) throw new Error(`Login failed for ${email}: ${res.status}`);
+  return res.json();
+}
+
+async function main() {
+  const ownerAuth = await login("qa-circle-owner@mitro.test");
+  const memberAuth = await login("qa-circle-member@mitro.test");
+  const ownerToken = ownerAuth.accessToken;
+  const memberToken = memberAuth.accessToken;
+  const ownerId = ownerAuth.user.id;
+
+  // 1. Set MEMBERS_ONLY and verify logged-out gets restricted payload + 403 on forecast-stats
+  await fetch(`${API_BASE}/users/me/privacy`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ profileVisibility: "MEMBERS_ONLY", showOpenCalls: false }),
+  });
+
+  const guestMembersOnly = await (await fetch(`${API_BASE}/users/${ownerId}/public-profile`)).json();
+  assert(guestMembersOnly.restricted === "MEMBERS_ONLY" && !guestMembersOnly.trackRecord && guestMembersOnly.displayName === "",
+    "Logged-out visitor on MEMBERS_ONLY profile sees restricted state with zero stats/calls/name");
+
+  const guestStats403 = await fetch(`${API_BASE}/users/${ownerId}/forecast-stats`);
+  assert(guestStats403.status === 403, "Logged-out GET /users/:id/forecast-stats on MEMBERS_ONLY returns 403");
+
+  const memberView = await (
+    await fetch(`${API_BASE}/users/${ownerId}/public-profile`, { headers: { Authorization: `Bearer ${memberToken}` } })
+  ).json();
+  assert(!memberView.restricted && Boolean(memberView.trackRecord), "Logged-in member can view MEMBERS_ONLY profile");
+
+  // 2. Switch to PUBLIC + custom username + showCirclesCount
+  const pubPatch = await fetch(`${API_BASE}/users/me/privacy`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ profileVisibility: "PUBLIC", username: "qa_owner_test", showCirclesCount: true, showOpenCalls: false }),
+  });
+  assert(pubPatch.status === 200, "PATCH /users/me/privacy sets PUBLIC + @qa_owner_test");
+
+  const guestPublicRes = await fetch(`${API_BASE}/users/qa_owner_test/public-profile`);
+  const guestPublic = await guestPublicRes.json();
+  const rawPublic = JSON.stringify(guestPublic);
+  assert(guestPublicRes.status === 200 && !guestPublic.restricted && guestPublic.username === "qa_owner_test" && Boolean(guestPublic.trackRecord),
+    "Logged-out visitor sees PUBLIC profile via /users/@username with trackRecord");
+  assert(guestPublic.circlesCount >= 1 && !rawPublic.includes("QA Circles Fixture") && !rawPublic.includes("QA Fixture"),
+    "Public profile shows circlesCount only and leaks ZERO private circle names, questions, or votes");
+  assert((guestPublic.openCalls ?? []).length === 0, "Open calls are hidden by default when showOpenCalls=false");
+
+  // 3. Follow & Unfollow
+  const followRes = await fetch(`${API_BASE}/users/qa_owner_test/follow`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${memberToken}` },
+  });
+  const followData = await followRes.json();
+  assert(followRes.status === 200 && followData.following === true && followData.followerCount >= 1,
+    "POST /users/:username/follow works and increments followerCount");
+
+  const unfollowRes = await fetch(`${API_BASE}/users/qa_owner_test/follow`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${memberToken}` },
+  });
+  const unfollowData = await unfollowRes.json();
+  assert(unfollowRes.status === 200 && unfollowData.following === false, "DELETE /users/:username/follow works");
+
+  // 4. Switch to PRIVATE and verify logged-in member cannot view or follow
+  await fetch(`${API_BASE}/users/me/privacy`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ profileVisibility: "PRIVATE" }),
+  });
+
+  const privView = await (
+    await fetch(`${API_BASE}/users/${ownerId}/public-profile`, { headers: { Authorization: `Bearer ${memberToken}` } })
+  ).json();
+  assert(privView.restricted === "PRIVATE" && !privView.trackRecord && privView.displayName === "",
+    "PRIVATE profile hides stats/calls/name even from logged-in members");
+
+  const privStats403 = await fetch(`${API_BASE}/users/${ownerId}/forecast-stats`, {
+    headers: { Authorization: `Bearer ${memberToken}` },
+  });
+  assert(privStats403.status === 403, "PRIVATE profile /forecast-stats returns 403 for other members");
+
+  const privFollow403 = await fetch(`${API_BASE}/users/${ownerId}/follow`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${memberToken}` },
+  });
+  assert(privFollow403.status === 403, "Cannot follow a PRIVATE profile (403)");
+
+  // Restore PUBLIC on disposable QA owner for easy browser inspection
+  await fetch(`${API_BASE}/users/me/privacy`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ profileVisibility: "PUBLIC", username: "qa_owner_test" }),
+  });
+
+  // 5. All 7 profile analytics events accepted
+  for (const name of [
+    "profile_view",
+    "profile_share",
+    "follow_click",
+    "challenge_click",
+    "privacy_toggle",
+    "leaderboard_profile_click",
+    "signup_after_profile",
+  ]) {
+    const ev = await fetch(`${API_BASE}/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, anonId: "qa-profile-anon", meta: { qa: true } }),
+    });
+    assert(ev.ok, `POST /events accepts "${name}" (${ev.status})`);
+  }
+
+  console.log("\nAll Public Profile + Track Record checks PASSED!\n");
+  console.log(`  Public QA profile URL:  ${WEB_BASE}/u/qa_owner_test`);
+  console.log(`  Alias /profile URL:     ${WEB_BASE}/profile/qa_owner_test`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

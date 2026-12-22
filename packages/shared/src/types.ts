@@ -9,12 +9,15 @@ import type {
   ReportTargetType,
   ReportStatus,
   ChallengeParticipantStatus,
+  ProfileVisibility,
 } from "./enums.js";
 import type { QuestionOutcomes } from "./outcomes.js";
 
 export interface PublicUser {
   id: string;
   displayName: string;
+  username?: string | null;
+  profileVisible?: boolean;
   role: UserRole;
   accuracyScore: number | null;
   referralCode: string | null;
@@ -230,10 +233,67 @@ export interface MyKarmaDTO {
   isFoundingMember: boolean;
 }
 
+export interface ProfilePrivacyDTO {
+  username: string | null;
+  profileVisibility: ProfileVisibility;
+  showCity: boolean;
+  showRecentResolved: boolean;
+  showOpenCalls: boolean;
+  showCirclesCount: boolean;
+}
+
+export interface ProfileRecentCallDTO {
+  questionId: string;
+  title: string;
+  category: string;
+  outcome: Resolution;
+  outcomeLabel: string;
+  userDirection: VoteDirection;
+  userPickLabel: string;
+  correct: boolean;
+  points: number | null;
+  resolvedAt: string;
+}
+
+export interface ProfileOpenCallDTO {
+  questionId: string;
+  title: string;
+  category: string;
+  direction: VoteDirection;
+  pickLabel: string;
+  closesAt: string;
+}
+
+export interface ProfileTrackRecordDTO {
+  totalCalls: number;
+  resolvedCalls: number;
+  correctCalls: number;
+  hitRate: number | null;
+  points: number;
+  currentStreak: number;
+  bestCategory: string | null;
+  avgConfidence: number | null;
+  calibrationNote: string | null;
+  badges: string[];
+}
+
 export interface PublicProfileDTO extends MyKarmaDTO {
   id: string;
   displayName: string;
+  username: string | null;
   memberSince: string;
+  /** Set when the viewer cannot access this profile (`PRIVATE` or `MEMBERS_ONLY`). */
+  restricted?: "PRIVATE" | "MEMBERS_ONLY";
+  profileVisibility?: ProfileVisibility;
+  city?: string | null;
+  language?: string | null;
+  circlesCount?: number | null;
+  followerCount?: number;
+  followingCount?: number;
+  isFollowing?: boolean;
+  trackRecord?: ProfileTrackRecordDTO;
+  recentResolvedCalls?: ProfileRecentCallDTO[];
+  openCalls?: ProfileOpenCallDTO[];
 }
 
 export interface StreakDTO {
@@ -451,6 +511,8 @@ export interface AdminAnalyticsDTO {
 export interface CreatorLeaderboardEntryDTO {
   userId: string;
   displayName: string;
+  username?: string | null;
+  profileVisible?: boolean;
   score: number;
   questionCount: number;
   avgRating: number;
@@ -459,6 +521,8 @@ export interface CreatorLeaderboardEntryDTO {
 export interface AccuracyLeaderboardEntryDTO {
   userId: string;
   displayName: string;
+  username?: string | null;
+  profileVisible?: boolean;
   accuracyScore: number;
   resolvedVoteCount: number;
 }
@@ -466,6 +530,8 @@ export interface AccuracyLeaderboardEntryDTO {
 export interface ForecasterLeaderboardEntryDTO {
   userId: string;
   displayName: string;
+  username?: string | null;
+  profileVisible?: boolean;
   forecastScore: number;
   resolvedVoteCount: number;
 }
@@ -473,6 +539,8 @@ export interface ForecasterLeaderboardEntryDTO {
 export interface PointsLeaderboardEntryDTO {
   userId: string;
   displayName: string;
+  username?: string | null;
+  profileVisible?: boolean;
   points: number;
   resolvedVoteCount: number;
   correctCount: number;

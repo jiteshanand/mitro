@@ -27,6 +27,7 @@ import type {
   MyKarmaDTO,
   StreakDTO,
   PublicProfileDTO,
+  ProfilePrivacyDTO,
   GroupSummaryDTO,
   GroupDetailDTO,
   PublicCircleStandingsDTO,
@@ -273,7 +274,14 @@ export const api = {
     request<AccuracyLeaderboardEntryDTO[]>(`/leaderboard/category/${encodeURIComponent(category)}`),
   getMyKarma: () => request<MyKarmaDTO>("/leaderboard/me"),
   getMyStreak: () => request<StreakDTO>("/users/me/streak"),
-  getPublicProfile: (userId: string) => request<PublicProfileDTO>(`/users/${userId}/public-profile`),
+  getPublicProfile: (userId: string) => request<PublicProfileDTO>(`/users/${encodeURIComponent(userId)}/public-profile`),
+  getMyPrivacy: () => request<ProfilePrivacyDTO>("/users/me/privacy"),
+  updateMyPrivacy: (body: Partial<ProfilePrivacyDTO>) =>
+    request<ProfilePrivacyDTO>("/users/me/privacy", { method: "PATCH", body: JSON.stringify(body) }),
+  followUser: (userId: string) =>
+    request<{ following: boolean; followerCount: number }>(`/users/${encodeURIComponent(userId)}/follow`, { method: "POST" }),
+  unfollowUser: (userId: string) =>
+    request<{ following: boolean; followerCount: number }>(`/users/${encodeURIComponent(userId)}/follow`, { method: "DELETE" }),
   getMyForecastStats: () => request<ForecastStatsDTO>("/users/me/forecast-stats"),
   getMyReferrals: () => request<ReferralStatsDTO>("/users/me/referrals"),
 

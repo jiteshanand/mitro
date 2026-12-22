@@ -237,9 +237,13 @@ export function TakesPanel({
                     {initialsOf(c.author.displayName)}
                   </span>
                   <div className="take__who">
-                    <Link to={`/u/${c.author.id}`} className="take__name">
+                  {c.author.profileVisible === false ? (
+                    <span className="take__name">{c.author.displayName}</span>
+                  ) : (
+                    <Link to={`/u/${c.author.username ?? c.author.id}`} className="take__name">
                       {c.author.displayName}
                     </Link>
+                  )}
                     <div className="take__meta">
                       {c.hotTake && (
                         <>

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { MyKarmaDTO, StreakDTO, ForecastStatsDTO, ReferralStatsDTO } from "@mitro/shared";
+import type { MyKarmaDTO, StreakDTO, ForecastStatsDTO, ReferralStatsDTO, ProfilePrivacyDTO, ProfileVisibility } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/AuthContext.js";
+import { trackEvent } from "../lib/analytics.js";
 import { creatorBadges, forecastBadgeLabels } from "../lib/badges.js";
 import { AccountSettings } from "../components/AccountSettings.js";
 
@@ -28,6 +29,11 @@ export function ProfilePage() {
   const [streak, setStreak] = useState<StreakDTO | null>(null);
   const [stats, setStats] = useState<ForecastStatsDTO | null>(null);
   const [referrals, setReferrals] = useState<ReferralStatsDTO | null>(null);
+  const [privacy, setPrivacy] = useState<ProfilePrivacyDTO | null>(null);
+  const [usernameDraft, setUsernameDraft] = useState("");
+  const [privacyMsg, setPrivacyMsg] = useState<string | null>(null);
+  const [privacyErr, setPrivacyErr] = useState<string | null>(null);
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
 
@@ -40,12 +46,38 @@ export function ProfilePage() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load your profile"));
     api.getMyReferrals().then(setReferrals).catch(() => {});
+    api
+      .getMyPrivacy()
+      .then((p) => {
+        setPrivacy(p);
+        setUsernameDraft(p.username ?? "");
+      })
+      .catch(() => {});
   }, []);
 
   if (error) return <p className="error-text">{error}</p>;
   if (!karma || !streak || !user) return <p className="muted-text">Loading…</p>;
 
-  const profileUrl = `${window.location.origin}/u/${user.id}${user.referralCode ? `?ref=${encodeURIComponent(user.referralCode)}` : ""}`;
+  const savePrivacy = async (patch: Partial<ProfilePrivacyDTO>, label?: string) => {
+    setSavingPrivacy(true);
+    setPrivacyErr(null);
+    setPrivacyMsg(null);
+    try {
+      const updated = await api.updateMyPrivacy(patch);
+      setPrivacy(updated);
+      setUsernameDraft(updated.username ?? "");
+      setPrivacyMsg(label ?? "Saved");
+      trackEvent("privacy_toggle", { meta: { visibility: updated.profileVisibility } });
+      setTimeout(() => setPrivacyMsg(null), 2500);
+    } catch (err) {
+      setPrivacyErr(err instanceof Error ? err.message : "Couldn't save privacy settings");
+    } finally {
+      setSavingPrivacy(false);
+    }
+  };
+
+  const publicSlug = privacy?.username ?? user.id;
+  const profileUrl = `${window.location.origin}/u/${publicSlug}${user.referralCode ? `?ref=${encodeURIComponent(user.referralCode)}` : ""}`;
 
   const handleShare = async () => {
     if (navigator.share) {
@@ -157,6 +189,131 @@ export function ProfilePage() {
             <span className="muted-text">{referrals.firstPredictionCount} made a first prediction</span>
           </div>
         </div>
+      )}
+
+      {privacy && privacy.profileVisibility === "MEMBERS_ONLY" && stats && stats.correctPredictions >= 1 && (
+        <div className="card ppriv__nudge">
+          <div>
+            <strong>🎯 You've got verified calls on record!</strong>
+            <p className="muted-text" style={{ margin: "2px 0 0" }}>
+              Switch your profile to Public so friends can view your track record without logging in. Private circles always stay hidden.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn"
+            disabled={savingPrivacy}
+            onClick={() => savePrivacy({ profileVisibility: "PUBLIC" }, "Profile is now Public!")}
+          >
+            Make profile public
+          </button>
+        </div>
+      )}
+
+      {privacy && (
+        <section id="privacy" className="card ppriv">
+          <div className="ppriv__head">
+            <div>
+              <h3 style={{ margin: 0 }}>Public profile &amp; privacy</h3>
+              <p className="muted-text" style={{ margin: "4px 0 0" }}>
+                Control who can see your public track record. Private circle names, questions, and votes are never shown.
+              </p>
+            </div>
+            <Link to={`/u/${publicSlug}`} className="btn btn--ghost">
+              Preview my profile →
+            </Link>
+          </div>
+
+          <div className="ppriv__vis" role="radiogroup" aria-label="Profile visibility">
+            {(
+              [
+                ["PUBLIC", "Public", "Anyone with your link can view your public track record"],
+                ["MEMBERS_ONLY", "Members only", "Only logged-in Mitro users can view your profile (default)"],
+                ["PRIVATE", "Private", "Hidden from everyone; shown anonymously on leaderboards"],
+              ] as [ProfileVisibility, string, string][]
+            ).map(([val, label, desc]) => (
+              <button
+                key={val}
+                type="button"
+                role="radio"
+                aria-checked={privacy.profileVisibility === val}
+                className={`ppriv__vis-btn${privacy.profileVisibility === val ? " is-on" : ""}`}
+                disabled={savingPrivacy}
+                onClick={() => savePrivacy({ profileVisibility: val }, `Visibility set to ${label}`)}
+              >
+                <strong>{label}</strong>
+                <span>{desc}</span>
+              </button>
+            ))}
+          </div>
+
+          <form
+            className="ppriv__username"
+            onSubmit={(e) => {
+              e.preventDefault();
+              savePrivacy({ username: usernameDraft.trim() || null }, "Username updated");
+            }}
+          >
+            <label htmlFor="profile-username">Custom handle (optional)</label>
+            <div>
+              <input
+                id="profile-username"
+                placeholder="e.g. cricket_guru"
+                value={usernameDraft}
+                onChange={(e) => setUsernameDraft(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
+                maxLength={24}
+              />
+              <button type="submit" className="btn btn--ghost" disabled={savingPrivacy}>
+                Save handle
+              </button>
+            </div>
+            <span className="muted-text" style={{ fontSize: 12 }}>
+              Your profile link: <code>/u/{usernameDraft || user.id}</code>
+            </span>
+          </form>
+
+          <div className="ppriv__toggles">
+            <label>
+              <span>Show city &amp; preferred language</span>
+              <input
+                type="checkbox"
+                checked={privacy.showCity}
+                disabled={savingPrivacy}
+                onChange={() => savePrivacy({ showCity: !privacy.showCity })}
+              />
+            </label>
+            <label>
+              <span>Show recent resolved public calls</span>
+              <input
+                type="checkbox"
+                checked={privacy.showRecentResolved}
+                disabled={savingPrivacy}
+                onChange={() => savePrivacy({ showRecentResolved: !privacy.showRecentResolved })}
+              />
+            </label>
+            <label>
+              <span>Show my open public calls (off by default)</span>
+              <input
+                type="checkbox"
+                checked={privacy.showOpenCalls}
+                disabled={savingPrivacy}
+                onChange={() => savePrivacy({ showOpenCalls: !privacy.showOpenCalls })}
+              />
+            </label>
+            <label>
+              <span>Show private circles count only (never names or members)</span>
+              <input
+                type="checkbox"
+                checked={privacy.showCirclesCount}
+                disabled={savingPrivacy}
+                onChange={() => savePrivacy({ showCirclesCount: !privacy.showCirclesCount })}
+              />
+            </label>
+          </div>
+
+          {privacyErr && <p className="error-text" style={{ margin: "8px 0 0" }}>{privacyErr}</p>}
+          {privacyMsg && <p className="muted-text" style={{ margin: "8px 0 0", color: "var(--good)" }}>✓ {privacyMsg}</p>}
+        </section>
       )}
 
       <AccountSettings />
