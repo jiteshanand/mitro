@@ -167,9 +167,18 @@ export function QuestionFeedPage() {
   const weeklyCalls = streak?.weeklyCalls ?? null;
   const weeklyTarget = streak?.weeklyTarget ?? WEEKLY_TARGET;
 
+  const savedOnboardingStep = (() => {
+    try {
+      const s = Number(localStorage.getItem("mitro.onboardingStep") || "0");
+      return s >= 2 && s <= 4 ? s : 0;
+    } catch {
+      return 0;
+    }
+  })();
+
   return (
     <div className="home">
-      {loggedIn && needsOnboarding && (
+      {loggedIn && (needsOnboarding || savedOnboardingStep > 0) && (
         <div
           className="card"
           style={{
@@ -182,10 +191,18 @@ export function QuestionFeedPage() {
           }}
         >
           <span style={{ fontSize: 13.5 }}>
-            <strong>Finish your 30-second setup</strong> — pick your interests to personalise your feed and unlock starter calls.
+            {savedOnboardingStep > 0 ? (
+              <>
+                <strong>Continue your setup (Step {savedOnboardingStep} of 4)</strong> — finish your starter calls, notification opt-in, and Circle invite.
+              </>
+            ) : (
+              <>
+                <strong>Finish your 30-second setup</strong> — pick your interests to personalise your feed and unlock starter calls.
+              </>
+            )}
           </span>
           <Link to="/welcome" className="btn btn--primary" style={{ padding: "6px 12px", fontSize: 13 }}>
-            Resume setup →
+            {savedOnboardingStep > 0 ? `Resume Step ${savedOnboardingStep} →` : "Resume setup →"}
           </Link>
         </div>
       )}

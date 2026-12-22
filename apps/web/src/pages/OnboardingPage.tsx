@@ -21,6 +21,8 @@ type Interest = (typeof INTEREST_OPTIONS)[number];
 type Step = 1 | 2 | 3 | 4;
 
 const STEP_STORAGE_KEY = "mitro.onboardingStep";
+const RETURN_STORAGE_KEY = "mitro.onboardingReturnTo";
+const FIRST_CALL_STORAGE_KEY = "mitro.onboardingFirstCall";
 
 const COUNTRIES = [
   "India",
@@ -105,7 +107,22 @@ function fmtCloseIst(iso: string): string {
 export function OnboardingPage() {
   const { user, updateUser } = useAuth();
   const navigate = useNavigate();
-  const returnTo = useReturnTo();
+  const routeReturnTo = useReturnTo();
+  const [effectiveReturnTo] = useState<string>(() => {
+    if (routeReturnTo && routeReturnTo !== "/") {
+      try {
+        localStorage.setItem(RETURN_STORAGE_KEY, routeReturnTo);
+      } catch {
+        // Ignore storage errors.
+      }
+      return routeReturnTo;
+    }
+    try {
+      return localStorage.getItem(RETURN_STORAGE_KEY) || "/";
+    } catch {
+      return "/";
+    }
+  });
   const [account, setAccount] = useState<AccountDTO | null>(null);
   const [form, setForm] = useState<Required<Omit<OnboardingInput, "interests">> & { interests: Interest[] }>({
     displayName: user?.displayName ?? "",
@@ -116,15 +133,26 @@ export function OnboardingPage() {
   });
   const [termsOk, setTermsOk] = useState(true);
   const [step, setStep] = useState<Step>(() => {
-    const saved = Number(sessionStorage.getItem(STEP_STORAGE_KEY) || "1");
-    return saved === 2 || saved === 3 || saved === 4 ? (saved as Step) : 1;
+    try {
+      const saved = Number(localStorage.getItem(STEP_STORAGE_KEY) || "1");
+      return saved === 2 || saved === 3 || saved === 4 ? (saved as Step) : 1;
+    } catch {
+      return 1;
+    }
   });
   const [starters, setStarters] = useState<QuestionSummaryDTO[]>([]);
   const [starterIdx, setStarterIdx] = useState(0);
   const [confidence, setConfidence] = useState(60);
   const [voting, setVoting] = useState(false);
-  const [firstCall, setFirstCall] = useState<{ question: QuestionSummaryDTO; direction: VoteDirection; confidence: number } | null>(null);
-  const [madeCount, setMadeCount] = useState(0);
+  const [firstCall, setFirstCall] = useState<{ question: QuestionSummaryDTO; direction: VoteDirection; confidence: number } | null>(() => {
+    try {
+      const raw = localStorage.getItem(FIRST_CALL_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [madeCount, setMadeCount] = useState(() => (firstCall ? 1 : 0));
   const [notifyOptIn, setNotifyOptIn] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -132,7 +160,7 @@ export function OnboardingPage() {
   const persistStep = (next: Step) => {
     setStep(next);
     try {
-      sessionStorage.setItem(STEP_STORAGE_KEY, String(next));
+      localStorage.setItem(STEP_STORAGE_KEY, String(next));
     } catch {
       // Ignore storage errors.
     }
@@ -154,7 +182,8 @@ export function OnboardingPage() {
       .catch((err) => setError(err instanceof Error ? err.message : "Couldn't load your account"));
   }, []);
 
-  const editing = Boolean(account?.onboarded);
+  const inWizard = step === 2 || step === 3 || step === 4;
+  const editing = Boolean(account?.onboarded) && !inWizard;
   const picked = form.interests.length;
   const enoughInterests = picked >= MIN_RECOMMENDED_INTERESTS;
 
@@ -180,13 +209,19 @@ export function OnboardingPage() {
     }
   }, [editing, step, account]);
 
-  const finishOnboarding = async (destination: string = returnTo) => {
+  const finishOnboarding = async (destination: string = effectiveReturnTo) => {
     setSaving(true);
     setError(null);
     try {
       const res = await api.saveProfile(form);
       updateUser(res.user, true);
-      sessionStorage.removeItem(STEP_STORAGE_KEY);
+      try {
+        localStorage.removeItem(STEP_STORAGE_KEY);
+        localStorage.removeItem(RETURN_STORAGE_KEY);
+        localStorage.removeItem(FIRST_CALL_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors.
+      }
       navigate(destination, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't finish setup");
@@ -232,7 +267,13 @@ export function OnboardingPage() {
       setStarters((prev) => prev.map((item) => (item.id === q.id ? updated : item)));
       trackEvent("starter_call_made", { questionId: q.id, meta: { category: q.category, confidence } });
       if (!firstCall) {
-        setFirstCall({ question: updated, direction, confidence });
+        const savedCall = { question: updated, direction, confidence };
+        setFirstCall(savedCall);
+        try {
+          localStorage.setItem(FIRST_CALL_STORAGE_KEY, JSON.stringify(savedCall));
+        } catch {
+          // Ignore storage errors.
+        }
         const signupAt = Number(sessionStorage.getItem("mitro.signupAt") || "0");
         const source = sessionStorage.getItem("mitro.signupSource") || "organic";
         if (signupAt > 0) {
@@ -401,7 +442,7 @@ export function OnboardingPage() {
               Cancel
             </button>
           ) : (
-            <button type="button" className="ask-link" onClick={() => void finishOnboarding(returnTo)} disabled={saving}>
+            <button type="button" className="ask-link" onClick={() => void finishOnboarding(effectiveReturnTo)} disabled={saving}>
               Skip all
             </button>
           )}
@@ -426,6 +467,11 @@ export function OnboardingPage() {
             Skip starter calls
           </button>
         </div>
+        {effectiveReturnTo !== "/" && (
+          <div style={{ fontSize: 12, padding: "6px 10px", borderRadius: 8, background: "var(--surface-2)", color: "var(--text-secondary)" }}>
+            Return context preserved: <strong>{effectiveReturnTo}</strong>
+          </div>
+        )}
 
         {!current ? (
           <div>
@@ -601,12 +647,26 @@ export function OnboardingPage() {
         </a>
       </div>
 
+      {effectiveReturnTo !== "/" && (
+        <div
+          style={{
+            fontSize: 12.5,
+            padding: "8px 12px",
+            borderRadius: 8,
+            background: "var(--surface-2)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          Return context preserved — we’ll take you back to <strong>{effectiveReturnTo}</strong> when you finish or skip.
+        </div>
+      )}
+
       <div className="ask-actions ask-actions--split">
-        <button type="button" className="ask-link" disabled={saving} onClick={() => void finishOnboarding(returnTo)}>
+        <button type="button" className="ask-link" disabled={saving} onClick={() => void finishOnboarding(effectiveReturnTo)}>
           Skip for now
         </button>
-        <button type="button" className="btn" disabled={saving} onClick={() => void finishOnboarding(returnTo)}>
-          {saving ? "Opening Home…" : "Go to my feed →"}
+        <button type="button" className="btn" disabled={saving} onClick={() => void finishOnboarding(effectiveReturnTo)}>
+          {saving ? "Opening…" : effectiveReturnTo !== "/" ? "Return to where you left off →" : "Go to my feed →"}
         </button>
       </div>
     </div>
