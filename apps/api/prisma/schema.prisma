@@ -53,6 +53,8 @@ enum NotificationType {
   QUESTION_DISPUTED
   DISPUTE_RESOLVED
   CHALLENGE_ACCEPTED
+  CIRCLE_WEEKLY_WINNER
+  MILESTONE_REACHED
 }
 
 enum ChallengeParticipantStatus {
@@ -152,6 +154,11 @@ model User {
   // Sum of forecast points (see @mitro/shared forecastPoints) over the
   // same resolved public predictions, recomputed in full on every resolution.
   points               Int        @default(0)
+
+  // Notification preferences — all opt-out so active users get reveal/winner/milestone alerts without spam.
+  notifyResults        Boolean    @default(true)
+  notifyCircleWeekly   Boolean    @default(true)
+  notifyMilestones     Boolean    @default(true)
   createdAt         DateTime   @default(now())
 
   // Lightweight referral attribution: every user gets a short code baked into
@@ -225,8 +232,9 @@ model Group {
   inviteCode String   @unique
   createdAt  DateTime @default(now())
 
-  members   GroupMember[]
-  questions Question[]
+  members       GroupMember[]
+  questions     Question[]
+  notifications Notification[]
 }
 
 model GroupMember {
@@ -531,8 +539,10 @@ model Notification {
   id         String           @id @default(uuid())
   userId     String
   user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  questionId String
-  question   Question         @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  questionId String?
+  question   Question?        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  groupId    String?
+  group      Group?           @relation(fields: [groupId], references: [id], onDelete: Cascade)
   type       NotificationType
   message    String
   createdAt  DateTime         @default(now())

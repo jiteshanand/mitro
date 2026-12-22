@@ -18,6 +18,7 @@ import type {
   AccuracyLeaderboardEntryDTO,
   CommentDTO,
   NotificationsResponse,
+  NotificationPrefsDTO,
   AdminAnalyticsDTO,
   DisputeDTO,
   ReportDTO,
@@ -310,6 +311,9 @@ export const api = {
 
   getNotifications: () => request<NotificationsResponse>("/notifications"),
   markNotificationsRead: () => request<{ ok: boolean }>("/notifications/read-all", { method: "POST" }),
+  getNotificationPrefs: () => request<NotificationPrefsDTO>("/notifications/preferences"),
+  updateNotificationPrefs: (body: Partial<NotificationPrefsDTO>) =>
+    request<NotificationPrefsDTO>("/notifications/preferences", { method: "PATCH", body: JSON.stringify(body) }),
 
   getAdminAnalytics: () => request<AdminAnalyticsDTO>("/admin/analytics"),
   getSiteSettings: () => request<SiteSettingsDTO>("/settings"),

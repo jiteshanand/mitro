@@ -110,6 +110,19 @@ export function QuestionDetailPage() {
         questionId: question.id,
         meta: { loggedIn: Boolean(user), status: question.status },
       });
+      if (isResult) {
+        try {
+          sessionStorage.setItem("mitro.lastResultViewAt", String(Date.now()));
+        } catch {
+          // Ignore storage errors.
+        }
+      }
+      if (new URLSearchParams(location.search).get("from") === "share") {
+        trackEvent("share_landing_view", {
+          questionId: question.id,
+          meta: { loggedIn: Boolean(user), status: question.status },
+        });
+      }
     }
     if (!user && !question.groupId) {
       const views = recordGuestDetailView(question.id);
@@ -387,6 +400,7 @@ export function QuestionDetailPage() {
         title={question.title}
         direction={question.myVote.direction}
         confidence={question.myVote.confidence}
+        status={question.status}
         resolution={question.resolution}
         outcomes={question}
       />
@@ -566,18 +580,21 @@ export function QuestionDetailPage() {
             )}
           </div>
 
-          {question.status === "RESOLVED" && question.resolution && question.myVote && (
-            <CalledItBanner
-              questionId={question.id}
-              title={question.title}
-              myVote={question.myVote}
-              outcomes={question}
-              resolution={question.resolution}
-              outcome={question.outcome}
-              points={question.myPoints}
-              shareable={!question.groupId}
-            />
-          )}
+          {(question.status === "RESOLVED" || question.status === "WITHDRAWN" || question.status === "DISPUTED") &&
+            question.myVote && (
+              <CalledItBanner
+                questionId={question.id}
+                title={question.title}
+                status={question.status}
+                myVote={question.myVote}
+                outcomes={question}
+                resolution={question.resolution}
+                crowdSummary={consensusSummary(question, question.aggregate.yesWeightedPct)}
+                outcome={question.outcome}
+                points={question.myPoints}
+                shareable={!question.groupId}
+              />
+            )}
 
           <CrowdCard question={question} snapshots={snapshots} range={range} onRangeChange={setRange} />
 
@@ -750,7 +767,13 @@ export function QuestionDetailPage() {
         </aside>
       </div>
 
-      {!question.groupId && <RelatedQuestions questionId={question.id} category={question.category} />}
+      {!question.groupId && (
+        <RelatedQuestions
+          questionId={question.id}
+          category={question.category}
+          isResult={question.status === "RESOLVED" || question.status === "WITHDRAWN" || question.status === "DISPUTED"}
+        />
+      )}
 
       {!user && showSoftPrompt && (
         <div className="soft-gate" role="region" aria-label="Sign in prompt">

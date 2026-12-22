@@ -1,15 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import type { NotificationDTO } from "@mitro/shared";
+import type { NotificationDTO, NotificationPrefsDTO } from "@mitro/shared";
 import { api } from "../lib/api.js";
 import { formatTimeAgo } from "../lib/time.js";
 
 const POLL_INTERVAL_MS = 30_000;
 
+function notificationHref(n: NotificationDTO): string {
+  if (n.questionId) return `/questions/${n.questionId}`;
+  if (n.groupId) return `/groups/${n.groupId}`;
+  return "/me/stats";
+}
+
 export function NotificationBell() {
   const [notifications, setNotifications] = useState<NotificationDTO[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
+  const [showPrefs, setShowPrefs] = useState(false);
+  const [prefs, setPrefs] = useState<NotificationPrefsDTO | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const refresh = () => {
@@ -32,13 +40,39 @@ export function NotificationBell() {
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setShowPrefs(false);
+      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const handleToggle = () => setOpen((o) => !o);
+  const handleToggle = () => {
+    setOpen((o) => !o);
+    setShowPrefs(false);
+  };
+
+  const openPrefs = () => {
+    const next = !showPrefs;
+    setShowPrefs(next);
+    if (next && !prefs) {
+      api.getNotificationPrefs().then(setPrefs).catch(() => {});
+    }
+  };
+
+  const togglePref = async (key: keyof NotificationPrefsDTO) => {
+    if (!prefs) return;
+    const nextVal = !prefs[key];
+    setPrefs({ ...prefs, [key]: nextVal });
+    try {
+      const saved = await api.updateNotificationPrefs({ [key]: nextVal });
+      setPrefs(saved);
+    } catch {
+      setPrefs(prefs);
+    }
+  };
 
   const handleMarkAllRead = async () => {
     await api.markNotificationsRead();
@@ -55,23 +89,65 @@ export function NotificationBell() {
       {open && (
         <div className="notification-bell__dropdown">
           <div className="notification-bell__header">
-            <strong>Notifications</strong>
-            {unreadCount > 0 && (
-              <button className="notification-bell__mark-read" onClick={handleMarkAllRead}>
-                Mark all read
+            <strong>{showPrefs ? "Notification preferences" : "Notifications"}</strong>
+            <div className="notification-bell__header-actions">
+              {!showPrefs && unreadCount > 0 && (
+                <button className="notification-bell__mark-read" onClick={handleMarkAllRead}>
+                  Mark all read
+                </button>
+              )}
+              <button
+                type="button"
+                className="notification-bell__mark-read"
+                onClick={openPrefs}
+                aria-label="Notification preferences"
+              >
+                {showPrefs ? "Done" : "Preferences"}
               </button>
-            )}
+            </div>
           </div>
-          {notifications.length === 0 ? (
+
+          {showPrefs ? (
+            <div className="notification-prefs">
+              {!prefs ? (
+                <p className="muted-text" style={{ margin: 0 }}>
+                  Loading preferences…
+                </p>
+              ) : (
+                <>
+                  <label className="notification-prefs__row">
+                    <span>Result reveals &amp; corrections</span>
+                    <input type="checkbox" checked={prefs.notifyResults} onChange={() => togglePref("notifyResults")} />
+                  </label>
+                  <label className="notification-prefs__row">
+                    <span>Circle weekly winner</span>
+                    <input
+                      type="checkbox"
+                      checked={prefs.notifyCircleWeekly}
+                      onChange={() => togglePref("notifyCircleWeekly")}
+                    />
+                  </label>
+                  <label className="notification-prefs__row">
+                    <span>Points &amp; call milestones</span>
+                    <input
+                      type="checkbox"
+                      checked={prefs.notifyMilestones}
+                      onChange={() => togglePref("notifyMilestones")}
+                    />
+                  </label>
+                </>
+              )}
+            </div>
+          ) : notifications.length === 0 ? (
             <p className="muted-text" style={{ padding: "12px 14px" }}>
-              Nothing yet — follow a question to get notified when it's approved or resolved.
+              Nothing yet — call or follow a question to get notified when results reveal.
             </p>
           ) : (
             <div className="notification-bell__list">
               {notifications.map((n) => (
                 <Link
                   key={n.id}
-                  to={`/questions/${n.questionId}`}
+                  to={notificationHref(n)}
                   className={`notification-item ${n.readAt ? "" : "notification-item--unread"}`}
                   onClick={() => setOpen(false)}
                 >

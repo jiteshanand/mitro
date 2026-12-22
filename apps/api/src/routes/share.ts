@@ -2,11 +2,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { prisma } from "../lib/prisma.js";
 import { publicUrls } from "../lib/publicUrls.js";
 import { getCachedAggregate } from "../lib/aggregate.js";
-import { renderShareCard, renderPredictionCard, renderGroupInviteCard, type CardFormat } from "../lib/shareCard.js";
+import { renderShareCard, renderPredictionCard, renderGroupInviteCard, renderStandingsCard, type CardFormat } from "../lib/shareCard.js";
 import { getGroupInvitePreview, getPublicCircleStandings } from "./groups.js";
 import { isValidPredictionShareSignature, isValidStandingsShareSignature, predictionShareSignature } from "../lib/shareSignature.js";
 import { isScoredStatus } from "../lib/forecastStats.js";
-import { consensusSummary, outcomeLabel } from "@mitro/shared";
+import { consensusSummary, crowdShareFor, outcomeLabel, resolvedPoints } from "@mitro/shared";
 
 function escapeHtml(s: string): string {
   return s
@@ -70,6 +70,9 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
         groupId: true,
         status: true,
         resolution: true,
+        resolutionNote: true,
+        resolutionSourceUrl: true,
+        resolvedAt: true,
         closesAt: true,
         type: true,
         optionA: true,
@@ -84,20 +87,22 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     await trackReferralClick(ref);
 
     const aggregate = await getCachedAggregate(id);
+    const hasEvidence = Boolean(question.resolutionNote?.trim() && question.resolutionSourceUrl?.trim());
     const title = escapeHtml(question.title);
     const votesText = `${aggregate.totalVotes} call${aggregate.totalVotes === 1 ? "" : "s"}`;
     const summaryText =
       question.status === "RESOLVED" && question.resolution
-        ? `Resolved: ${outcomeLabel(question, question.resolution)} · ${consensusSummary(question, aggregate.yesWeightedPct)} · ${votesText} · Call the next one on Mitro`
+        ? `Resolved: ${outcomeLabel(question, question.resolution)} · Crowd called ${consensusSummary(question, aggregate.yesWeightedPct)} · ${votesText} · ${hasEvidence ? "See evidence, call" : "Call"} the next one on Mitro`
         : question.status === "WITHDRAWN"
-          ? `Voided · ${votesText} · Call the next one on Mitro`
-          : `${consensusSummary(question, aggregate.yesWeightedPct)} · ${votesText} · closes ${formatCloseDate(question.closesAt)} · Mitro`;
+          ? `Voided · points returned · ${votesText} · Call the next one on Mitro`
+          : question.status === "DISPUTED"
+            ? `Under dispute · final score pending · ${votesText} · Mitro`
+            : `${consensusSummary(question, aggregate.yesWeightedPct)} · ${votesText} · closes ${formatCloseDate(question.closesAt)} · Mitro`;
     const description = escapeHtml(summaryText);
     const shareUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`);
-    // The ref rides along into the SPA so the frontend can remember it
-    // (localStorage) in case this visitor signs up later in the session,
-    // rather than only the instant they click through.
-    const targetUrl = `${publicUrls(request).web}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
+    const targetParams = new URLSearchParams({ from: "share" });
+    if (ref) targetParams.set("ref", ref);
+    const targetUrl = `${publicUrls(request).web}/questions/${id}?${targetParams.toString()}`;
     const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}/image.jpg`);
 
     const html = `<!doctype html>
@@ -206,7 +211,8 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     }
     const description = escapeHtml(`${descParts.join(" · ")} · Member names stay private inside the circle.`);
     const shareUrl = escapeHtml(`${publicUrls(request).api}/share/standings/${groupId}?sig=${encodeURIComponent(sig!)}`);
-    const targetUrl = `${publicUrls(request).web}/standings/${groupId}?sig=${encodeURIComponent(sig!)}`;
+    const targetUrl = `${publicUrls(request).web}/standings/${groupId}?sig=${encodeURIComponent(sig!)}&from=share`;
+    const imageUrl = escapeHtml(`${publicUrls(request).api}/share/standings/${groupId}/image.jpg?sig=${encodeURIComponent(sig!)}`);
 
     const html = `<!doctype html>
 <html lang="en">
@@ -217,9 +223,14 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     <meta property="og:description" content="${description}" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="${shareUrl}" />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image" content="${imageUrl}" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${title}" />
     <meta name="twitter:description" content="${description}" />
+    <meta name="twitter:image" content="${imageUrl}" />
     <script>location.replace(${JSON.stringify(targetUrl)});</script>
   </head>
   <body>
@@ -229,6 +240,32 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
 
     return reply.type("text/html").send(html);
   });
+
+  const standingsImage = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { groupId } = request.params as { groupId: string };
+    const { sig } = request.query as { sig?: string };
+    if (!isValidStandingsShareSignature(groupId, sig)) {
+      return reply.code(404).type("text/plain").send("Standings link is invalid or has expired");
+    }
+    const summary = await getPublicCircleStandings(groupId);
+    if (!summary) return reply.code(404).type("text/plain").send("Standings link is invalid or has expired");
+
+    const format = formatOf(request);
+    const card = renderStandingsCard(
+      {
+        totalMembers: summary.totalMembers,
+        activePlayers: summary.activePlayers,
+        leadMargin: summary.leadMargin,
+        resolvedThisWeek: summary.resolvedThisWeek,
+        closingThisWeek: summary.closingThisWeek,
+      },
+      format,
+    );
+    return sendCard(reply, card, format);
+  };
+  for (const ext of CARD_FORMATS) {
+    app.get(`/share/standings/:groupId/image.${ext}`, standingsImage);
+  }
 
   const groupInviteImage = async (request: FastifyRequest, reply: FastifyReply) => {
     const { code, id } = request.params as { code: string; id?: string };
@@ -262,7 +299,18 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     const { id } = request.params as { id: string };
     const question = await prisma.question.findUnique({
       where: { id },
-      select: { title: true, category: true, groupId: true, closesAt: true, type: true, optionA: true, optionB: true },
+      select: {
+        title: true,
+        category: true,
+        groupId: true,
+        status: true,
+        resolution: true,
+        resolvedAt: true,
+        closesAt: true,
+        type: true,
+        optionA: true,
+        optionB: true,
+      },
     });
     if (!question || question.groupId) return reply.code(404).type("text/plain").send("Question not found");
 
@@ -278,6 +326,9 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
         yesLabel: outcomeLabel(question, "YES"),
         noLabel: outcomeLabel(question, "NO"),
         neutral: question.type === "AB",
+        status: question.status as "OPEN" | "CLOSED" | "RESOLVED" | "WITHDRAWN" | "DISPUTED",
+        resolutionLabel: question.resolution ? outcomeLabel(question, question.resolution) : null,
+        resolvedAt: question.resolvedAt ? formatCloseDate(question.resolvedAt) : null,
       },
       format,
     );
@@ -305,22 +356,38 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
 
     await trackReferralClick(ref);
 
-    const resolved = isScoredStatus(question.status) && Boolean(question.resolution);
+    const isVoid = question.status === "WITHDRAWN";
+    const isDisputed = question.status === "DISPUTED";
+    const resolved = !isVoid && !isDisputed && isScoredStatus(question.status) && Boolean(question.resolution);
     const correct = resolved ? vote.direction === question.resolution : null;
-    const score = resolved ? await latestScore(id, userId) : null;
+    const [score, aggregate] = await Promise.all([
+      resolved ? latestScore(id, userId) : Promise.resolve(null),
+      getCachedAggregate(id),
+    ]);
+    const crowdPct = crowdShareFor(vote.direction, aggregate.yesWeightedPct);
+    const points = resolved
+      ? resolvedPoints({ direction: vote.direction, confidence: vote.confidence, resolution: question.resolution!, crowdPct }).points
+      : null;
+    const crowdLine = `Crowd said ${consensusSummary(question, aggregate.yesWeightedPct)}`;
 
     const title = escapeHtml(question.title);
-    const headline = resolved
-      ? `I predicted ${outcomeLabel(question, vote.direction)} (${vote.confidence}%) — ${correct ? "✅ Called it" : "❌ Missed it"}${
-          score !== null ? `, scored ${Math.round(score)}/100` : ""
-        }`
-      : `I predicted ${outcomeLabel(question, vote.direction)} at ${vote.confidence}% confidence`;
-    const description = escapeHtml(`${headline} on Mitro${vote.hotTake ? `. Hot take: “${vote.hotTake}”` : ""}`);
+    const headline = isVoid
+      ? `Voided · points returned`
+      : isDisputed
+        ? `Result under dispute · final score pending`
+        : resolved
+          ? correct
+            ? `I called it on Mitro! ${crowdLine}, result: ${outcomeLabel(question, question.resolution!)}${points !== null ? ` (${points >= 0 ? "+" : ""}${points} pts)` : ""}`
+            : `I got this wrong on Mitro. ${crowdLine}, result: ${outcomeLabel(question, question.resolution!)}${points !== null ? ` (${points} pts)` : ""}`
+          : `I predicted ${outcomeLabel(question, vote.direction)} at ${vote.confidence}% confidence`;
+    const description = escapeHtml(`${headline}${vote.hotTake && !isVoid && !isDisputed ? `. Hot take: “${vote.hotTake}”` : ""}`);
     const sig = encodeURIComponent(s!);
     const shareUrl = escapeHtml(
       `${publicUrls(request).api}/share/questions/${id}/vote/${userId}?s=${sig}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`,
     );
-    const targetUrl = `${publicUrls(request).web}/questions/${id}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`;
+    const targetParams = new URLSearchParams({ from: "share" });
+    if (ref) targetParams.set("ref", ref);
+    const targetUrl = `${publicUrls(request).web}/questions/${id}?${targetParams.toString()}`;
     const imageUrl = escapeHtml(`${publicUrls(request).api}/share/questions/${id}/vote/${userId}/image.jpg?s=${sig}`);
 
     const html = `<!doctype html>
@@ -364,9 +431,18 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
     ]);
     if (!question || question.groupId || !vote) return reply.code(404).type("text/plain").send("Prediction not found");
 
-    const resolved = isScoredStatus(question.status) && Boolean(question.resolution);
+    const isVoid = question.status === "WITHDRAWN";
+    const isDisputed = question.status === "DISPUTED";
+    const resolved = !isVoid && !isDisputed && isScoredStatus(question.status) && Boolean(question.resolution);
     const correct = resolved ? vote.direction === question.resolution : null;
-    const score = resolved ? await latestScore(id, userId) : null;
+    const [score, aggregate] = await Promise.all([
+      resolved ? latestScore(id, userId) : Promise.resolve(null),
+      getCachedAggregate(id),
+    ]);
+    const crowdPct = crowdShareFor(vote.direction, aggregate.yesWeightedPct);
+    const points = resolved
+      ? resolvedPoints({ direction: vote.direction, confidence: vote.confidence, resolution: question.resolution!, crowdPct }).points
+      : null;
 
     const format = formatOf(request);
     const card = renderPredictionCard(
@@ -378,10 +454,13 @@ export async function shareRoutes(app: FastifyInstance): Promise<void> {
         neutral: question.type === "AB",
         confidence: vote.confidence,
         predictedAt: formatCloseDate(vote.createdAt),
+        status: question.status as "OPEN" | "CLOSED" | "RESOLVED" | "WITHDRAWN" | "DISPUTED",
         resolved,
         correct,
         score,
-        hotTake: vote.hotTake,
+        points,
+        crowdSummary: `Crowd said ${consensusSummary(question, aggregate.yesWeightedPct)}`,
+        hotTake: isVoid || isDisputed ? null : vote.hotTake,
       },
       format,
     );

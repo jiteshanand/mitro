@@ -172,6 +172,18 @@ export function CircleChallenge({
             You're <strong className="num">#{me.rank}</strong> with {pts(me.points)}
           </span>
         )}
+        {me && (
+          <a
+            className="cweek__share-rank"
+            href={waHref(
+              `🏆 Weekly Mitro circle table is out — I'm #${me.rank} this week (${pts(me.points)})!\n${share.url}`,
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <WhatsAppIcon size={13} /> Share my rank
+          </a>
+        )}
         {top.length > 0 && challenge.closingThisWeek > 0 && (
           <span>
             <strong className="num">{challenge.closingThisWeek}</strong> still to settle this week

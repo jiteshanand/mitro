@@ -19,6 +19,7 @@ import {
 import { prisma } from "../lib/prisma.js";
 import type { JwtPayload } from "../lib/auth-plugin.js";
 import { isValidStandingsShareSignature, standingsShareSignature } from "../lib/shareSignature.js";
+import { notifyCircleWeeklyWinner } from "../lib/notify.js";
 import { computeCreatorScores } from "./leaderboard.js";
 import { computeResolvedOutcomes } from "../lib/forecastStats.js";
 import { computeStandings } from "../lib/standings.js";
@@ -380,6 +381,7 @@ export async function groupRoutes(app: FastifyInstance): Promise<void> {
       prisma.question.count({ where: { groupId: id, status: "OPEN", closesAt: { gt: new Date(), lt: weekEnd } } }),
     ]);
     const champion = lastWeek[0] && lastWeek[0].points > 0 ? lastWeek[0] : null;
+    if (champion) void notifyCircleWeeklyWinner(id).catch(() => {});
     return {
       weekStartsAt: weekStart.toISOString(),
       weekEndsAt: weekEnd.toISOString(),

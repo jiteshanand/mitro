@@ -26,7 +26,7 @@ import { prisma } from "../lib/prisma.js";
 import { recordAnalyticsEvent } from "./events.js";
 import { computeAggregate, getCachedAggregate, maybeRecordSnapshot, visibleAggregate, weighTally } from "../lib/aggregate.js";
 import { computeQualityRating, getCachedQualityRating } from "../lib/rating.js";
-import { notifyQuestionFollowers, notifyAdmins, notifyUser, notifyResolution } from "../lib/notify.js";
+import { notifyQuestionFollowers, notifyAdmins, notifyUser, notifyResolution, notifyCircleWeeklyWinner } from "../lib/notify.js";
 import { emitQuestionUpdate, emitQuestionResolved } from "../ws/socket.js";
 import { recomputeForecastStatsForQuestion, isScoredStatus } from "../lib/forecastStats.js";
 import { logQuestionEvent } from "../lib/questionEvents.js";
@@ -1052,6 +1052,7 @@ export async function questionRoutes(app: FastifyInstance): Promise<void> {
 
     emitQuestionResolved(app.io, { questionId: id, resolution: body.resolution, resolvedAt: resolvedAt.toISOString() });
     await notifyResolution(id, "QUESTION_RESOLVED", question, body.resolution);
+    if (question.groupId) void notifyCircleWeeklyWinner(question.groupId).catch(() => {});
 
     return reply.send({ id, status: "RESOLVED", resolution: body.resolution });
   });

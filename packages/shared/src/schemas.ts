@@ -330,8 +330,12 @@ export type CreateGroupInput = z.infer<typeof createGroupSchema>;
 export const ANALYTICS_EVENTS = [
   "detail_view",
   "result_view",
+  "reveal_open",
   "resolved_filter_click",
   "share_click",
+  "share_landing_view",
+  "next_call_after_result",
+  "circle_join_after_result",
   "login_prompt",
   "login_success",
   "login_success_return",
@@ -341,6 +345,13 @@ export const ANALYTICS_EVENTS = [
   "invite_join_after_login",
 ] as const;
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
+
+export const updateNotificationPrefsSchema = z.object({
+  notifyResults: z.boolean().optional(),
+  notifyCircleWeekly: z.boolean().optional(),
+  notifyMilestones: z.boolean().optional(),
+});
+export type UpdateNotificationPrefsInput = z.infer<typeof updateNotificationPrefsSchema>;
 
 export const trackEventSchema = z.object({
   name: z.enum(ANALYTICS_EVENTS),

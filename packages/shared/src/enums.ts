@@ -43,6 +43,8 @@ export const NotificationType = {
   QUESTION_DISPUTED: "QUESTION_DISPUTED",
   DISPUTE_RESOLVED: "DISPUTE_RESOLVED",
   CHALLENGE_ACCEPTED: "CHALLENGE_ACCEPTED",
+  CIRCLE_WEEKLY_WINNER: "CIRCLE_WEEKLY_WINNER",
+  MILESTONE_REACHED: "MILESTONE_REACHED",
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 

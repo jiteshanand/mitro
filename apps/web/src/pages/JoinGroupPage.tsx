@@ -42,6 +42,10 @@ export function JoinGroupPage() {
       if (autoJoin || sessionStorage.getItem("mitro.justLoggedIn") === "1") {
         trackEvent("invite_join_after_login", { meta: { hasQuestion: Boolean(preview?.question) } });
       }
+      const lastResultAt = Number(sessionStorage.getItem("mitro.lastResultViewAt") ?? "0");
+      if (lastResultAt > 0 && Date.now() - lastResultAt <= 30 * 60_000) {
+        trackEvent("circle_join_after_result", { meta: { hasQuestion: Boolean(preview?.question) } });
+      }
       navigate(preview?.question ? `/questions/${preview.question.id}` : `/groups/${group.id}`, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to join group");

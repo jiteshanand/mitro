@@ -231,8 +231,12 @@ function AnalyticsTab() {
               [
                 ["detail_view", "Detail views"],
                 ["result_view", "Result views"],
+                ["reveal_open", "Reveal opens"],
                 ["resolved_filter_click", "Resolved filter"],
                 ["share_click", "Share clicks"],
+                ["share_landing_view", "Share landings"],
+                ["next_call_after_result", "Next call post-result"],
+                ["circle_join_after_result", "Circle join post-result"],
                 ["login_prompt", "Login prompts"],
                 ["login_success", "Logins"],
                 ["login_success_return", "Return logins"],

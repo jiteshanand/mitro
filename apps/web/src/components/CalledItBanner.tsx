@@ -1,16 +1,19 @@
 import { outcomeLabel, type MyVote, type QuestionOutcomes, type Resolution } from "@mitro/shared";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { warmShareCard } from "../lib/apiBase.js";
 import { usePredictionShare } from "../lib/usePredictionShareUrl.js";
+import { trackEvent } from "../lib/analytics.js";
 import { ShareMenu } from "./ShareMenu.js";
 import { whatsappShareUrl } from "./ShareIcons.js";
 
 interface CalledItBannerProps {
   questionId: string;
   title: string;
+  status: "RESOLVED" | "WITHDRAWN" | "DISPUTED";
   myVote: MyVote;
   outcomes: QuestionOutcomes;
-  resolution: Resolution;
+  resolution: Resolution | null;
+  crowdSummary?: string;
   outcome: { correctCount: number; totalCount: number } | null;
   /** Forecast points the viewer earned (negative for a miss). */
   points: number | null;
@@ -20,29 +23,80 @@ interface CalledItBannerProps {
 }
 
 /** The resolution moment is the most shareable one in the app — the viewer
- * gets their result, score, and hot take back as a card they can post. A
- * correct call gets the celebration and a one-tap WhatsApp brag; a wrong one
- * stays low-key but can still be shared (owning a bad take is half the fun). */
-export function CalledItBanner({ questionId, title, myVote, outcomes, resolution, outcome, points, shareable }: CalledItBannerProps) {
+ * gets their result, score, crowd contrast, and hot take back as a card they
+ * can post. Voided and disputed calls show neutral status with zero brag copy. */
+export function CalledItBanner({
+  questionId,
+  title,
+  status,
+  myVote,
+  outcomes,
+  resolution,
+  crowdSummary,
+  outcome,
+  points,
+  shareable,
+}: CalledItBannerProps) {
   const share = usePredictionShare(questionId);
-  const correct = myVote.direction === resolution;
+  const trackedReveal = useRef(false);
+
+  useEffect(() => {
+    if (trackedReveal.current) return;
+    trackedReveal.current = true;
+    trackEvent("reveal_open", { questionId, meta: { status } });
+  }, [questionId, status]);
+
+  useEffect(() => {
+    if (status === "RESOLVED") warmShareCard(share?.url);
+  }, [status, share?.url]);
+
   const pick = outcomeLabel(outcomes, myVote.direction);
+
+  if (status === "WITHDRAWN") {
+    return (
+      <div className="card called-it called-it--neutral">
+        <div className="called-it__top">
+          <div>
+            <strong>Question voided · points returned</strong>
+            <p>
+              You predicted <strong>{pick}</strong> at {myVote.confidence}%. This question was voided, so no points were
+              gained or lost.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "DISPUTED" || !resolution) {
+    return (
+      <div className="card called-it called-it--neutral">
+        <div className="called-it__top">
+          <div>
+            <strong>Result under dispute</strong>
+            <p>
+              You predicted <strong>{pick}</strong> at {myVote.confidence}%. A moderator is reviewing this resolution —
+              final points will settle once the review closes.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const correct = myVote.direction === resolution;
+  const resolvedLabel = outcomeLabel(outcomes, resolution);
   const pctRight = outcome && outcome.totalCount > 0 ? Math.round((100 * outcome.correctCount) / outcome.totalCount) : null;
   const beatTheCrowd = correct && pctRight !== null && pctRight < 50;
   const crowdLine = pctRight === null ? null : `${beatTheCrowd ? "Only " : ""}${pctRight}% of predictors got this right.`;
   const pointsLabel = points === null ? null : `${points >= 0 ? "+" : ""}${points} pts`;
 
+  const contrast = crowdSummary ? `Crowd said ${crowdSummary}, result: ${resolvedLabel}.` : `Result: ${resolvedLabel}.`;
   const message = correct
-    ? `🎯 I called it on Mitro! I predicted ${pick} at ${myVote.confidence}%${
-        beatTheCrowd ? ` — only ${pctRight}% got it right` : ""
-      }${pointsLabel ? `. ${pointsLabel}` : ""}.`
-    : `I predicted ${pick} at ${myVote.confidence}% on Mitro and got it wrong${
-        pointsLabel ? ` (${pointsLabel})` : ""
-      }. Can you do better?`;
+    ? `🎯 I called it on Mitro. ${contrast}${pointsLabel ? ` (${pointsLabel})` : ""} Think you can call better?`
+    : `I got this wrong on Mitro. ${contrast}${pointsLabel ? ` (${pointsLabel})` : ""} Crowd knew better. Call the next one:`;
   const shareText = myVote.hotTake ? `${message}\nMy hot take: “${myVote.hotTake}”` : message;
   const linkToShare = shareable ? share?.url : `${window.location.origin}/questions/${questionId}`;
-  useEffect(() => warmShareCard(share?.url), [share?.url]);
-  // A shareable link previews with the question; the plain fallback link doesn't, so it names it.
   const whatsappUrl = linkToShare ? whatsappShareUrl(linkToShare, shareable ? shareText : `${shareText}\n"${title}"`) : null;
 
   return (
@@ -51,7 +105,7 @@ export function CalledItBanner({ questionId, title, myVote, outcomes, resolution
         <div>
           {correct ? <div className="called-it__headline">🎯 You called it!</div> : <strong>Not this time</strong>}
           <p>
-            You said <strong>{pick}</strong> at {myVote.confidence}% and it resolved {outcomeLabel(outcomes, resolution)}.
+            You said <strong>{pick}</strong> at {myVote.confidence}% and it resolved {resolvedLabel}.
             {crowdLine ? ` ${crowdLine}` : ""}
           </p>
         </div>
@@ -85,6 +139,7 @@ export function CalledItBanner({ questionId, title, myVote, outcomes, resolution
             href={whatsappUrl}
             target="_blank"
             rel="noreferrer"
+            onClick={() => trackEvent("share_click", { questionId, meta: { channel: "whatsapp", kind: "personal_reveal" } })}
           >
             {shareable
               ? correct
@@ -94,7 +149,9 @@ export function CalledItBanner({ questionId, title, myVote, outcomes, resolution
                 ? "Brag in the group chat"
                 : "Own it in the group chat"}
           </a>
-          {shareable && share && <ShareMenu url={share.url} title={title} summary={shareText} label="More ways to share" />}
+          {shareable && share && (
+            <ShareMenu url={share.url} title={title} summary={shareText} questionId={questionId} label="More ways to share" />
+          )}
         </div>
       )}
     </div>

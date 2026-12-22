@@ -416,10 +416,17 @@ export interface CommentDTO {
 export interface NotificationDTO {
   id: string;
   type: NotificationType;
-  questionId: string;
+  questionId: string | null;
+  groupId: string | null;
   message: string;
   createdAt: string;
   readAt: string | null;
+}
+
+export interface NotificationPrefsDTO {
+  notifyResults: boolean;
+  notifyCircleWeekly: boolean;
+  notifyMilestones: boolean;
 }
 
 export interface NotificationsResponse {

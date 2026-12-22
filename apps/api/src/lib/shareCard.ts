@@ -84,15 +84,22 @@ export interface ShareCardInput {
   noLabel: string;
   /** A/B questions use neutral colours — neither option is "right". */
   neutral: boolean;
+  status?: "OPEN" | "CLOSED" | "RESOLVED" | "WITHDRAWN" | "DISPUTED";
+  resolutionLabel?: string | null;
+  resolvedAt?: string | null;
 }
 
 const OPTION_B = "#8B5CF6";
+const AMBER = "#D97706";
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-export function renderShareCard({ title, category, yesWeightedPct, totalVotes, closesAt, yesLabel, noLabel, neutral }: ShareCardInput, format: CardFormat = "png"): Buffer {
+export function renderShareCard(
+  { title, category, yesWeightedPct, totalVotes, closesAt, yesLabel, noLabel, neutral, status = "OPEN", resolutionLabel, resolvedAt }: ShareCardInput,
+  format: CardFormat = "png",
+): Buffer {
   const yesColor = neutral ? BRAND : GOOD;
   const noColor = neutral ? OPTION_B : CRITICAL;
   const yes = Math.max(0, Math.min(100, yesWeightedPct));
@@ -102,10 +109,41 @@ export function renderShareCard({ title, category, yesWeightedPct, totalVotes, c
   const barWidth = WIDTH - barX * 2;
   const yesWidth = (barWidth * yes) / 100;
 
+  const isResolved = status === "RESOLVED" && Boolean(resolutionLabel);
+  const isVoid = status === "WITHDRAWN";
+  const isDisputed = status === "DISPUTED";
+
+  const badgeText = isResolved
+    ? `RESOLVED: ${truncate(resolutionLabel!.toUpperCase(), 16)}`
+    : isVoid
+      ? "VOID · POINTS RETURNED"
+      : isDisputed
+        ? "UNDER DISPUTE"
+        : category;
+  const badgeBg = isResolved ? "#ECFDF5" : isVoid ? "#F3F4F6" : isDisputed ? "#FEF3C7" : "#EEF2FF";
+  const badgeFg = isResolved ? GOOD : isVoid ? TEXT_SECONDARY : isDisputed ? AMBER : BRAND;
+  const badgeW = Math.min(420, Math.max(200, badgeText.length * 13 + 56));
+
   const titleStartY = 300 - (titleLines.length - 1) * 32;
   const titleSvg = titleLines
     .map((line, i) => `<text x="80" y="${titleStartY + i * 64}" font-size="52" font-weight="700" fill="${TEXT_PRIMARY}">${escapeXml(line)}</text>`)
     .join("\n");
+
+  const metaLine = isResolved
+    ? `Crowd called ${yes >= no ? `${yes.toFixed(0)}% ${truncate(yesLabel, 18)}` : `${no.toFixed(0)}% ${truncate(noLabel, 18)}`} · ${totalVotes} call${totalVotes === 1 ? "" : "s"}${resolvedAt ? ` · Resolved ${resolvedAt}` : ""}`
+    : isVoid
+      ? `Voided · points returned · ${totalVotes} call${totalVotes === 1 ? "" : "s"}`
+      : isDisputed
+        ? `Result under review · ${totalVotes} call${totalVotes === 1 ? "" : "s"}`
+        : `${totalVotes} call${totalVotes === 1 ? "" : "s"} so far · closes ${closesAt}`;
+
+  const footerLine = isResolved
+    ? "Call the next one · Mitro"
+    : isVoid
+      ? "No points lost · Mitro"
+      : isDisputed
+        ? "Final score pending · Mitro"
+        : "Where Indians ask the real questions.";
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
   <rect width="${WIDTH}" height="${HEIGHT}" fill="${PAGE_BG}" />
@@ -114,8 +152,8 @@ export function renderShareCard({ title, category, yesWeightedPct, totalVotes, c
   <circle cx="84" cy="90" r="14" fill="${BRAND}" />
   <text x="110" y="100" font-size="34" font-weight="800" fill="${TEXT_PRIMARY}">Mitro</text>
 
-  <rect x="${WIDTH - 280}" y="68" width="200" height="44" rx="22" fill="#EEF2FF" />
-  <text x="${WIDTH - 180}" y="97" font-size="20" font-weight="600" fill="${BRAND}" text-anchor="middle">${escapeXml(category)}</text>
+  <rect x="${WIDTH - 80 - badgeW}" y="68" width="${badgeW}" height="44" rx="22" fill="${badgeBg}" />
+  <text x="${WIDTH - 80 - badgeW / 2}" y="97" font-size="20" font-weight="700" fill="${badgeFg}" text-anchor="middle">${escapeXml(badgeText)}</text>
 
   ${titleSvg}
 
@@ -125,8 +163,8 @@ export function renderShareCard({ title, category, yesWeightedPct, totalVotes, c
   <rect x="${barX}" y="450" width="${barWidth}" height="22" rx="11" fill="${noColor}" />
   ${yes > 0 ? `<rect x="${barX}" y="450" width="${Math.max(22, yesWidth)}" height="22" rx="11" fill="${yesColor}" />` : ""}
 
-  <text x="${barX}" y="520" font-size="22" fill="${TEXT_SECONDARY}">${totalVotes} vote${totalVotes === 1 ? "" : "s"} so far · closes ${escapeXml(closesAt)}</text>
-  <text x="${WIDTH - barX}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">Where Indians ask the real questions.</text>
+  <text x="${barX}" y="520" font-size="22" fill="${TEXT_SECONDARY}">${escapeXml(metaLine)}</text>
+  <text x="${WIDTH - barX}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">${escapeXml(footerLine)}</text>
 </svg>`;
 
   return rasterize(svg, format);
@@ -141,17 +179,21 @@ export interface PredictionCardInput {
   neutral: boolean;
   confidence: number;
   predictedAt: string;
+  status?: "OPEN" | "CLOSED" | "RESOLVED" | "WITHDRAWN" | "DISPUTED";
   resolved: boolean;
   correct: boolean | null;
-  /** 100 × (1 − Brier), shown once resolved. */
+  /** 100 × (1 − Brier), shown once resolved if points isn't provided. */
   score: number | null;
+  /** Forecast points gained/lost (+18 / -12). */
+  points?: number | null;
+  /** Crowd consensus for contrast, e.g. "Crowd said 54% Yes". */
+  crowdSummary?: string | null;
   hotTake: string | null;
 }
 
 /** Personal "I predicted X" card — distinct from the aggregate question card
  * above: this one is about a single user's own call, not the crowd's. Once
- * resolved it carries the result and score, and a hot take (if the voter
- * wrote one) is quoted underneath. */
+ * resolved it carries the result, points, crowd contrast, and a hot take. */
 export function renderPredictionCard({
   title,
   category,
@@ -160,9 +202,12 @@ export function renderPredictionCard({
   neutral,
   confidence,
   predictedAt,
+  status,
   resolved,
   correct,
   score,
+  points,
+  crowdSummary,
   hotTake,
 }: PredictionCardInput, format: CardFormat = "png"): Buffer {
   const directionColor = direction === "YES" ? (neutral ? BRAND : GOOD) : neutral ? OPTION_B : CRITICAL;
@@ -174,17 +219,31 @@ export function renderPredictionCard({
     .map((line, i) => `<text x="80" y="${190 + i * 50}" font-size="38" font-weight="700" fill="${TEXT_PRIMARY}">${escapeXml(line)}</text>`)
     .join("\n");
 
+  const isVoid = status === "WITHDRAWN";
+  const isDisputed = status === "DISPUTED";
   const boxY = titleLines.length > 1 ? 280 : 240;
-  const resultSvg = resolved
-    ? `<rect x="540" y="${boxY + 10}" width="230" height="56" rx="28" fill="${correct ? GOOD : CRITICAL}" />
-       <text x="655" y="${boxY + 47}" font-size="26" font-weight="700" fill="#FFFFFF" text-anchor="middle">${correct ? "Called it" : "Missed it"}</text>
-       ${
-         score !== null
-           ? `<text x="800" y="${boxY + 40}" font-size="20" fill="${TEXT_SECONDARY}">score</text>
+
+  let resultSvg = "";
+  if (isVoid) {
+    resultSvg = `<rect x="540" y="${boxY + 10}" width="320" height="56" rx="28" fill="#E5E7EB" />
+       <text x="700" y="${boxY + 47}" font-size="24" font-weight="700" fill="${TEXT_SECONDARY}" text-anchor="middle">Void · points returned</text>`;
+  } else if (isDisputed) {
+    resultSvg = `<rect x="540" y="${boxY + 10}" width="260" height="56" rx="28" fill="#FEF3C7" />
+       <text x="670" y="${boxY + 47}" font-size="24" font-weight="700" fill="${AMBER}" text-anchor="middle">Under dispute</text>`;
+  } else if (resolved) {
+    const ptsSvg =
+      points !== null && points !== undefined
+        ? `<text x="800" y="${boxY + 40}" font-size="20" fill="${TEXT_SECONDARY}">points</text>
+       <text x="800" y="${boxY + 78}" font-size="40" font-weight="800" fill="${points >= 0 ? GOOD : CRITICAL}">${points >= 0 ? "+" : ""}${points}<tspan font-size="22" fill="${MUTED}"> pts</tspan></text>`
+        : score !== null
+          ? `<text x="800" y="${boxY + 40}" font-size="20" fill="${TEXT_SECONDARY}">score</text>
        <text x="800" y="${boxY + 78}" font-size="40" font-weight="800" fill="${TEXT_PRIMARY}">${Math.round(score)}<tspan font-size="24" fill="${MUTED}">/100</tspan></text>`
-           : ""
-       }`
-    : "";
+          : "";
+    resultSvg = `<rect x="540" y="${boxY + 10}" width="230" height="56" rx="28" fill="${correct ? GOOD : CRITICAL}" />
+       <text x="655" y="${boxY + 47}" font-size="26" font-weight="700" fill="#FFFFFF" text-anchor="middle">${correct ? "I called it" : "I got it wrong"}</text>
+       ${ptsSvg}
+       ${crowdSummary ? `<text x="540" y="${boxY + 102}" font-size="20" fill="${TEXT_SECONDARY}">${escapeXml(truncate(crowdSummary, 48))}</text>` : ""}`;
+  }
 
   const takeY = boxY + 125;
   // Whatever room a wrapped title takes comes out of the quote, so the card never overflows the footer.
@@ -197,7 +256,15 @@ export function renderPredictionCard({
          .join("\n")}`
     : "";
 
-  const footerLine = resolved ? (correct ? "Think you can beat that? · Mitro" : "On to the next one. · Mitro") : "Let's see who gets it right. · Mitro";
+  const footerLine = isVoid
+    ? "Voided · no points lost · Mitro"
+    : isDisputed
+      ? "Result under dispute · Mitro"
+      : resolved
+        ? correct
+          ? "Think you can call better? · Mitro"
+          : "Call the next one. · Mitro"
+        : "Let's see who gets it right. · Mitro";
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
   <rect width="${WIDTH}" height="${HEIGHT}" fill="${PAGE_BG}" />
@@ -220,7 +287,60 @@ export function renderPredictionCard({
   ${takeSvg}
 
   <text x="80" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}">Predicted ${escapeXml(predictedAt)}</text>
-  <text x="${WIDTH - 80}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">${footerLine}</text>
+  <text x="${WIDTH - 80}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">${escapeXml(footerLine)}</text>
+</svg>`;
+
+  return rasterize(svg, format);
+}
+
+export interface StandingsCardInput {
+  totalMembers: number;
+  activePlayers: number;
+  leadMargin: number | null;
+  resolvedThisWeek: number;
+  closingThisWeek: number;
+}
+
+/** Public aggregates-only weekly standings card. Zero member names, scores, or invite codes. */
+export function renderStandingsCard(
+  { totalMembers, activePlayers, leadMargin, resolvedThisWeek, closingThisWeek }: StandingsCardInput,
+  format: CardFormat = "jpg",
+): Buffer {
+  const playersVal = activePlayers > 0 ? String(activePlayers) : String(totalMembers);
+  const playersLabel = activePlayers > 0 ? "Players on the board" : "Members in the race";
+  const leadVal = leadMargin !== null ? (leadMargin === 0 ? "Tied" : `+${leadMargin} pts`) : "—";
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">
+  <rect width="${WIDTH}" height="${HEIGHT}" fill="${PAGE_BG}" />
+  <rect x="24" y="24" width="${WIDTH - 48}" height="${HEIGHT - 48}" rx="28" fill="#FFFFFF" />
+
+  <circle cx="84" cy="90" r="14" fill="${BRAND}" />
+  <text x="110" y="100" font-size="34" font-weight="800" fill="${TEXT_PRIMARY}">Mitro</text>
+
+  <rect x="${WIDTH - 370}" y="68" width="290" height="44" rx="22" fill="#FEF3C7" />
+  <text x="${WIDTH - 225}" y="97" font-size="20" font-weight="700" fill="${AMBER}" text-anchor="middle">WEEKLY CIRCLE RACE</text>
+
+  <text x="80" y="195" font-size="48" font-weight="800" fill="${TEXT_PRIMARY}">Best predictor this week</text>
+  <text x="80" y="238" font-size="24" fill="${TEXT_SECONDARY}">Aggregates-only snapshot · member names stay private inside the circle</text>
+
+  <rect x="80" y="280" width="245" height="175" rx="20" fill="${PAGE_BG}" />
+  <text x="108" y="365" font-size="52" font-weight="800" fill="${TEXT_PRIMARY}">${escapeXml(playersVal)}</text>
+  <text x="108" y="415" font-size="20" fill="${TEXT_SECONDARY}">${escapeXml(playersLabel)}</text>
+
+  <rect x="345" y="280" width="245" height="175" rx="20" fill="${PAGE_BG}" />
+  <text x="373" y="365" font-size="52" font-weight="800" fill="${GOOD}">${escapeXml(leadVal)}</text>
+  <text x="373" y="415" font-size="20" fill="${TEXT_SECONDARY}">#1 lead margin</text>
+
+  <rect x="610" y="280" width="245" height="175" rx="20" fill="${PAGE_BG}" />
+  <text x="638" y="365" font-size="52" font-weight="800" fill="${TEXT_PRIMARY}">${resolvedThisWeek}</text>
+  <text x="638" y="415" font-size="20" fill="${TEXT_SECONDARY}">Settled this week</text>
+
+  <rect x="875" y="280" width="245" height="175" rx="20" fill="${PAGE_BG}" />
+  <text x="903" y="365" font-size="52" font-weight="800" fill="${BRAND}">${closingThisWeek}</text>
+  <text x="903" y="415" font-size="20" fill="${TEXT_SECONDARY}">Closing by Sunday IST</text>
+
+  <text x="80" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}">Private circle · forwarding never grants join access</text>
+  <text x="${WIDTH - 80}" y="${HEIGHT - 48}" font-size="20" fill="${MUTED}" text-anchor="end">Start your circle on Mitro</text>
 </svg>`;
 
   return rasterize(svg, format);
